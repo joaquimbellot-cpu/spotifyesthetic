@@ -1,6 +1,6 @@
 # Aesthetic Player
 
-A Spotify music player for your computer (Linux or Mac) with two modes:
+A Spotify music player for your computer (Linux, Windows or Mac) with two modes:
 
 - **Aesthetic**: a big clock, your playlists, a floating album card, synced lyrics that pop in word by word, a frosted playback bar, and the song's music video playing behind everything.
 - **Focus**: a calm screen with a focus timer (25/5, 50/10 or 90/15 minutes, a long break every 4 sessions, **T** to start or pause), a line for what you're working on, and a quiet music strip. "Quiet breaks" pauses the music during breaks.
@@ -9,7 +9,40 @@ Press **L** (or **/**) to open your library: search songs, artists, albums and p
 
 Playing music needs **Spotify Premium**.
 
-## First-time setup (about 15 minutes)
+## Install the app
+
+Download the installer for your computer from the [Releases page](https://github.com/joaquimbellot-cpu/spotifyesthetic/releases/latest):
+
+- **Linux (Ubuntu, Mint, Debian…):** download the `.deb` file and double-click it (or run `sudo apt install ./Aesthetic-Player-*.deb` in the folder you downloaded it to). Then open **Aesthetic Player** from your apps menu. Other Linux: use the `.AppImage` (right-click → Properties → allow running as a program).
+- **Windows:** download the `.exe` and run it. If Windows says "Windows protected your PC", click **More info → Run anyway** (the app isn't signed with a paid certificate).
+- **Mac (Apple silicon):** download the `.dmg`, open it and drag the app to Applications. The first time, macOS blocks it: open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+
+Open the app and click **Connect Spotify**. Your web browser opens: log in to Spotify there (Google, Apple or Facebook login all work), then go back to the app window.
+
+### Sharing with friends
+
+The app comes with a shared Spotify developer app. Spotify only lets **5 people** use one developer app (the owner included), and each of them needs **Spotify Premium**. Before a friend can log in, the owner adds them:
+
+1. Go to https://developer.spotify.com/dashboard and open the app.
+2. Open **User Management**, type the friend's name and **the email of their Spotify account**, and click **Add user**.
+
+That's it: the friend installs the app and clicks **Connect Spotify**.
+
+More than 5 people? A friend can make their own free developer app (step 2 under "Run it from the code" below, with the same Redirect URI `http://127.0.0.1:5173/callback`), then on the app's login screen click **Use your own Spotify app** and paste its Client ID.
+
+**Music videos:** paste a YouTube key (step 3 below) under **Style → YouTube key**.
+
+**Sound on Windows and Mac:** Spotify's copy protection checks a signature on Windows and Mac apps. Until the app carries that signature (see "Making new installers"), choose **Style → Play sound on → Spotify app** there, with the Spotify desktop app open. Linux doesn't need it.
+
+### Making new installers
+
+Installers are built automatically by GitHub. To publish a new version, go to the repository on GitHub → **Releases → Draft a new release**, type a version like `v1.0.1` as the tag, and click **Publish release**. After about 10 minutes the installers appear on that release.
+
+To sign the Windows and Mac versions for in-app sound, create a free account at https://castlabs.com/evs (Widevine "EVS" signing), then in the repository on GitHub go to **Settings → Secrets and variables → Actions** and add two secrets: `EVS_ACCOUNT_NAME` and `EVS_PASSWD`. New releases are then signed automatically.
+
+To build the app on your own computer instead: `cd desktop`, `npm install`, then `npm start` to try it, or `npm run dist:linux` (`dist:win`, `dist:mac`) to make an installer in `desktop/release`.
+
+## Run it from the code (first-time setup, about 15 minutes)
 
 1. **Install Node.js and git.**
    - **Linux (Ubuntu, Mint, Debian…):** open a terminal and run:
@@ -29,7 +62,7 @@ Playing music needs **Spotify Premium**.
    cp .env.example .env
    nano .env
    ```
-   Paste your Client ID (and your YouTube key, if you have one) after the `=` signs. In nano, save with Ctrl + O, Enter, then exit with Ctrl + X. (On a Mac you can use `open -e .env` instead.)
+   Paste your Client ID (and your YouTube key, if you have one) after the `=` signs. (Without a Client ID, the app uses the shared one.) In nano, save with Ctrl + O, Enter, then exit with Ctrl + X. (On a Mac you can use `open -e .env` instead.)
 5. **Install and start the app:**
    ```
    npm install

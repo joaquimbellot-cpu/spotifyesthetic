@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { hasYoutubeKey } from '../youtube.js'
+import { getOwnYoutubeKey, setOwnYoutubeKey } from '../config.js'
 
 const CLK = ['#5b9bff', '#c6ff3a', '#ff6b9a', '#f2f2f2', '#b18cff', '#ffb84d']
 
@@ -8,6 +10,9 @@ function Toggle({ label, on, onClick }) {
 
 export function Settings({ set, setSet, onClose, p, me, onLogout }) {
   const flip = (k) => () => setSet((s) => ({ ...s, [k]: !s[k] }))
+  const [ytKey, setYtKey] = useState(getOwnYoutubeKey())
+  const [, redraw] = useState(0)
+  const saveKey = () => { setOwnYoutubeKey(ytKey); redraw((n) => n + 1) }
   return (
     <div className="dlg open" role="dialog" aria-modal="true" aria-labelledby="setH" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div>
@@ -17,7 +22,13 @@ export function Settings({ set, setSet, onClose, p, me, onLogout }) {
           {CLK.map((c) => <button key={c} style={{ '--c': c }} className={c === set.clock ? 'on' : ''} onClick={() => setSet((s) => ({ ...s, clock: c }))} aria-label={`Clock colour ${c}`} />)}
         </div>
         <Toggle label="Music video background" on={set.video} onClick={flip('video')} />
-        {set.video && !hasYoutubeKey() && <p className="muted">Add your YouTube key to the .env file to turn on music videos.</p>}
+        {set.video && (!hasYoutubeKey() || getOwnYoutubeKey()) && (
+          <div className="opt"><span>YouTube key</span>
+            <span className="ownid">
+              <input className="field" value={ytKey} onChange={(e) => setYtKey(e.target.value)} onBlur={saveKey} onKeyDown={(e) => e.key === 'Enter' && saveKey()} placeholder="Paste a key to turn on videos" spellCheck="false" aria-label="YouTube key" />
+            </span>
+          </div>
+        )}
         {set.video && hasYoutubeKey() && (
           <div className="opt"><span>Video timing</span>
             <span className="step">

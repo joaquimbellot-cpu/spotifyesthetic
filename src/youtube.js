@@ -1,16 +1,18 @@
 // Finds the music video for a song on YouTube (YouTube Data API v3) and caches it.
 // Each search costs 100 of the 10,000 free daily quota units, so results are
 // remembered in the browser and each song is only looked up once.
-const KEY = import.meta.env.VITE_YOUTUBE_API_KEY
+import { getYoutubeKey } from './config.js'
+
 const STORE = 'yt-cache-v1'
 
-export const hasYoutubeKey = () => Boolean(KEY)
+export const hasYoutubeKey = () => Boolean(getYoutubeKey())
 
 function readCache() {
   try { return JSON.parse(localStorage.getItem(STORE) || '{}') } catch { return {} }
 }
 
 export async function findVideo(track) {
+  const KEY = getYoutubeKey()
   if (!KEY || !track) return null
   const cache = readCache()
   if (track.uri in cache) return cache[track.uri]
