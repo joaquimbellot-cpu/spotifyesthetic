@@ -1,0 +1,115 @@
+// Spotify login with OAuth "Authorization Code + PKCE".
+// No client secret is needed, so nothing private is stored in the code.
+
+const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID
+const REDIRECT_URI = `${window.location.origin}/callback`
+const SCOPES = [
+  'user-read-private',
+  'user-read-email',
+  'playlist-read-private',
+  'playlist-read-collaborative',
+  'user-read-playback-state',
+  'user-modify-playback-state',
+  'user-read-currently-playing',
+  'streaming',
+  'user-library-read',
+  'user-library-modify',
+].join(' ')
+
+const KEY = 'sp-token'
+
+export const hasClientId = () => Boolean(CLIENT_ID)
+
+function base64url(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function randomString(len = 64) {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+  const v = crypto.getRandomValues(new Uint8Array(len))
+  return Array.from(v, (x) => chars[x % chars.length]).join('')
+}
+
+export async function login() {
+  const verifier = randomString(64)
+  const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))
+  const state = randomString(16)
+  sessionStorage.setItem('sp-verifier', verifier)
+  sessionStorage.setItem('sp-state', state)
+  const params = new URLSearchParams({
+    client_id: CLIENT_ID,
+    response_type: 'code',
+    redirect_uri: REDIRECT_URI,
+    code_challenge_method: 'S256',
+    code_challenge: challenge,
+    scope: SCOPES,
+    state,
+  })
+  window.location.assign(`https://accounts.spotify.com/authorize?${params}`)
+}
+
+function saveToken(t) {
+  const token = {
+    access_token: t.access_token,
+    refresh_token: t.refresh_token,
+    expires_at: Date.now() + (t.expires_in - 60) * 1000,
+  }
+  localStorage.setItem(KEY, JSON.stringify(token))
+  return token
+}
+
+async function tokenRequest(body) {
+  const res = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: CLIENT_ID, ...body }),
+  })
+  if (!res.ok) throw new Error(`Spotify login failed (${res.status})`)
+  return res.json()
+}
+
+// Called once when Spotify sends the browser back to /callback?code=...
+export async function handleCallback() {
+  const url = new URL(window.location.href)
+  if (url.pathname !== '/callback') return false
+  const code = url.searchParams.get('code')
+  const err = url.searchParams.get('error')
+  const state = url.searchParams.get('state')
+  window.history.replaceState({}, '', '/')
+  if (err) throw new Error(`Spotify said: ${err}`)
+  if (!code || state !== sessionStorage.getItem('sp-state')) throw new Error('Login was interrupted, please try again.')
+  const t = await tokenRequest({
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: REDIRECT_URI,
+    code_verifier: sessionStorage.getItem('sp-verifier'),
+  })
+  sessionStorage.removeItem('sp-verifier')
+  sessionStorage.removeItem('sp-state')
+  saveToken(t)
+  return true
+}
+
+let refreshing = null
+
+// Returns a valid access token, refreshing it quietly when it is about to expire.
+export async function getToken() {
+  const raw = localStorage.getItem(KEY)
+  if (!raw) return null
+  const token = JSON.parse(raw)
+  if (Date.now() < token.expires_at) return token.access_token
+  if (!refreshing) {
+    refreshing = tokenRequest({ grant_type: 'refresh_token', refresh_token: token.refresh_token })
+      .then((t) => saveToken({ refresh_token: token.refresh_token, ...t }).access_token)
+      .catch(() => { logout(); return null })
+      .finally(() => { refreshing = null })
+  }
+  return refreshing
+}
+
+export const isLoggedIn = () => Boolean(localStorage.getItem(KEY))
+
+export function logout() {
+  localStorage.removeItem(KEY)
+}

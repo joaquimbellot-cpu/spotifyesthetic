@@ -1,0 +1,64 @@
+import { useState } from 'react'
+import { Clock } from './Clock.jsx'
+import { Buttons, Progress } from './Controls.jsx'
+import { Icon } from './Icons.jsx'
+import { Lyrics } from './Lyrics.jsx'
+import { Queue } from './Queue.jsx'
+import { VideoBg } from './VideoBg.jsx'
+import { hasYoutubeKey } from '../youtube.js'
+
+export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, queueProps }) {
+  const [vstatus, setVstatus] = useState('none')
+  const [tilt, setTilt] = useState(null)
+  const useVideo = set.video && hasYoutubeKey()
+  const mv = useVideo && vstatus === 'found'
+  const t = p.track
+
+  const onMove = (e) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setTilt({ ry: ((e.clientX - r.left) / r.width - 0.5) * 30, rx: -((e.clientY - r.top) / r.height - 0.5) * 20 })
+  }
+
+  return (
+    <>
+      <div className="bg" style={{ backgroundImage: t?.image ? `url(${t.image})` : undefined }} />
+      {useVideo && <VideoBg p={p} offsetSec={set.videoOffset} onStatus={setVstatus} />}
+      {mv && <div className="mvshade" />}
+      {set.glow && <div className="glow" />}
+      <main id="aes" className={mv ? 'mvon' : ''} aria-label="Aesthetic mode">
+        <div className="top">
+          <Clock />
+          <div className="tools">
+            <button className="chip" onClick={toFocus}>Focus mode · F</button>
+            <button className="chip" onClick={openSettings}>Style</button>
+          </div>
+        </div>
+        <Queue p={p} {...queueProps} />
+        <section className="stage" onPointerMove={onMove} onPointerLeave={() => setTilt(null)}>
+          {t ? (
+            <div className="card" style={tilt ? { '--ry': `${tilt.ry}deg`, '--rx': `${tilt.rx}deg` } : undefined}>
+              <img src={t.image} alt="" />
+              <b>{t.name}</b><span>{t.artists}</span>
+            </div>
+          ) : (
+            <div className="card empty"><b>Nothing playing</b><span>Pick a playlist on the left</span></div>
+          )}
+        </section>
+        {set.lyrics ? <Lyrics p={p} edit={mv || set.editStyle} /> : <section className="lyrics" />}
+        <div className="bar">
+          <Buttons p={p} />
+          <div className="mid">
+            {t?.image ? <img src={t.image} alt="" /> : <i />}
+            <div><b>{t ? `${t.name} · ${t.artists}` : 'Not playing'}</b><Progress p={p} /></div>
+          </div>
+          <div className="right">
+            <button className={`like${liked ? ' on' : ''}`} onClick={toggleLike} aria-label="Like" disabled={!t}><Icon name="heart" /></button>
+            <button onClick={() => setSet((s) => ({ ...s, lyrics: !s.lyrics }))} aria-label="Show or hide lyrics"><Icon name="lyrics" /></button>
+            <Icon name="vol" />
+            <input type="range" min="0" max="100" value={p.volume} style={{ '--p': `${p.volume}%` }} aria-label="Volume" onChange={(e) => p.setVol(+e.target.value)} />
+          </div>
+        </div>
+      </main>
+    </>
+  )
+}

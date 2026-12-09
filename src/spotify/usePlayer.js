@@ -1,0 +1,145 @@
+// Playback: plays inside this app with the Web Playback SDK, or remote-controls
+// another Spotify device (for example the Spotify Mac app) through Spotify Connect.
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { getToken } from './auth.js'
+import * as sp from './api.js'
+
+function loadSdk() {
+  if (window.Spotify) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    window.onSpotifyWebPlaybackSDKReady = resolve
+    const s = document.createElement('script')
+    s.src = 'https://sdk.scdn.co/spotify-player.js'
+    s.onerror = () => reject(new Error('The in-app Spotify player could not start. Choose "Spotify app" under Style to play through the Spotify app instead.'))
+    document.body.appendChild(s)
+  })
+}
+
+const toTrack = (t) => t && {
+  uri: t.uri,
+  id: t.id,
+  name: t.name,
+  artists: (t.artists || []).map((a) => a.name).join(', '),
+  artist: t.artists?.[0]?.name || '',
+  album: t.album?.name || '',
+  image: t.album?.images?.[0]?.url || '',
+  duration: t.duration_ms,
+}
+
+export function usePlayer(output) {
+  const [deviceId, setDeviceId] = useState(null)
+  const [sdkError, setSdkError] = useState(null)
+  const [s, setS] = useState({ track: null, paused: true, position: 0, at: Date.now(), volume: 70, device: null, context: null })
+  const playerRef = useRef(null)
+  const local = output === 'app' && deviceId && s.device?.id === deviceId
+
+  // 1. Start the in-app player.
+  useEffect(() => {
+    let player
+    let cancelled = false
+    loadSdk().then(() => {
+      if (cancelled) return
+      player = new window.Spotify.Player({
+        name: 'Aesthetic Player',
+        getOAuthToken: (cb) => getToken().then(cb),
+        volume: 0.7,
+      })
+      player.addListener('ready', ({ device_id }) => setDeviceId(device_id))
+      player.addListener('not_ready', () => setDeviceId(null))
+      player.addListener('initialization_error', ({ message }) => setSdkError(message))
+      player.addListener('authentication_error', ({ message }) => setSdkError(message))
+      player.addListener('account_error', () => setSdkError('Playing inside the app needs Spotify Premium.'))
+      player.addListener('playback_error', ({ message }) => setSdkError(message))
+      player.addListener('player_state_changed', (st) => {
+        if (!st) return
+        setS((o) => ({
+          ...o,
+          track: toTrack(st.track_window.current_track),
+          paused: st.paused,
+          position: st.position,
+          at: Date.now(),
+          context: st.context?.uri || o.context,
+        }))
+      })
+      player.connect()
+      playerRef.current = player
+    }).catch((e) => setSdkError(e.message))
+    return () => { cancelled = true; player?.disconnect() }
+  }, [])
+
+  // 2. Poll Spotify for what is playing anywhere (keeps Connect mode in sync).
+  const refresh = useCallback(async () => {
+    try {
+      const p = await sp.getPlayback()
+      if (!p) { setS((o) => ({ ...o, device: null })); return }
+      setS((o) => ({
+        ...o,
+        track: toTrack(p.item) || o.track,
+        paused: !p.is_playing,
+        position: p.progress_ms ?? 0,
+        at: Date.now(),
+        volume: p.device?.volume_percent ?? o.volume,
+        device: p.device,
+        context: p.context?.uri || null,
+      }))
+    } catch { /* network hiccup: try again next tick */ }
+  }, [])
+  useEffect(() => {
+    refresh()
+    const id = setInterval(refresh, 2500)
+    return () => clearInterval(id)
+  }, [refresh])
+
+  // Which device should commands go to?
+  const target = useCallback(async () => {
+    if (output === 'app' && deviceId) return deviceId
+    if (s.device?.id) return s.device.id
+    const devices = await sp.getDevices()
+    const mac = devices.find((d) => d.type === 'Computer' && d.id !== deviceId) || devices.find((d) => d.id !== deviceId)
+    if (!mac) throw new Error('Open the Spotify app on your Mac so this player can control it.')
+    return mac.id
+  }, [output, deviceId, s.device])
+
+  const run = useCallback(async (fn) => {
+    try { await fn(); setTimeout(refresh, 400) } catch (e) { setSdkError(e.message) }
+  }, [refresh])
+
+  const controls = {
+    playContext: (contextUri, offsetUri) => run(async () => {
+      playerRef.current?.activateElement?.()
+      await sp.play({ deviceId: await target(), contextUri, offsetUri })
+    }),
+    toggle: () => run(async () => {
+      if (local) return playerRef.current.togglePlay()
+      if (s.paused) {
+        playerRef.current?.activateElement?.()
+        const id = await target()
+        if (s.device?.id !== id && s.track) await sp.transfer(id, true)
+        else await sp.play({ deviceId: id })
+      } else await sp.pause()
+    }),
+    next: () => run(() => (local ? playerRef.current.nextTrack() : sp.next())),
+    prev: () => run(() => (local ? playerRef.current.previousTrack() : sp.previous())),
+    seek: (ms) => {
+      setS((o) => ({ ...o, position: ms, at: Date.now() }))
+      run(() => (local ? playerRef.current.seek(ms) : sp.seek(ms)))
+    },
+    setVol: (pct) => {
+      setS((o) => ({ ...o, volume: pct }))
+      run(() => (local ? playerRef.current.setVolume(pct / 100) : sp.setVolume(pct)))
+    },
+    moveHere: () => run(async () => {
+      playerRef.current?.activateElement?.()
+      if (deviceId) await sp.transfer(deviceId, !s.paused)
+    }),
+  }
+
+  // Position right now, smoothed between updates.
+  const positionNow = () => {
+    if (!s.track) return 0
+    const p = s.paused ? s.position : s.position + (Date.now() - s.at)
+    return Math.min(p, s.track.duration)
+  }
+
+  return { ...s, deviceId, sdkError, clearError: () => setSdkError(null), positionNow, refresh, ...controls }
+}

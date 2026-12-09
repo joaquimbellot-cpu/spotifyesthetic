@@ -1,0 +1,48 @@
+import { hasYoutubeKey } from '../youtube.js'
+
+const CLK = ['#5b9bff', '#c6ff3a', '#ff6b9a', '#f2f2f2', '#b18cff', '#ffb84d']
+
+function Toggle({ label, on, onClick }) {
+  return <div className="opt"><span>{label}</span><button className={`tog${on ? ' on' : ''}`} onClick={onClick} aria-label={label} aria-pressed={on} /></div>
+}
+
+export function Settings({ set, setSet, onClose, p, me, onLogout }) {
+  const flip = (k) => () => setSet((s) => ({ ...s, [k]: !s[k] }))
+  return (
+    <div className="dlg open" role="dialog" aria-modal="true" aria-labelledby="setH" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div>
+        <h3 id="setH">Style</h3>
+        <p>Clock colour</p>
+        <div className="sw">
+          {CLK.map((c) => <button key={c} style={{ '--c': c }} className={c === set.clock ? 'on' : ''} onClick={() => setSet((s) => ({ ...s, clock: c }))} aria-label={`Clock colour ${c}`} />)}
+        </div>
+        <Toggle label="Music video background" on={set.video} onClick={flip('video')} />
+        {set.video && !hasYoutubeKey() && <p className="muted">Add your YouTube key to the .env file to turn on music videos.</p>}
+        {set.video && hasYoutubeKey() && (
+          <div className="opt"><span>Video timing</span>
+            <span className="step">
+              <button onClick={() => setSet((s) => ({ ...s, videoOffset: +(s.videoOffset - 0.5).toFixed(1) }))} aria-label="Video earlier">−</button>
+              <b>{set.videoOffset > 0 ? '+' : ''}{set.videoOffset}s</b>
+              <button onClick={() => setSet((s) => ({ ...s, videoOffset: +(s.videoOffset + 0.5).toFixed(1) }))} aria-label="Video later">+</button>
+            </span>
+          </div>
+        )}
+        <Toggle label="Pop-in lyrics without a video" on={set.editStyle} onClick={flip('editStyle')} />
+        <Toggle label="Lyrics" on={set.lyrics} onClick={flip('lyrics')} />
+        <Toggle label="Edge glow" on={set.glow} onClick={flip('glow')} />
+        <Toggle label="Clock in Focus mode" on={set.focusClock} onClick={flip('focusClock')} />
+        <div className="opt"><span>Play sound on</span>
+          <span className="seg">
+            <button className={set.output === 'app' ? 'on' : ''} onClick={() => setSet((s) => ({ ...s, output: 'app' }))}>This app</button>
+            <button className={set.output === 'spotify' ? 'on' : ''} onClick={() => setSet((s) => ({ ...s, output: 'spotify' }))}>Spotify app</button>
+          </span>
+        </div>
+        {set.output === 'app' && p.deviceId && p.device && p.device.id !== p.deviceId && (
+          <p className="muted">Music is playing on {p.device.name}. <button className="link" onClick={p.moveHere}>Move it here</button></p>
+        )}
+        <p className="muted">Logged in as {me?.display_name || '…'} · <button className="link" onClick={onLogout}>Log out</button></p>
+        <p style={{ marginTop: 14 }}><button className="chip" onClick={onClose}>Done</button></p>
+      </div>
+    </div>
+  )
+}

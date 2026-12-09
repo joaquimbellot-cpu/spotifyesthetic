@@ -1,0 +1,9 @@
+{
+  "name": "Aesthetic Player",
+  "short_name": "Player",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#06070b",
+  "theme_color": "#06070b",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

@@ -1,0 +1,98 @@
+import { useCallback, useEffect, useState } from 'react'
+import { getToken, handleCallback, isLoggedIn, logout } from './spotify/auth.js'
+import { getMe, getMyPlaylists, isSaved, save, unsave } from './spotify/api.js'
+import { usePlayer } from './spotify/usePlayer.js'
+import { useAccent, useStored } from './util.js'
+import { Login } from './components/Login.jsx'
+import { Aesthetic } from './components/Aesthetic.jsx'
+import { Focus } from './components/Focus.jsx'
+import { Settings } from './components/Settings.jsx'
+
+const DEFAULTS = {
+  mode: 'aes', clock: '#5b9bff', glow: true, lyrics: true, video: true, videoOffset: 0,
+  editStyle: false, focusClock: true, output: 'app', playlist: null,
+}
+
+export default function App() {
+  const [authed, setAuthed] = useState(false)
+  const [error, setError] = useState(null)
+  const [checking, setChecking] = useState(true)
+
+  useEffect(() => {
+    handleCallback()
+      .then(async () => setAuthed(isLoggedIn() && Boolean(await getToken())))
+      .catch((e) => setError(e.message))
+      .finally(() => setChecking(false))
+  }, [])
+
+  if (checking) return null
+  if (!authed) return <Login error={error} />
+  return <Player onLogout={() => { logout(); setAuthed(false) }} />
+}
+
+function Player({ onLogout }) {
+  const [set, setSet] = useStored('player-settings', DEFAULTS)
+  const p = usePlayer(set.output)
+  const [me, setMe] = useState(null)
+  const [playlists, setPlaylists] = useState([])
+  const [showSet, setShowSet] = useState(false)
+  const [liked, setLiked] = useState(false)
+  const accent = useAccent(p.track?.image)
+
+  useEffect(() => {
+    getMe().then(setMe).catch(() => {})
+    getMyPlaylists().then((pls) => {
+      setPlaylists(pls)
+      setSet((s) => (s.playlist && pls.some((x) => x.id === s.playlist) ? s : { ...s, playlist: pls[0]?.id || null }))
+    }).catch((e) => console.error(e))
+  }, [])
+
+  useEffect(() => {
+    setLiked(false)
+    if (p.track?.uri) isSaved(p.track.uri).then(setLiked).catch(() => {})
+  }, [p.track?.uri])
+
+  const toggleLike = useCallback(async () => {
+    if (!p.track) return
+    const was = liked
+    setLiked(!was)
+    try { await (was ? unsave(p.track.uri) : save(p.track.uri)) } catch { setLiked(was) }
+  }, [liked, p.track])
+
+  const flipMode = useCallback(() => setSet((s) => ({ ...s, mode: s.mode === 'aes' ? 'foc' : 'aes' })), [setSet])
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.target.closest('input,select,textarea') || e.metaKey || e.ctrlKey) return
+      if (e.key === ' ') { e.preventDefault(); p.toggle() }
+      else if (e.key === 'ArrowRight') p.next()
+      else if (e.key === 'ArrowLeft') p.prev()
+      else if (e.key === 'f' || e.key === 'F') flipMode()
+      else if (e.key === 'Escape') setShowSet(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--clock', set.clock)
+    document.documentElement.style.setProperty('--acc', accent)
+  }, [set.clock, accent])
+
+  const queueProps = { playlists, selected: set.playlist, onSelect: (id) => setSet((s) => ({ ...s, playlist: id })), me }
+
+  return (
+    <>
+      {set.mode === 'aes'
+        ? <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} queueProps={queueProps} />
+        : <Focus p={p} set={set} toAes={flipMode} queueProps={queueProps} />}
+      {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}
+      {p.sdkError && (
+        <div className="toast" role="alert">
+          <span>{p.sdkError}</span>
+          <button onClick={p.clearError} aria-label="Dismiss">✕</button>
+        </div>
+      )}
+    </>
+  )
+}
