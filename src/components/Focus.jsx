@@ -3,7 +3,7 @@ import { Clock } from './Clock.jsx'
 import { Buttons, Line } from './Controls.jsx'
 import { Queue } from './Queue.jsx'
 
-export function Focus({ p, set, toAes, queueProps }) {
+export function Focus({ p, set, toAes, toVideo, queueProps }) {
   const browse = queueProps.openLib
   const [open, setOpen] = useState(false)
   const t = p.track
@@ -22,7 +22,10 @@ export function Focus({ p, set, toAes, queueProps }) {
             <button onClick={browse}>Browse · L</button>
             <button onClick={() => setOpen((o) => !o)}>{open ? 'Hide list' : 'Up next'}</button>
           </span>
-          <button onClick={toAes}>Aesthetic mode · F</button>
+          <span>
+            <button onClick={toVideo}>Video · V</button>
+            <button onClick={toAes}>Aesthetic · F</button>
+          </span>
         </div>
         {open && <Queue p={p} compact {...queueProps} />}
       </div>

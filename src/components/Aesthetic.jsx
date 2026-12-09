@@ -8,7 +8,7 @@ import { Queue } from './Queue.jsx'
 import { VideoBg } from './VideoBg.jsx'
 import { hasYoutubeKey } from '../youtube.js'
 
-export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, queueProps }) {
+export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, toVideo, queueProps }) {
   const [vstatus, setVstatus] = useState('none')
   const cardRef = useRef(null)
   const raf = useRef(0)
@@ -38,6 +38,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
         <div className="top">
           <Clock />
           <div className="tools">
+            <button className="chip" onClick={toVideo}>Video · V</button>
             <button className="chip" onClick={toFocus}>Focus mode · F</button>
             <button className="chip" onClick={openSettings}>Style</button>
           </div>

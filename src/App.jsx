@@ -8,6 +8,7 @@ import { Aesthetic } from './components/Aesthetic.jsx'
 import { Focus } from './components/Focus.jsx'
 import { Settings } from './components/Settings.jsx'
 import { Library } from './components/Library.jsx'
+import { VideoMode } from './components/VideoMode.jsx'
 
 const DEFAULTS = {
   mode: 'aes', clock: '#5b9bff', glow: true, lyrics: true, video: true, videoOffset: 0,
@@ -64,6 +65,9 @@ function Player({ onLogout }) {
   }, [liked, p.track])
 
   const flipMode = useCallback(() => setSet((s) => ({ ...s, mode: s.mode === 'aes' ? 'foc' : 'aes' })), [setSet])
+  // V jumps into Video mode and back to wherever you were.
+  const flipVideo = useCallback(() => setSet((s) => (s.mode === 'vid' ? { ...s, mode: s.lastMode || 'aes' } : { ...s, mode: 'vid', lastMode: s.mode })), [setSet])
+  const goMode = useCallback((m) => setSet((s) => ({ ...s, mode: m })), [setSet])
 
   useEffect(() => {
     const onKey = (e) => {
@@ -71,9 +75,10 @@ function Player({ onLogout }) {
       if (e.key === ' ') { e.preventDefault(); p.toggle() }
       else if (e.key === 'ArrowRight') p.next()
       else if (e.key === 'ArrowLeft') p.prev()
-      else if (e.key === 'f' || e.key === 'F') flipMode()
+      else if (e.key === 'f' || e.key === 'F') { if (set.mode === 'vid') goMode('foc'); else flipMode() }
+      else if (e.key === 'v' || e.key === 'V') flipVideo()
       else if (e.key === 'l' || e.key === 'L' || e.key === '/') { e.preventDefault(); setShowLib(true) }
-      else if (e.key === 'Escape') setShowSet(false)
+      else if (e.key === 'Escape') { if (showSet) setShowSet(false); else if (set.mode === 'vid') flipVideo() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -90,9 +95,11 @@ function Player({ onLogout }) {
 
   return (
     <>
-      {set.mode === 'aes'
-        ? <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} queueProps={queueProps} />
-        : <Focus p={p} set={set} toAes={flipMode} queueProps={queueProps} />}
+      {set.mode === 'vid'
+        ? <VideoMode p={p} set={set} liked={liked} toggleLike={toggleLike} onExit={flipVideo} openLib={() => setShowLib(true)} />
+        : set.mode === 'foc'
+          ? <Focus p={p} set={set} toAes={flipMode} toVideo={flipVideo} queueProps={queueProps} />
+          : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} toVideo={flipVideo} queueProps={queueProps} />}
       {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} />}
       {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}
       {p.sdkError && (set.output === 'app' || !p.sdkError.startsWith('The in-app')) && (

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { findVideo, loadYouTubeApi } from '../youtube.js'
 
 // The song's music video, muted, playing in time with Spotify behind everything.
-export function VideoBg({ p, offsetSec = 0, onStatus }) {
+export function VideoBg({ p, offsetSec = 0, onStatus, full }) {
   const box = useRef(null)
   const yt = useRef(null)
   const [videoId, setVideoId] = useState(null)
@@ -53,5 +53,5 @@ export function VideoBg({ p, offsetSec = 0, onStatus }) {
   }, [offsetSec])
 
   if (!videoId) return null
-  return <div className="ytbg" ref={box} aria-hidden="true" />
+  return <div className={`ytbg${full ? ' full' : ''}`} ref={box} aria-hidden="true" />
 }
