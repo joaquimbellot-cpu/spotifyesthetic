@@ -19,6 +19,14 @@ Download the installer for your computer from the [Releases page](https://github
 
 Open the app and click **Connect Spotify**. Your web browser opens: log in to Spotify there (Google, Apple or Facebook login all work), then go back to the app window.
 
+### Mini player in the top bar (Ubuntu) or tray (Windows)
+
+**Ubuntu:** the first time the app starts, it adds a small ♪ next to the clock and battery at the top of the screen. **Log out and back in once** to see it. Then put your pointer on it: a small player opens with the song, play/pause, previous/next, and a search box (type a song, press Enter or click a result to play it). It closes when you move away, or click it again. It works while the Aesthetic Player window is open (it can be minimized); when the app is closed, the popup has an **Open Aesthetic Player** button.
+
+It is a small GNOME Shell extension that the app installs for you (in `~/.local/share/gnome-shell/extensions/aesthetic-player@joaquimbellot-cpu.github.io`). To switch it off, use the **Extensions** app (or **Extension Manager**) if you have one, or run `gnome-extensions disable aesthetic-player@joaquimbellot-cpu.github.io` in a terminal; the app won't switch it back on.
+
+**Windows:** the same mini player opens from the app's icon in the tray next to the clock (hover or click it; right-click for **Open** and **Quit**). If you don't see the icon, click the small **^** arrow next to the clock.
+
 ### Sharing with friends
 
 The app comes with a shared Spotify developer app. Spotify only lets **5 people** use one developer app (the owner included), and each of them needs **Spotify Premium**. Before a friend can log in, the owner adds them:

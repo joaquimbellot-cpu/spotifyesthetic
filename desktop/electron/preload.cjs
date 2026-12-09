@@ -1,3 +1,24 @@
 // Lets the web app know it is running inside the desktop app.
-const { contextBridge } = require('electron')
-contextBridge.exposeInMainWorld('desktop', { isApp: true, platform: process.platform })
+const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('desktop', {
+  isApp: true,
+  platform: process.platform,
+  // The mini player in the top bar / tray (see electron/topbar.cjs).
+  topbar: {
+    // Tell it what is playing.
+    publish: (state) => ipcRenderer.send('topbar:state', state),
+    // Answer its requests: handler(kind, payload) returns a value or a promise.
+    serve: (handler) => {
+      const listener = async (_e, { id, kind, payload }) => {
+        try {
+          ipcRenderer.send('topbar:answer', { id, ok: true, value: await handler(kind, payload) })
+        } catch (err) {
+          ipcRenderer.send('topbar:answer', { id, ok: false, error: err?.message || String(err) })
+        }
+      }
+      ipcRenderer.on('topbar:ask', listener)
+      return () => ipcRenderer.removeListener('topbar:ask', listener)
+    },
+  },
+})

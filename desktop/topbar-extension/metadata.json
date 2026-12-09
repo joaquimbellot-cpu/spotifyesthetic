@@ -1,0 +1,8 @@
+{
+  "uuid": "aesthetic-player@joaquimbellot-cpu.github.io",
+  "name": "Aesthetic Player top bar",
+  "description": "Shows what Aesthetic Player is playing in the top bar. Hover it to control the music or search for a song.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "url": "https://github.com/joaquimbellot-cpu/spotifyesthetic",
+  "version": 1
+}
