@@ -13,7 +13,7 @@ Playing music needs **Spotify Premium**.
 
 Download the installer for your computer from the [Releases page](https://github.com/joaquimbellot-cpu/spotifyesthetic/releases/latest):
 
-- **Linux (Ubuntu, Mint, Debian…):** download the `.deb` file and double-click it (or run `sudo apt install ./Aesthetic-Player-*.deb` in the folder you downloaded it to). Then open **Aesthetic Player** from your apps menu. Other Linux: use the `.AppImage` (right-click → Properties → allow running as a program).
+- **Linux (Ubuntu, Mint, Debian…):** download the `.deb` file and double-click it (or run `sudo apt install ./Aesthetic-Player-*.deb` in the folder you downloaded it to). Then open **Aesthetic Player** from your apps menu. Other Linux: use the `.AppImage` (right-click → Properties → allow running as a program). The AppImage needs FUSE 2, which Ubuntu doesn't include: if it won't open, run `sudo apt install libfuse2t64` (Ubuntu 24.04) or `sudo apt install libfuse2` (older versions), or just use the `.deb`.
 - **Windows:** download the `.exe` and run it. If Windows says "Windows protected your PC", click **More info → Run anyway** (the app isn't signed with a paid certificate).
 - **Mac (Apple silicon):** download the `.dmg`, open it and drag the app to Applications. The first time, macOS blocks it: open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 
