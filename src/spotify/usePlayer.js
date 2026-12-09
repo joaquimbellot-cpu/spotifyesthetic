@@ -96,7 +96,7 @@ export function usePlayer(output) {
     if (s.device?.id) return s.device.id
     const devices = await sp.getDevices()
     const mac = devices.find((d) => d.type === 'Computer' && d.id !== deviceId) || devices.find((d) => d.id !== deviceId)
-    if (!mac) throw new Error('Open the Spotify app on your Mac so this player can control it.')
+    if (!mac) throw new Error('Open the Spotify app on your computer so this player can control it.')
     return mac.id
   }, [output, deviceId, s.device])
 

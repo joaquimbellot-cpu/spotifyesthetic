@@ -18,7 +18,7 @@ export function Login({ error }) {
             <ol>
               <li>In the project folder, copy <code>.env.example</code> and name the copy <code>.env</code>.</li>
               <li>Paste your Client ID after <code>VITE_SPOTIFY_CLIENT_ID=</code> and save.</li>
-              <li>Stop the app (Ctrl + C in Terminal) and run <code>npm run dev</code> again.</li>
+              <li>Stop the app (Ctrl + C in the terminal) and run <code>npm run dev</code> again.</li>
             </ol>
           </>
         )}
