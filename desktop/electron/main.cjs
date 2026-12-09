@@ -8,16 +8,19 @@
 //  3. sends the Spotify login to the person's normal web browser (so "Continue
 //     with Google/Apple/Facebook" works) and brings the answer back here.
 
-const { app, BrowserWindow, shell, Menu, components, nativeImage } = require('electron')
+const { app, BrowserWindow, shell, Menu, components, nativeImage, screen } = require('electron')
 const http = require('node:http')
 const fs = require('node:fs')
 const path = require('node:path')
 
 const DIST = path.join(__dirname, '..', 'dist')
 // 5173 matches the Redirect URI already saved in the Spotify dashboard
-// (http://127.0.0.1:5173/callback). If it's busy, any free port works too,
-// because Spotify accepts any loopback port for this kind of login.
-const PREFERRED_PORT = 5173
+// (http://127.0.0.1:5173/callback). If it's busy (on Windows, Hyper-V/WSL often
+// reserve ports around it), any port works too, because Spotify accepts any
+// loopback port for PKCE logins. We try a few fixed ports first and remember the
+// one that worked, because the app's saved login and settings belong to the
+// address (port included): a new random port each launch would log people out.
+const PREFERRED_PORTS = [5173, 27173, 37173, 15173, 45173]
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon',
@@ -48,8 +51,9 @@ function serve(req, res) {
     }
     return
   }
-  let file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname)))
-  if (!file.startsWith(DIST)) { res.writeHead(403); res.end(); return }
+  let file
+  try { file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname))) } catch { file = '' }
+  if (file !== DIST && !file.startsWith(DIST + path.sep)) { res.writeHead(403); res.end(); return }
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) file = path.join(DIST, 'index.html') // single-page app: unknown paths get the app
     fs.readFile(file, (err2, data) => {
@@ -64,19 +68,44 @@ function serve(req, res) {
   })
 }
 
-function startServer() {
+const portFile = () => path.join(app.getPath('userData'), 'port.json')
+async function startServer() {
   const server = http.createServer(serve)
   const listen = (port) => new Promise((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(port, '127.0.0.1', () => { server.removeListener('error', reject); resolve(server.address().port) })
+    const fail = (e) => { server.removeListener('listening', ok); reject(e) }
+    const ok = () => { server.removeListener('error', fail); resolve(server.address().port) }
+    server.once('error', fail)
+    server.once('listening', ok)
+    server.listen(port, '127.0.0.1')
   })
-  return listen(PREFERRED_PORT).catch(() => listen(0))
+  let last = 0
+  try { last = JSON.parse(fs.readFileSync(portFile(), 'utf8')).port | 0 } catch { /* first launch */ }
+  const tries = [...new Set([last, ...PREFERRED_PORTS].filter(Boolean)), 0]
+  for (const port of tries) {
+    try {
+      const got = await listen(port)
+      if (got !== last) { try { fs.writeFileSync(portFile(), JSON.stringify({ port: got })) } catch { /* ignore */ } }
+      return got
+    } catch (e) {
+      console.warn(`Port ${port} unavailable (${e.code || e.message}), trying another`)
+    }
+  }
+  throw new Error('Could not start the local web server')
 }
 
 // Window size and position are remembered between launches.
 const boundsFile = () => path.join(app.getPath('userData'), 'window.json')
 function loadBounds() {
-  try { return JSON.parse(fs.readFileSync(boundsFile(), 'utf8')) } catch { return {} }
+  let b
+  try { b = JSON.parse(fs.readFileSync(boundsFile(), 'utf8')) } catch { return {} }
+  // Forget the position if that screen is gone (laptop unplugged from a monitor),
+  // otherwise the window would open off-screen.
+  if (Number.isFinite(b.x) && Number.isFinite(b.y)) {
+    const visible = screen.getAllDisplays().some(({ workArea: a }) =>
+      b.x < a.x + a.width - 80 && b.x + (b.width || 0) > a.x + 80 && b.y >= a.y - 20 && b.y < a.y + a.height - 80)
+    if (!visible) { delete b.x; delete b.y }
+  }
+  return b
 }
 function saveBounds() {
   if (!win) return
@@ -144,6 +173,9 @@ if (!app.requestSingleInstanceLock()) {
     win.focus()
   })
 
+  // Windows: groups the taskbar button, notifications and media controls under the app.
+  if (process.platform === 'win32') app.setAppUserModelId('io.github.joaquimbellotcpu.aestheticplayer')
+
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
@@ -156,7 +188,13 @@ if (!app.requestSingleInstanceLock()) {
     createWindow()
     win.loadURL(SPLASH)
     await widevineReady()
-    if (win) win.loadURL(origin)
+    if (!win) return
+    const loaded = win.loadURL(origin)
+    // Automated tests only (CI): check the app, write a report and quit.
+    if (process.env.AP_SMOKE_TEST) {
+      await loaded.catch(() => {})
+      require('./smoke.cjs').run(win, origin, process.env.AP_SMOKE_TEST)
+    }
   })
 
   app.on('window-all-closed', () => app.quit())

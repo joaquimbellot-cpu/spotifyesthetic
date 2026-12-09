@@ -1,0 +1,102 @@
+# Installs the desktop app on fresh Windows and Ubuntu machines, the way a
+# friend would, starts it, and checks that it really runs: the window opens,
+# the player page loads, Widevine (needed for Spotify sound) and the audio/video
+# formats are available. Each run leaves a report and a screenshot per system
+# under the run's "Artifacts", and a one-line summary as an annotation.
+name: Desktop app check (Windows + Linux)
+
+on:
+  push:
+    paths: ['src/**', 'public/**', 'index.html', 'package.json', 'desktop/**', '.github/workflows/desktop-smoke.yml']
+  workflow_dispatch:
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: win
+          - os: ubuntu-latest
+            target: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Build the installer
+        working-directory: desktop
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm install
+          npm run dist:${{ matrix.target }}
+          ls -la release
+
+      # ---------- Windows ----------
+      - name: Install silently and start the app (Windows)
+        if: matrix.target == 'win'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem desktop/release/*.exe | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Aesthetic Player.exe' | Select-Object -First 1
+          if (-not $exe) { Write-Output "::error title=Windows::The installer ran but the app was not found"; exit 1 }
+          Write-Output "Installed at $($exe.FullName)"
+          $out = Join-Path $pwd 'smoke-win'
+          $env:AP_SMOKE_TEST = $out
+          $p = Start-Process -FilePath $exe.FullName -PassThru
+          if (-not $p.WaitForExit(150000)) { $p.Kill(); Write-Output "::error title=Windows::The app did not finish its self-check in time" }
+          if (-not (Test-Path "$out\report.json")) { Write-Output "::error title=Windows::No report: the app did not start properly"; exit 1 }
+          $r = Get-Content "$out\report.json" -Raw
+          Write-Output $r
+          $j = $r | ConvertFrom-Json
+          $line = "ok=$($j.ok) server=$($j.server) page=$($j.hasRoot) widevine=$($j.widevine) aac=$($j.codecs.aac) h264=$($j.codecs.h264) spotifySdk=$($j.spotifySdk) origin=$($j.origin)"
+          if ($j.ok) { Write-Output "::notice title=Windows check::$line" } else { Write-Output "::error title=Windows check::$line $($j.error)"; exit 1 }
+
+      # ---------- Linux ----------
+      - name: Install the .deb and start the app (Linux)
+        if: matrix.target == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb
+          sudo apt-get install -y ./desktop/release/*.deb
+          out="$PWD/smoke-deb"
+          # Started exactly like the app menu does (no special flags), as a normal user.
+          set +e
+          AP_SMOKE_TEST="$out" timeout 150 xvfb-run -a aesthetic-player 2>&1 | tail -n 30
+          set -e
+          if [ ! -f "$out/report.json" ]; then echo "::error title=Linux .deb::No report: the app did not start properly (see log above)"; exit 1; fi
+          cat "$out/report.json"
+          line=$(node -e 'const j=require(process.argv[1]);console.log(`ok=${j.ok} server=${j.server} page=${j.hasRoot} widevine=${j.widevine} aac=${j.codecs.aac} h264=${j.codecs.h264} spotifySdk=${j.spotifySdk} origin=${j.origin}`)' "$out/report.json")
+          if grep -q '"ok": true' "$out/report.json"; then echo "::notice title=Linux .deb check::$line"; else echo "::error title=Linux .deb check::$line"; exit 1; fi
+
+      - name: Start the AppImage (Linux, informational)
+        if: matrix.target == 'linux'
+        continue-on-error: true
+        shell: bash
+        run: |
+          app=$(ls desktop/release/*.AppImage | head -n 1)
+          chmod +x "$app"
+          out="$PWD/smoke-appimage"
+          set +e
+          AP_SMOKE_TEST="$out" timeout 150 xvfb-run -a "$app" 2>&1 | tail -n 30
+          set -e
+          if [ -f "$out/report.json" ]; then
+            echo "::notice title=Linux AppImage check::started, ok=$(grep -o '"ok": [a-z]*' "$out/report.json")"
+          else
+            echo "::warning title=Linux AppImage check::did not start on a stock Ubuntu (see log); the .deb is the recommended download"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check-${{ matrix.target }}
+          path: |
+            smoke-*/
+          if-no-files-found: warn
