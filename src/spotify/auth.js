@@ -1,7 +1,8 @@
 // Spotify login with OAuth "Authorization Code + PKCE".
 // No client secret is needed, so nothing private is stored in the code.
 
-const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID
+import { getClientId } from '../config.js'
+
 const REDIRECT_URI = `${window.location.origin}/callback`
 const SCOPES = [
   'user-read-private',
@@ -18,7 +19,7 @@ const SCOPES = [
 
 const KEY = 'sp-token'
 
-export const hasClientId = () => Boolean(CLIENT_ID)
+export const hasClientId = () => Boolean(getClientId())
 
 function base64url(bytes) {
   return btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -38,7 +39,7 @@ export async function login() {
   sessionStorage.setItem('sp-verifier', verifier)
   sessionStorage.setItem('sp-state', state)
   const params = new URLSearchParams({
-    client_id: CLIENT_ID,
+    client_id: getClientId(),
     response_type: 'code',
     redirect_uri: REDIRECT_URI,
     code_challenge_method: 'S256',
@@ -63,7 +64,7 @@ async function tokenRequest(body) {
   const res = await fetch('https://accounts.spotify.com/api/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: CLIENT_ID, ...body }),
+    body: new URLSearchParams({ client_id: getClientId(), ...body }),
   })
   if (!res.ok) throw new Error(`Spotify login failed (${res.status})`)
   return res.json()

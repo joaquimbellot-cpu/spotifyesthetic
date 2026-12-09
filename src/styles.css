@@ -261,3 +261,7 @@ body{overflow:auto}
 kbd{font:600 12px Manrope,sans-serif;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:5px;padding:1px 6px}
 .fnav span{display:flex}
 @media(max-width:600px){.tiles{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}.tiles.row .tile{flex-basis:130px}.libhint{display:none}}
+.ownid{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+.field{background:rgba(255,255,255,.06);border:1px solid #2a2e38;border-radius:10px;color:#fff;font:600 13px Manrope,sans-serif;padding:9px 12px;min-width:0;flex:1}
+.field::placeholder{color:#8e95a6;font-weight:400}
+.ownid .field{flex:0 1 280px}
