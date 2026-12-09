@@ -1,33 +1,83 @@
-import { useState } from 'react'
-import { Clock } from './Clock.jsx'
+import { useEffect } from 'react'
 import { Buttons, Line } from './Controls.jsx'
-import { Queue } from './Queue.jsx'
+import { PRESETS } from '../focusTimer.js'
+import { useTick } from '../util.js'
 
-export function Focus({ p, set, toAes, toVideo, queueProps }) {
-  const browse = queueProps.openLib
-  const [open, setOpen] = useState(false)
+const mmss = (ms) => {
+  const s = Math.ceil(ms / 1000)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+const LABEL = { focus: 'Focus', short: 'Short break', long: 'Long break' }
+
+function Ring({ timer }) {
+  useTick(250)
+  const left = timer.remaining()
+  const frac = timer.total ? left / timer.total : 0
+  const R = 140, C = 2 * Math.PI * R
+  useEffect(() => {
+    document.title = timer.running ? `${mmss(left)} · ${LABEL[timer.phase]}` : 'Aesthetic Player'
+  })
+  useEffect(() => () => { document.title = 'Aesthetic Player' }, [])
+  return (
+    <div className={`ring ${timer.phase}${timer.running ? ' run' : ''}`}>
+      <svg viewBox="0 0 320 320" aria-hidden="true">
+        <circle cx="160" cy="160" r={R} className="track" />
+        <circle cx="160" cy="160" r={R} className="prog" strokeDasharray={C} strokeDashoffset={C * (1 - frac)} />
+      </svg>
+      <div className="rin">
+        <span className="phase">{LABEL[timer.phase]}</span>
+        <b className="time" aria-live="off">{mmss(left)}</b>
+        <span className="dots" aria-label={`${timer.done % 4} of 4 focus sessions done`}>
+          {[0, 1, 2, 3].map((k) => <i key={k} className={k < timer.done % 4 ? 'on' : ''} />)}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function Clock() {
+  useTick(1000)
+  const d = new Date()
+  return <span className="fclock">{d.getHours() % 12 || 12}:{String(d.getMinutes()).padStart(2, '0')}</span>
+}
+
+// Focus mode: a calm room with one focus timer, your task, and a quiet music strip.
+export function Focus({ p, set, timer, toAes, toVideo, queueProps }) {
   const t = p.track
   return (
     <main id="foc" aria-label="Focus mode">
-      <div className="fbox">
-        {set.focusClock && <Clock small />}
-        <div className="fbar">
-          {t?.image ? <img src={t.image} alt="" /> : <i />}
-          <div><b>{t?.name || 'Not playing'}</b><span>{t?.artists || 'Press L to pick music'}</span></div>
-          <Buttons p={p} />
-          <Line p={p} />
+      <div className="ftop">
+        {set.focusClock ? <Clock /> : <span />}
+        <nav>
+          <button onClick={queueProps.openLib}>Browse · L</button>
+          <button onClick={toVideo}>Video · V</button>
+          <button onClick={toAes}>Aesthetic · F</button>
+        </nav>
+      </div>
+
+      <section className="fcenter">
+        <input className="task" id="focus-task" value={timer.task} onChange={(e) => timer.setTask(e.target.value)}
+          placeholder="What are you working on?" maxLength={80} aria-label="What are you working on?" />
+        <Ring timer={timer} />
+        <div className="tctl">
+          <button className="ghost" onClick={timer.reset} aria-label="Reset timer">Reset</button>
+          <button className="main" onClick={timer.toggle}>{timer.running ? 'Pause' : timer.left < timer.total ? 'Resume' : 'Start'} · T</button>
+          <button className="ghost" onClick={timer.skip} aria-label="Skip to next phase">Skip</button>
         </div>
-        <div className="fnav">
-          <span>
-            <button onClick={browse}>Browse · L</button>
-            <button onClick={() => setOpen((o) => !o)}>{open ? 'Hide list' : 'Up next'}</button>
-          </span>
-          <span>
-            <button onClick={toVideo}>Video · V</button>
-            <button onClick={toAes}>Aesthetic · F</button>
-          </span>
+        <div className="presets" role="group" aria-label="Timer length">
+          {PRESETS.map((pr, i) => (
+            <button key={pr.label} className={timer.preset === i ? 'on' : ''} aria-pressed={timer.preset === i} onClick={() => timer.setPreset(i)}>{pr.label}</button>
+          ))}
+          <button className={timer.pauseOnBreak ? 'on' : ''} aria-pressed={timer.pauseOnBreak} onClick={() => timer.setPauseOnBreak(!timer.pauseOnBreak)}
+            title="Pause the music during breaks and start it again when focus starts">Quiet breaks</button>
         </div>
-        {open && <Queue p={p} compact {...queueProps} />}
+      </section>
+
+      <div className="fnow">
+        {t?.image ? <img src={t.image} alt="" /> : <i />}
+        <div className="fmeta"><b>{t?.name || 'Nothing playing'}</b><span>{t?.artists || 'Press L to pick music'}</span></div>
+        <Buttons p={p} />
+        <Line p={p} />
       </div>
     </main>
   )

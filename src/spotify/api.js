@@ -20,9 +20,11 @@ export async function api(path, { method = 'GET', query, body } = {}) {
     return api(path, { method, query, body })
   }
   const text = await res.text()
-  const data = text ? JSON.parse(text) : null
+  // Some Spotify endpoints answer with plain text (an id) or nothing instead of JSON.
+  let data = null
+  if (text) { try { data = JSON.parse(text) } catch { data = text } }
   if (!res.ok) {
-    const e = new Error(data?.error?.message || `Spotify error ${res.status}`)
+    const e = new Error(data?.error?.message || (typeof data === 'string' && data.length < 200 ? data : `Spotify error ${res.status}`))
     e.status = res.status
     throw e
   }

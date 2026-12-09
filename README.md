@@ -3,7 +3,7 @@
 A Spotify music player for your computer (Linux or Mac) with two modes:
 
 - **Aesthetic**: a big clock, your playlists, a floating album card, synced lyrics that pop in word by word, a frosted playback bar, and the song's music video playing behind everything.
-- **Focus**: one small, quiet bar so you can work.
+- **Focus**: a calm screen with a focus timer (25/5, 50/10 or 90/15 minutes, a long break every 4 sessions, **T** to start or pause), a line for what you're working on, and a quiet music strip. "Quiet breaks" pauses the music during breaks.
 
 Press **L** (or **/**) to open your library: search songs, artists, albums and playlists, see what you played recently, and browse your playlists by cover. Press **V** for **Video mode**: the song's music video full screen and clear, with controls that fade away when you stop moving the mouse (**C** turns the lyric subtitles on or off, **V** or **Esc** goes back). Press **F** to switch between Aesthetic and Focus. **Space** plays or pauses, and the **arrow keys** skip.
 

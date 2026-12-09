@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getToken, handleCallback, isLoggedIn, logout } from './spotify/auth.js'
 import { getMe, getMyPlaylists, isSaved, save, unsave } from './spotify/api.js'
 import { usePlayer } from './spotify/usePlayer.js'
@@ -9,6 +9,7 @@ import { Focus } from './components/Focus.jsx'
 import { Settings } from './components/Settings.jsx'
 import { Library } from './components/Library.jsx'
 import { VideoMode } from './components/VideoMode.jsx'
+import { useFocusTimer } from './focusTimer.js'
 
 const DEFAULTS = {
   mode: 'aes', clock: '#5b9bff', glow: true, lyrics: true, video: true, videoOffset: 0,
@@ -43,6 +44,16 @@ function Player({ onLogout }) {
   const addRecent = useCallback((r) => setRec((o) => ({ list: [r, ...o.list.filter((x) => x.uri !== r.uri)].slice(0, 10) })), [setRec])
   const [liked, setLiked] = useState(false)
   const accent = useAccent(p.track?.image)
+  const pRef = useRef(p)
+  pRef.current = p
+  // Optional: pause the music on breaks and bring it back when focus starts.
+  const onPhase = useCallback((phase, s) => {
+    if (!s.pauseOnBreak) return
+    const pl = pRef.current
+    if (phase === 'focus' && pl.paused) pl.toggle()
+    if (phase !== 'focus' && !pl.paused) pl.toggle()
+  }, [])
+  const timer = useFocusTimer(onPhase)
 
   useEffect(() => {
     getMe().then(setMe).catch(() => {})
@@ -77,6 +88,7 @@ function Player({ onLogout }) {
       else if (e.key === 'ArrowLeft') p.prev()
       else if (e.key === 'f' || e.key === 'F') { if (set.mode === 'vid') goMode('foc'); else flipMode() }
       else if (e.key === 'v' || e.key === 'V') flipVideo()
+      else if ((e.key === 't' || e.key === 'T') && set.mode === 'foc') timer.toggle()
       else if (e.key === 'l' || e.key === 'L' || e.key === '/') { e.preventDefault(); setShowLib(true) }
       else if (e.key === 'Escape') { if (showSet) setShowSet(false); else if (set.mode === 'vid') flipVideo() }
     }
@@ -98,7 +110,7 @@ function Player({ onLogout }) {
       {set.mode === 'vid'
         ? <VideoMode p={p} set={set} liked={liked} toggleLike={toggleLike} onExit={flipVideo} openLib={() => setShowLib(true)} />
         : set.mode === 'foc'
-          ? <Focus p={p} set={set} toAes={flipMode} toVideo={flipVideo} queueProps={queueProps} />
+          ? <Focus p={p} set={set} timer={timer} toAes={flipMode} toVideo={flipVideo} queueProps={queueProps} />
           : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} toVideo={flipVideo} queueProps={queueProps} />}
       {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} />}
       {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}
