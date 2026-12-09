@@ -7,6 +7,7 @@ import { Login } from './components/Login.jsx'
 import { Aesthetic } from './components/Aesthetic.jsx'
 import { Focus } from './components/Focus.jsx'
 import { Settings } from './components/Settings.jsx'
+import { Library } from './components/Library.jsx'
 
 const DEFAULTS = {
   mode: 'aes', clock: '#5b9bff', glow: true, lyrics: true, video: true, videoOffset: 0,
@@ -36,6 +37,9 @@ function Player({ onLogout }) {
   const [me, setMe] = useState(null)
   const [playlists, setPlaylists] = useState([])
   const [showSet, setShowSet] = useState(false)
+  const [showLib, setShowLib] = useState(false)
+  const [rec, setRec] = useStored('recent-picks', { list: [] })
+  const addRecent = useCallback((r) => setRec((o) => ({ list: [r, ...o.list.filter((x) => x.uri !== r.uri)].slice(0, 10) })), [setRec])
   const [liked, setLiked] = useState(false)
   const accent = useAccent(p.track?.image)
 
@@ -63,11 +67,12 @@ function Player({ onLogout }) {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target.closest('input,select,textarea') || e.metaKey || e.ctrlKey) return
+      if (e.target?.closest?.('input,select,textarea') || e.metaKey || e.ctrlKey || showLib) return
       if (e.key === ' ') { e.preventDefault(); p.toggle() }
       else if (e.key === 'ArrowRight') p.next()
       else if (e.key === 'ArrowLeft') p.prev()
       else if (e.key === 'f' || e.key === 'F') flipMode()
+      else if (e.key === 'l' || e.key === 'L' || e.key === '/') { e.preventDefault(); setShowLib(true) }
       else if (e.key === 'Escape') setShowSet(false)
     }
     window.addEventListener('keydown', onKey)
@@ -79,13 +84,14 @@ function Player({ onLogout }) {
     document.documentElement.style.setProperty('--acc', accent)
   }, [set.clock, accent])
 
-  const queueProps = { playlists, selected: set.playlist, onSelect: (id) => setSet((s) => ({ ...s, playlist: id })), me }
+  const queueProps = { playlists, selected: set.playlist, onSelect: (id) => setSet((s) => ({ ...s, playlist: id })), me, openLib: () => setShowLib(true) }
 
   return (
     <>
       {set.mode === 'aes'
         ? <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} queueProps={queueProps} />
         : <Focus p={p} set={set} toAes={flipMode} queueProps={queueProps} />}
+      {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} />}
       {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}
       {p.sdkError && (
         <div className="toast" role="alert">

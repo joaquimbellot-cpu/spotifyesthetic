@@ -4,6 +4,7 @@ import { Buttons, Line } from './Controls.jsx'
 import { Queue } from './Queue.jsx'
 
 export function Focus({ p, set, toAes, queueProps }) {
+  const browse = queueProps.openLib
   const [open, setOpen] = useState(false)
   const t = p.track
   return (
@@ -12,12 +13,15 @@ export function Focus({ p, set, toAes, queueProps }) {
         {set.focusClock && <Clock small />}
         <div className="fbar">
           {t?.image ? <img src={t.image} alt="" /> : <i />}
-          <div><b>{t?.name || 'Not playing'}</b><span>{t?.artists || 'Open “Up next” to pick music'}</span></div>
+          <div><b>{t?.name || 'Not playing'}</b><span>{t?.artists || 'Press L to pick music'}</span></div>
           <Buttons p={p} />
           <Line p={p} />
         </div>
         <div className="fnav">
-          <button onClick={() => setOpen((o) => !o)}>{open ? 'Hide list' : 'Up next'}</button>
+          <span>
+            <button onClick={browse}>Browse · L</button>
+            <button onClick={() => setOpen((o) => !o)}>{open ? 'Hide list' : 'Up next'}</button>
+          </span>
           <button onClick={toAes}>Aesthetic mode · F</button>
         </div>
         {open && <Queue p={p} compact {...queueProps} />}

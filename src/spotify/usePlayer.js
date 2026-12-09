@@ -109,6 +109,16 @@ export function usePlayer(output) {
       playerRef.current?.activateElement?.()
       await sp.play({ deviceId: await target(), contextUri, offsetUri })
     }),
+    playUris: (uris, offsetUri) => run(async () => {
+      playerRef.current?.activateElement?.()
+      await sp.play({ deviceId: await target(), uris, offsetUri })
+    }),
+    shuffleContext: (contextUri, total = 0) => run(async () => {
+      playerRef.current?.activateElement?.()
+      const id = await target()
+      await sp.play({ deviceId: id, contextUri, offsetPosition: total > 1 ? Math.floor(Math.random() * total) : undefined })
+      await sp.setShuffle(true).catch(() => {})
+    }),
     toggle: () => run(async () => {
       if (local) return playerRef.current.togglePlay()
       if (s.paused) {

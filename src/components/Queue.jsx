@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getPlaylistTracks } from '../spotify/api.js'
 
-export function Queue({ p, playlists, selected, onSelect, me, compact }) {
+export function Queue({ p, playlists, selected, onSelect, me, compact, openLib }) {
   const pl = playlists.find((x) => x.id === selected)
   const [tracks, setTracks] = useState(null)
   const [blocked, setBlocked] = useState(false)
@@ -20,7 +20,9 @@ export function Queue({ p, playlists, selected, onSelect, me, compact }) {
 
   return (
     <section className={compact ? 'flist open' : 'queue'}>
-      {!compact && <h2>Continue playing</h2>}
+      {!compact && (
+        <div className="qhead"><h2>Continue playing</h2><button className="chip browse" onClick={openLib}>Browse music · L</button></div>
+      )}
       <div className="pls" role="group" aria-label="Playlists">
         {playlists.map((x) => (
           <button key={x.id} className={x.id === selected ? 'on' : ''} aria-pressed={x.id === selected} onClick={() => onSelect(x.id)}>{x.name}</button>

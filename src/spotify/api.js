@@ -64,11 +64,12 @@ export const getPlayback = () => api('/me/player', { query: { additional_types: 
 export const getDevices = () => api('/me/player/devices').then((d) => d?.devices || [])
 export const transfer = (deviceId, play = false) => api('/me/player', { method: 'PUT', body: { device_ids: [deviceId], play } })
 
-export function play({ deviceId, contextUri, uris, offsetUri, positionMs } = {}) {
+export function play({ deviceId, contextUri, uris, offsetUri, offsetPosition, positionMs } = {}) {
   const body = {}
   if (contextUri) body.context_uri = contextUri
   if (uris) body.uris = uris
   if (offsetUri) body.offset = { uri: offsetUri }
+  else if (offsetPosition !== undefined) body.offset = { position: offsetPosition }
   if (positionMs !== undefined) body.position_ms = positionMs
   return api('/me/player/play', { method: 'PUT', query: { device_id: deviceId }, body: Object.keys(body).length ? body : undefined })
 }
@@ -82,3 +83,9 @@ export const getQueue = () => api('/me/player/queue')
 export const isSaved = (uri) => api('/me/library/contains', { query: { uris: uri } }).then((r) => Boolean(r?.[0]))
 export const save = (uri) => api('/me/library', { method: 'PUT', query: { uris: uri } })
 export const unsave = (uri) => api('/me/library', { method: 'DELETE', query: { uris: uri } })
+
+// Search across songs, albums, playlists and artists (Spotify allows 10 per type).
+export const search = (q) => api('/search', { query: { q, type: 'track,album,playlist,artist', limit: 10 } })
+export const getLiked = () => api('/me/tracks', { query: { limit: 50 } }).then((d) => (d?.items || []).map((x) => x.track).filter(Boolean))
+export const getAlbumTracks = (id) => api(`/albums/${id}/tracks`, { query: { limit: 50 } }).then((d) => d?.items || [])
+export const setShuffle = (on) => api('/me/player/shuffle', { method: 'PUT', query: { state: on } })

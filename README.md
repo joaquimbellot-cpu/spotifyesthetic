@@ -5,7 +5,7 @@ A Spotify music player for your computer (Linux or Mac) with two modes:
 - **Aesthetic**: a big clock, your playlists, a floating album card, synced lyrics that pop in word by word, a frosted playback bar, and the song's music video playing behind everything.
 - **Focus**: one small, quiet bar so you can work.
 
-Press **F** to switch modes. **Space** plays or pauses, and the **arrow keys** skip.
+Press **L** (or **/**) to open your library: search songs, artists, albums and playlists, see what you played recently, and browse your playlists by cover. Press **F** to switch modes. **Space** plays or pauses, and the **arrow keys** skip.
 
 Playing music needs **Spotify Premium**.
 

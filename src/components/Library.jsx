@@ -1,0 +1,205 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { getAlbumTracks, getLiked, getPlaylistTracks, search } from '../spotify/api.js'
+import { Icon } from './Icons.jsx'
+
+const img = (x) => x?.images?.[0]?.url || x?.album?.images?.[0]?.url || ''
+const names = (t) => (t?.artists || []).map((a) => a.name).join(', ')
+const total = (pl) => pl?.items?.total ?? pl?.tracks?.total ?? 0
+
+// One place to find and play music: search, recent picks, your playlists with covers.
+export function Library({ p, playlists, me, recents, addRecent, onClose }) {
+  const [q, setQ] = useState('')
+  const [res, setRes] = useState(null)
+  const [searching, setSearching] = useState(false)
+  const [view, setView] = useState(null) // { kind: 'playlist' | 'album' | 'liked', item }
+  const inputRef = useRef(null)
+
+  useEffect(() => { inputRef.current?.focus() }, [view])
+
+  // Search as you type, a moment after the last key.
+  useEffect(() => {
+    const term = q.trim()
+    if (!term) { setRes(null); return }
+    setSearching(true)
+    const id = setTimeout(() => {
+      search(term).then(setRes).catch(() => setRes({})).finally(() => setSearching(false))
+    }, 280)
+    return () => clearTimeout(id)
+  }, [q])
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      if (view) setView(null)
+      else if (q) setQ('')
+      else onClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [view, q, onClose])
+
+  const playCtx = (item, kind, offsetUri) => {
+    addRecent({ uri: item.uri, id: item.id, name: item.name, image: img(item), kind, sub: kind === 'album' ? names(item) : kind === 'artist' ? 'Artist' : 'Playlist' })
+    p.playContext(item.uri, offsetUri)
+  }
+  const playSong = (t) => p.playUris([t.uri])
+  const likedItem = { id: 'liked', name: 'Liked Songs', uri: null, images: [] }
+
+  const open = (kind, item) => { setView({ kind, item }); setQ('') }
+
+  return (
+    <div className="lib" role="dialog" aria-modal="true" aria-label="Library" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="libin">
+        <div className="libtop">
+          {view && <button className="back" onClick={() => setView(null)} aria-label="Back">←</button>}
+          <div className="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z" /></svg>
+            <input ref={inputRef} id="libq" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search songs, artists, albums, playlists"
+              autoComplete="off" spellCheck="false"
+              onKeyDown={(e) => { if (e.key === 'Enter' && res?.tracks?.items?.[0]) playSong(res.tracks.items.find(Boolean)) }} />
+          </div>
+          <button className="close" onClick={onClose} aria-label="Close library">✕</button>
+        </div>
+
+        <div className="libbody">
+          {q.trim() ? (
+            <Results res={res} searching={searching} playSong={playSong} playCtx={playCtx} open={open} current={p.track?.uri} />
+          ) : view ? (
+            <Detail view={view} p={p} me={me} playCtx={playCtx} addRecent={addRecent} />
+          ) : (
+            <>
+              {recents.length > 0 && (
+                <section>
+                  <h3>Jump back in</h3>
+                  <div className="tiles row">
+                    {recents.map((r) => (
+                      <Tile key={r.uri} title={r.name} sub={r.sub} image={r.image} round={r.kind === 'artist'}
+                        onPlay={() => (r.kind === 'liked' ? open('liked', likedItem) : playCtx(r, r.kind))}
+                        onOpen={() => (r.kind === 'liked' ? open('liked', likedItem) : r.kind === 'playlist' ? open('playlist', playlists.find((x) => x.uri === r.uri) || r) : r.kind === 'album' ? open('album', r) : playCtx(r, r.kind))} />
+                    ))}
+                  </div>
+                </section>
+              )}
+              <section>
+                <h3>Your playlists</h3>
+                <div className="tiles">
+                  <Tile title="Liked Songs" sub="Your saved songs" liked onOpen={() => open('liked', likedItem)} onPlay={() => open('liked', likedItem)} />
+                  {playlists.map((pl) => (
+                    <Tile key={pl.id} title={pl.name} sub={`${total(pl) || ''}${total(pl) ? ' songs' : 'Playlist'}${pl.owner?.id !== me?.id && pl.owner?.display_name ? ` · ${pl.owner.display_name}` : ''}`}
+                      image={img(pl)} playing={p.context === pl.uri}
+                      onOpen={() => open('playlist', pl)} onPlay={() => playCtx(pl, 'playlist')} />
+                  ))}
+                </div>
+              </section>
+            </>
+          )}
+        </div>
+        <p className="libhint">Press <kbd>L</kbd> or <kbd>/</kbd> to open this anytime · <kbd>Enter</kbd> plays the top song · <kbd>Esc</kbd> to go back</p>
+      </div>
+    </div>
+  )
+}
+
+function Tile({ title, sub, image, onOpen, onPlay, round, liked, playing }) {
+  return (
+    <div className={`tile${playing ? ' on' : ''}`}>
+      <div className="cwrap">
+        <button className="tileopen" onClick={onOpen} title={title} aria-label={`Open ${title}`}>
+          <span className={`cover${round ? ' round' : ''}${liked ? ' liked' : ''}`}>
+            {liked ? <Icon name="heart" /> : image ? <img src={image} alt="" loading="lazy" /> : <span className="ph">♪</span>}
+          </span>
+        </button>
+        <button className="tileplay" onClick={onPlay} aria-label={`Play ${title}`}><Icon name="play" /></button>
+      </div>
+      <button className="tileopen txt" onClick={onOpen} tabIndex={-1}>
+        <b>{title}</b>
+        {sub && <span className="sub">{sub}</span>}
+      </button>
+    </div>
+  )
+}
+
+function SongRow({ t, onClick, current, n }) {
+  return (
+    <button className={`song${current === t.uri ? ' on' : ''}`} onClick={onClick}>
+      {n !== undefined ? <span className="n">{n}</span> : <img src={img(t)} alt="" loading="lazy" />}
+      <span className="st"><b>{t.name}</b><span>{names(t)}</span></span>
+      <span className="dur">{Math.floor(t.duration_ms / 60000)}:{String(Math.floor((t.duration_ms % 60000) / 1000)).padStart(2, '0')}</span>
+    </button>
+  )
+}
+
+function Results({ res, searching, playSong, playCtx, open, current }) {
+  if (!res) return <p className="muted pad">{searching ? 'Searching…' : ''}</p>
+  const songs = (res.tracks?.items || []).filter(Boolean)
+  const artists = (res.artists?.items || []).filter(Boolean)
+  const albums = (res.albums?.items || []).filter(Boolean)
+  const pls = (res.playlists?.items || []).filter(Boolean)
+  if (!songs.length && !artists.length && !albums.length && !pls.length) return <p className="muted pad">Nothing found. Try fewer words.</p>
+  return (
+    <>
+      {songs.length > 0 && <section><h3>Songs</h3><div className="songs">{songs.map((t) => <SongRow key={t.uri} t={t} current={current} onClick={() => playSong(t)} />)}</div></section>}
+      {artists.length > 0 && <section><h3>Artists</h3><div className="tiles row">{artists.map((a) => <Tile key={a.id} round title={a.name} sub="Artist" image={img(a)} onOpen={() => playCtx(a, 'artist')} onPlay={() => playCtx(a, 'artist')} />)}</div></section>}
+      {albums.length > 0 && <section><h3>Albums</h3><div className="tiles row">{albums.map((a) => <Tile key={a.id} title={a.name} sub={names(a)} image={img(a)} onOpen={() => open('album', a)} onPlay={() => playCtx(a, 'album')} />)}</div></section>}
+      {pls.length > 0 && <section><h3>Playlists</h3><div className="tiles row">{pls.map((pl) => <Tile key={pl.id} title={pl.name} sub={pl.owner?.display_name} image={img(pl)} onOpen={() => open('playlist', pl)} onPlay={() => playCtx(pl, 'playlist')} />)}</div></section>}
+    </>
+  )
+}
+
+function Detail({ view, p, me, playCtx, addRecent }) {
+  const { kind, item } = view
+  const [tracks, setTracks] = useState(null)
+  const [blocked, setBlocked] = useState(false)
+  const [filter, setFilter] = useState('')
+
+  useEffect(() => {
+    let live = true
+    setTracks(null); setBlocked(false); setFilter('')
+    const load = kind === 'liked' ? getLiked() : kind === 'album' ? getAlbumTracks(item.id) : getPlaylistTracks(item.id)
+    load.then((t) => live && setTracks(t)).catch(() => { if (live) { setTracks([]); setBlocked(true) } })
+    return () => { live = false }
+  }, [kind, item.id])
+
+  const shown = useMemo(() => {
+    const f = filter.trim().toLowerCase()
+    if (!tracks || !f) return tracks
+    return tracks.filter((t) => `${t.name} ${names(t)}`.toLowerCase().includes(f))
+  }, [tracks, filter])
+
+  const cover = kind === 'liked' ? null : img(item)
+  const count = tracks?.length || total(item)
+  const playAt = (t) => {
+    if (kind === 'liked') { addRecent({ uri: 'liked', id: 'liked', name: 'Liked Songs', kind: 'liked', sub: 'Your saved songs', image: '' }); p.playUris(tracks.map((x) => x.uri), t?.uri) }
+    else playCtx(item, kind, t?.uri)
+  }
+  const shuffle = () => {
+    if (kind === 'liked') { const list = [...tracks].sort(() => Math.random() - 0.5); p.playUris(list.map((x) => x.uri)) }
+    else { addRecent({ uri: item.uri, id: item.id, name: item.name, image: img(item), kind, sub: kind === 'album' ? names(item) : 'Playlist' }); p.shuffleContext(item.uri, count) }
+  }
+
+  return (
+    <section className="detail">
+      <div className="dhead">
+        <span className={`cover big${kind === 'liked' ? ' liked' : ''}`}>{kind === 'liked' ? <Icon name="heart" /> : cover ? <img src={cover} alt="" /> : <span className="ph">♪</span>}</span>
+        <div>
+          <span className="sub">{kind === 'album' ? 'Album' : kind === 'liked' ? 'Your library' : 'Playlist'}</span>
+          <h2>{item.name}</h2>
+          <span className="sub">{kind === 'album' ? names(item) : item.owner?.display_name || (kind === 'liked' ? me?.display_name : '')}{count ? ` · ${count} songs` : ''}</span>
+          <div className="dbtns">
+            <button className="chip play" onClick={() => playAt()} disabled={kind === 'liked' && !tracks?.length}><Icon name="play" /> Play</button>
+            <button className="chip" onClick={shuffle} disabled={kind === 'liked' && !tracks?.length}>Shuffle</button>
+          </div>
+        </div>
+      </div>
+      {blocked && <p className="muted">Spotify only shows the songs in playlists you made yourself, but Play and Shuffle still work.</p>}
+      {tracks === null && <p className="muted">Loading songs…</p>}
+      {tracks?.length > 8 && (
+        <input className="filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={`Filter ${tracks.length} songs`} aria-label="Filter songs" />
+      )}
+      <div className="songs">
+        {shown?.map((t, i) => <SongRow key={t.uri + i} t={t} n={kind === 'album' ? i + 1 : undefined} current={p.track?.uri} onClick={() => playAt(t)} />)}
+      </div>
+    </section>
+  )
+}
