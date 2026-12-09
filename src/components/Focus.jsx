@@ -43,7 +43,7 @@ function Clock() {
 }
 
 // Focus mode: a calm room with one focus timer, your task, and a quiet music strip.
-export function Focus({ p, set, setSet, timer, toAes, toVideo, queueProps }) {
+export function Focus({ p, set, setSet, timer, toAes, queueProps }) {
   const t = p.track
   const side = set.focusList !== false
   return (
@@ -53,7 +53,6 @@ export function Focus({ p, set, setSet, timer, toAes, toVideo, queueProps }) {
         <nav>
           <button onClick={() => setSet((s) => ({ ...s, focusList: !side }))} aria-pressed={side}>{side ? 'Hide playlist' : 'Show playlist'}</button>
           <button onClick={queueProps.openLib}>Browse · L</button>
-          <button onClick={toVideo}>Video · V</button>
           <button onClick={toAes}>Aesthetic · F</button>
         </nav>
       </div>
