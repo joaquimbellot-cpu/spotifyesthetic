@@ -110,7 +110,7 @@ function Player({ onLogout }) {
       {set.mode === 'vid'
         ? <VideoMode p={p} set={set} liked={liked} toggleLike={toggleLike} onExit={flipVideo} openLib={() => setShowLib(true)} />
         : set.mode === 'foc'
-          ? <Focus p={p} set={set} timer={timer} toAes={flipMode} toVideo={flipVideo} queueProps={queueProps} />
+          ? <Focus p={p} set={set} setSet={setSet} timer={timer} toAes={flipMode} toVideo={flipVideo} queueProps={queueProps} />
           : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} toVideo={flipVideo} queueProps={queueProps} />}
       {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} />}
       {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}

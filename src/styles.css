@@ -107,7 +107,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;heigh
 .task{width:min(440px,90%);text-align:center;background:none;border:0;border-bottom:1px solid transparent;color:#e6e8ee;font:600 18px Manrope,sans-serif;padding:8px 4px}
 .task::placeholder{color:#4f5564}
 .task:hover,.task:focus{border-bottom-color:#2a2e38;outline:none}
-.ring{position:relative;width:min(320px,62vmin);aspect-ratio:1}
+.ring{position:relative;width:min(320px,62vmin);aspect-ratio:1;flex:none}
 .ring svg{width:100%;height:100%;transform:rotate(-90deg)}
 .ring circle{fill:none;stroke-width:5}
 .ring .track{stroke:rgba(255,255,255,.06)}
@@ -137,6 +137,21 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;heigh
 .fnow .ctl .pp{background:#22252e;color:#fff}
 .fline{grid-column:1/-1;height:2px;background:#1d2028;border-radius:2px;overflow:hidden}
 .fline i{display:block;height:100%;background:#5d6372}
+/* focus: playlist on the side; the timer stays centred */
+#foc.withlist{grid-template-columns:minmax(0,300px) minmax(0,1fr) minmax(0,300px);column-gap:24px}
+#foc.withlist .ftop,#foc.withlist .fnow{grid-column:1/-1}
+#foc.withlist .fcenter{grid-column:2}
+.fqueue{grid-column:1;grid-row:2;align-self:center;max-height:100%;max-width:none}
+.fqueue h2{font-size:15px;color:#9aa0ae}
+.fqueue .chip.browse{background:#14161c;color:#cfd3dc;border-color:#262a33;box-shadow:none;font-size:13px;padding:6px 12px}
+.fqueue .pls button{background:#111318;border-color:#1d2028;color:#7c8292}
+.fqueue .pls button:hover{color:#e6e8ee;background:#16181e}
+.fqueue .pls button.on{background:#e6e8ee;color:#0a0b0f;box-shadow:none}
+.fqueue .row img{filter:saturate(.55)}
+.fqueue .row span{color:#6c7282}
+.fqueue .row.on{background:#16181e;border-color:#262a33}
+.fqueue .row.on b{color:var(--calm)}
+@media(max-width:900px){#foc.withlist{display:flex;flex-direction:column;gap:18px;overflow-y:auto}#foc.withlist>*{flex:none}#foc.withlist .fcenter{order:1}.fqueue{order:2;height:340px;align-self:stretch;width:100%}#foc.withlist .fnow{order:3;position:sticky;bottom:0;width:100%;z-index:2}}
 @media(prefers-reduced-motion:reduce){.ring .prog{transition:none}}
 @media(max-height:640px){.ring{width:min(240px,48vmin)}.task{font-size:16px}}
 

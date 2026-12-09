@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { Queue } from './Queue.jsx'
 import { Buttons, Line } from './Controls.jsx'
 import { PRESETS } from '../focusTimer.js'
 import { useTick } from '../util.js'
@@ -42,18 +43,22 @@ function Clock() {
 }
 
 // Focus mode: a calm room with one focus timer, your task, and a quiet music strip.
-export function Focus({ p, set, timer, toAes, toVideo, queueProps }) {
+export function Focus({ p, set, setSet, timer, toAes, toVideo, queueProps }) {
   const t = p.track
+  const side = set.focusList !== false
   return (
-    <main id="foc" aria-label="Focus mode">
+    <main id="foc" className={side ? 'withlist' : ''} aria-label="Focus mode">
       <div className="ftop">
         {set.focusClock ? <Clock /> : <span />}
         <nav>
+          <button onClick={() => setSet((s) => ({ ...s, focusList: !side }))} aria-pressed={side}>{side ? 'Hide playlist' : 'Show playlist'}</button>
           <button onClick={queueProps.openLib}>Browse · L</button>
           <button onClick={toVideo}>Video · V</button>
           <button onClick={toAes}>Aesthetic · F</button>
         </nav>
       </div>
+
+      {side && <Queue p={p} className="fqueue" {...queueProps} />}
 
       <section className="fcenter">
         <input className="task" id="focus-task" value={timer.task} onChange={(e) => timer.setTask(e.target.value)}

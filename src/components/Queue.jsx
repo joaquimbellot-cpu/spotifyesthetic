@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getPlaylistTracks } from '../spotify/api.js'
 
-export function Queue({ p, playlists, selected, onSelect, me, compact, openLib }) {
+export function Queue({ p, playlists, selected, onSelect, me, compact, openLib, className = '' }) {
   const pl = playlists.find((x) => x.id === selected)
   const [tracks, setTracks] = useState(null)
   const [blocked, setBlocked] = useState(false)
@@ -19,7 +19,7 @@ export function Queue({ p, playlists, selected, onSelect, me, compact, openLib }
   const playAll = () => p.playContext(pl.uri)
 
   return (
-    <section className={compact ? 'flist open' : 'queue'}>
+    <section className={`${compact ? 'flist open' : 'queue'} ${className}`}>
       {!compact && (
         <div className="qhead"><h2>Continue playing</h2><button className="chip browse" onClick={openLib}>Browse music · L</button></div>
       )}
