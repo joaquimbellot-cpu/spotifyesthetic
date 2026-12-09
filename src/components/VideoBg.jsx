@@ -6,6 +6,8 @@ export function VideoBg({ p, offsetSec = 0, onStatus }) {
   const box = useRef(null)
   const yt = useRef(null)
   const [videoId, setVideoId] = useState(null)
+  const pRef = useRef(p)
+  pRef.current = p
 
   useEffect(() => {
     let live = true
@@ -37,6 +39,7 @@ export function VideoBg({ p, offsetSec = 0, onStatus }) {
   useEffect(() => {
     const id = setInterval(() => {
       const v = yt.current
+      const p = pRef.current
       if (!v?.getPlayerState) return
       const want = Math.max(0, p.positionNow() / 1000 + offsetSec)
       const dur = v.getDuration?.() || 0
@@ -47,7 +50,7 @@ export function VideoBg({ p, offsetSec = 0, onStatus }) {
       if (!p.paused && !playing) v.playVideo()
     }, 700)
     return () => clearInterval(id)
-  }, [p, offsetSec])
+  }, [offsetSec])
 
   if (!videoId) return null
   return <div className="ytbg" ref={box} aria-hidden="true" />

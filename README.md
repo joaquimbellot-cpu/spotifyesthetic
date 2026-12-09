@@ -33,7 +33,7 @@ Playing music needs **Spotify Premium**.
 5. **Install and start the app:**
    ```
    npm install
-   npm run dev
+   npm start
    ```
    Chrome opens at http://127.0.0.1:5173. Click **Connect Spotify** and approve.
 
@@ -45,8 +45,11 @@ Open a terminal and run:
 
 ```
 cd spotifyesthetic
-npm run dev
+git pull
+npm start
 ```
+
+(`npm start` runs the fast, finished version. `npm run dev` is for working on the code; it is slower.)
 
 ## Good to know
 

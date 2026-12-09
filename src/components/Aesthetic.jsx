@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { BgArt } from './BgArt.jsx'
 import { Clock } from './Clock.jsx'
 import { Buttons, Progress } from './Controls.jsx'
 import { Icon } from './Icons.jsx'
@@ -9,19 +10,27 @@ import { hasYoutubeKey } from '../youtube.js'
 
 export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, queueProps }) {
   const [vstatus, setVstatus] = useState('none')
-  const [tilt, setTilt] = useState(null)
+  const cardRef = useRef(null)
+  const raf = useRef(0)
   const useVideo = set.video && hasYoutubeKey()
   const mv = useVideo && vstatus === 'found'
   const t = p.track
 
+  // Tilt the album card toward the mouse without re-rendering anything.
   const onMove = (e) => {
     const r = e.currentTarget.getBoundingClientRect()
-    setTilt({ ry: ((e.clientX - r.left) / r.width - 0.5) * 30, rx: -((e.clientY - r.top) / r.height - 0.5) * 20 })
+    const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5
+    cancelAnimationFrame(raf.current)
+    raf.current = requestAnimationFrame(() => {
+      const el = cardRef.current
+      if (el) el.style.transform = `rotateY(${x * 30}deg) rotateX(${-y * 20}deg)`
+    })
   }
+  const onLeave = () => { cancelAnimationFrame(raf.current); if (cardRef.current) cardRef.current.style.transform = '' }
 
   return (
     <>
-      <div className="bg" style={{ backgroundImage: t?.image ? `url(${t.image})` : undefined }} />
+      <BgArt src={t?.thumb || t?.image} />
       {useVideo && <VideoBg p={p} offsetSec={set.videoOffset} onStatus={setVstatus} />}
       {mv && <div className="mvshade" />}
       {set.glow && <div className="glow" />}
@@ -34,9 +43,9 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
           </div>
         </div>
         <Queue p={p} {...queueProps} />
-        <section className="stage" onPointerMove={onMove} onPointerLeave={() => setTilt(null)}>
+        <section className="stage" onPointerMove={onMove} onPointerLeave={onLeave}>
           {t ? (
-            <div className="card" style={tilt ? { '--ry': `${tilt.ry}deg`, '--rx': `${tilt.rx}deg` } : undefined}>
+            <div className="card" ref={cardRef}>
               <img src={t.image} alt="" />
               <b>{t.name}</b><span>{t.artists}</span>
             </div>

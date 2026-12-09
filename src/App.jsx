@@ -79,6 +79,8 @@ function Player({ onLogout }) {
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  useEffect(() => { document.body.classList.toggle('libopen', showLib) }, [showLib])
+
   useEffect(() => {
     document.documentElement.style.setProperty('--clock', set.clock)
     document.documentElement.style.setProperty('--acc', accent)
@@ -93,7 +95,7 @@ function Player({ onLogout }) {
         : <Focus p={p} set={set} toAes={flipMode} queueProps={queueProps} />}
       {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} />}
       {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}
-      {p.sdkError && (
+      {p.sdkError && (set.output === 'app' || !p.sdkError.startsWith('The in-app')) && (
         <div className="toast" role="alert">
           <span>{p.sdkError}</span>
           <button onClick={p.clearError} aria-label="Dismiss">✕</button>

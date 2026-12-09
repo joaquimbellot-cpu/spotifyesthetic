@@ -23,6 +23,7 @@ const toTrack = (t) => t && {
   artist: t.artists?.[0]?.name || '',
   album: t.album?.name || '',
   image: t.album?.images?.[0]?.url || '',
+  thumb: t.album?.images?.at(-1)?.url || '',
   duration: t.duration_ms,
 }
 
