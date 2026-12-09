@@ -12,11 +12,12 @@
   "private": true,
   "main": "electron/main.cjs",
   "scripts": {
+    "postinstall": "node node_modules/electron/install.js",
     "web": "npm --prefix .. install && npm --prefix .. run build && node scripts/copy-dist.cjs",
     "start": "npm run web && electron .",
-    "dist:linux": "npm run web && electron-builder --linux",
-    "dist:win": "npm run web && electron-builder --win",
-    "dist:mac": "npm run web && electron-builder --mac"
+    "dist:linux": "npm run web && electron-builder --linux --publish never",
+    "dist:win": "npm run web && electron-builder --win --publish never",
+    "dist:mac": "npm run web && electron-builder --mac --publish never"
   },
   "devDependencies": {
     "electron": "https://github.com/castlabs/electron-releases#v45.2.1+wvcus",
