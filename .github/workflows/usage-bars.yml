@@ -1,0 +1,57 @@
+# Builds the Usage Bars app for Linux (.deb and .AppImage).
+# - Every push that touches usage-bars/: builds and keeps the files under the run's "Artifacts".
+# - On main: also puts them on the "Usage Bars (latest)" release, so there is one stable
+#   download page: https://github.com/joaquimbellot-cpu/spotifyesthetic/releases/tag/usage-bars-latest
+name: Usage Bars
+
+on:
+  push:
+    paths: ['usage-bars/**', '.github/workflows/usage-bars.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install
+        working-directory: usage-bars
+        shell: bash
+        run: npm install 2>&1 | tee ../build.log; exit ${PIPESTATUS[0]}
+      - name: Build
+        working-directory: usage-bars
+        shell: bash
+        run: npm run dist:linux 2>&1 | tee ../build.log; exit ${PIPESTATUS[0]}
+      - name: Show what went wrong
+        if: failure()
+        shell: bash
+        run: |
+          msg=$(tail -n 40 build.log | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Build log (last lines)::$msg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: usage-bars-linux
+          path: |
+            usage-bars/release/*.deb
+            usage-bars/release/*.AppImage
+          if-no-files-found: error
+      - name: Put on the download page
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=usage-bars-latest
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --title "Usage Bars (latest)" --target "$GITHUB_SHA" --latest=false \
+              --notes "Download the .deb (Ubuntu, Debian, Mint) or the .AppImage (any Linux). See usage-bars/README.md for how to install."
+          fi
+          # Drop the old files first so only the newest build is listed.
+          for a in $(gh release view "$tag" --json assets -q '.assets[].name'); do gh release delete-asset "$tag" "$a" -y; done
+          gh release upload "$tag" usage-bars/release/*.deb usage-bars/release/*.AppImage --clobber

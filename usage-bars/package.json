@@ -1,0 +1,52 @@
+{
+  "name": "claude-usage-bars",
+  "productName": "Usage Bars",
+  "version": "1.0.0",
+  "description": "A small window that shows your Claude plan limits (5-hour, weekly, per model)",
+  "author": {
+    "name": "joaquimbellot-cpu",
+    "email": "joaquimbellot-cpu@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/joaquimbellot-cpu/spotifyesthetic",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "app/main.cjs",
+  "scripts": {
+    "postinstall": "node node_modules/electron/install.js",
+    "start": "electron .",
+    "sample": "USAGE_BARS_SAMPLE=1 electron .",
+    "icon": "node scripts/make-icon.cjs",
+    "dist:linux": "electron-builder --linux --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "io.github.joaquimbellotcpu.usagebars",
+    "productName": "Usage Bars",
+    "artifactName": "Usage-Bars-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "app/**",
+      "package.json"
+    ],
+    "electronDist": "node_modules/electron/dist",
+    "publish": null,
+    "linux": {
+      "target": [
+        "deb",
+        "AppImage"
+      ],
+      "category": "Utility",
+      "executableName": "usage-bars",
+      "icon": "build/icon.png",
+      "synopsis": "Your Claude plan limits at a glance",
+      "syncDesktopName": true
+    }
+  },
+  "desktopName": "usage-bars.desktop"
+}
