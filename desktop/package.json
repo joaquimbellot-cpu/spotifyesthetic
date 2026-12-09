@@ -46,7 +46,7 @@
       ],
       "category": "Audio",
       "executableName": "aesthetic-player",
-      "icon": "build/icon.png",
+      "icon": "build/icons",
       "synopsis": "Spotify player with Aesthetic and Focus modes",
       "syncDesktopName": true
     },
