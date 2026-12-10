@@ -55,6 +55,13 @@ jobs:
           Write-Output $r
           $j = $r | ConvertFrom-Json
           $line = "ok=$($j.ok) server=$($j.server) page=$($j.hasRoot) widevine=$($j.widevine) aac=$($j.codecs.aac) h264=$($j.codecs.h264) spotifySdk=$($j.spotifySdk) origin=$($j.origin)"
+          $tray = $j.tray | ConvertTo-Json -Compress -Depth 4
+          if ($tray) {
+            $bad = ($j.tray -is [string] -and $j.tray -like 'error*') -or ($j.tray -isnot [string] -and -not $j.tray.popupVisible)
+            $lvl = if ($bad) { 'error' } else { 'notice' }
+            Write-Output "::$lvl title=Windows tray check::$tray"
+            if ($bad) { $j.ok = $false }
+          }
           if ($j.ok) { Write-Output "::notice title=Windows check::$line" } else { Write-Output "::error title=Windows check::$line $($j.error)"; exit 1 }
 
       - name: Start again while port 5173 is taken (Windows)
