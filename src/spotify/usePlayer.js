@@ -15,9 +15,13 @@ function loadSdk() {
   })
 }
 
+// Spotify sometimes swaps a song for a copy of it that's available in your
+// country ("relinking"); the in-app player and the Web API don't always agree on
+// which of the two ids to report. Always use the original one, so the app doesn't
+// think the song changed when it didn't.
 const toTrack = (t) => t && {
-  uri: t.uri,
-  id: t.id,
+  uri: t.linked_from?.uri || t.uri,
+  id: t.linked_from?.id || t.id,
   name: t.name,
   artists: (t.artists || []).map((a) => a.name).join(', '),
   artist: t.artists?.[0]?.name || '',
@@ -25,6 +29,19 @@ const toTrack = (t) => t && {
   image: t.album?.images?.[0]?.url || '',
   thumb: t.album?.images?.at(-1)?.url || '',
   duration: t.duration_ms,
+}
+
+const fromSdk = (o, st) => {
+  const track = toTrack(st.track_window?.current_track) || o.track
+  return {
+    ...o,
+    // Keep the same object while the song is the same, so nothing reloads.
+    track: o.track && track && o.track.uri === track.uri ? o.track : track,
+    paused: st.paused,
+    position: st.position,
+    at: Date.now(),
+    context: st.context?.uri || o.context,
+  }
 }
 
 export function usePlayer(output) {
@@ -36,6 +53,8 @@ export function usePlayer(output) {
   const [inAppFailed, setInAppFailed] = useState(false)
   const [s, setS] = useState({ track: null, paused: true, position: 0, at: Date.now(), volume: 70, device: null, context: null })
   const playerRef = useRef(null)
+  const deviceRef = useRef(null)
+  deviceRef.current = deviceId
   const local = output === 'app' && deviceId && s.device?.id === deviceId
 
   // 1. Start the in-app player.
@@ -56,17 +75,7 @@ export function usePlayer(output) {
       player.addListener('authentication_error', ({ message }) => setSdkError(message))
       player.addListener('account_error', () => setSdkError('Playing inside the app needs Spotify Premium.'))
       player.addListener('playback_error', ({ message }) => failed(message))
-      player.addListener('player_state_changed', (st) => {
-        if (!st) return
-        setS((o) => ({
-          ...o,
-          track: toTrack(st.track_window.current_track),
-          paused: st.paused,
-          position: st.position,
-          at: Date.now(),
-          context: st.context?.uri || o.context,
-        }))
-      })
+      player.addListener('player_state_changed', (st) => { if (st) setS((o) => fromSdk(o, st)) })
       player.connect()
       playerRef.current = player
     }).catch((e) => { setInAppFailed(true); setSdkError(e.message) })
@@ -77,6 +86,17 @@ export function usePlayer(output) {
   const refresh = useCallback(async () => {
     try {
       const p = await sp.getPlayback()
+      // Playing inside this app: the in-app player knows best what is playing.
+      // The Web API runs a second or so behind it, so when a song ends and the
+      // next one starts, it would briefly report the old song again and the
+      // screen would flick back to it (and reload its video and lyrics).
+      if (deviceRef.current && (!p || p.device?.id === deviceRef.current)) {
+        const st = await Promise.resolve(playerRef.current?.getCurrentState?.()).catch(() => null)
+        if (st) {
+          setS((o) => ({ ...fromSdk(o, st), volume: p?.device?.volume_percent ?? o.volume, device: p?.device || o.device }))
+          return
+        }
+      }
       if (!p) { setS((o) => ({ ...o, device: null })); return }
       setS((o) => ({
         ...o,

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { BgArt } from './BgArt.jsx'
 import { Clock } from './Clock.jsx'
 import { Buttons, Progress } from './Controls.jsx'
@@ -9,11 +9,17 @@ import { VideoBg } from './VideoBg.jsx'
 import { hasYoutubeKey } from '../youtube.js'
 
 export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, queueProps }) {
-  const [vstatus, setVstatus] = useState('none')
+  // Video layout on/off. While the next song's video is being found or loaded,
+  // keep the layout as it is, so it doesn't jump back and forth between songs.
+  const [mvOn, setMvOn] = useState(false)
+  const onVideoStatus = useCallback((st) => {
+    if (st === 'playing') setMvOn(true)
+    else if (st === 'none') setMvOn(false)
+  }, [])
   const cardRef = useRef(null)
   const raf = useRef(0)
   const useVideo = set.video && hasYoutubeKey()
-  const mv = useVideo && vstatus === 'found'
+  const mv = useVideo && mvOn
   const t = p.track
 
   // Tilt the album card toward the mouse without re-rendering anything.
@@ -31,7 +37,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
   return (
     <>
       <BgArt src={t?.thumb || t?.image} />
-      {useVideo && <VideoBg p={p} offsetSec={set.videoOffset} onStatus={setVstatus} />}
+      {useVideo && <VideoBg p={p} offsetSec={set.videoOffset} onStatus={onVideoStatus} />}
       {mv && <div className="mvshade" />}
       {set.glow && <div className="glow" />}
       <main id="aes" className={mv ? 'mvon' : ''} aria-label="Aesthetic mode">

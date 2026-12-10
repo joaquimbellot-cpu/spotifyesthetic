@@ -42,6 +42,13 @@ export async function findVideo(track) {
   return id
 }
 
+// That video can't be played here: remember the song has no usable video.
+export function forgetVideo(uri) {
+  const cache = readCache()
+  cache[uri] = null
+  try { localStorage.setItem(STORE, JSON.stringify(cache)) } catch { /* storage full */ }
+}
+
 let ytReady = null
 export function loadYouTubeApi() {
   if (window.YT?.Player) return Promise.resolve()
