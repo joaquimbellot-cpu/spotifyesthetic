@@ -164,6 +164,15 @@ function createWindow() {
   })
   for (const ev of ['resize', 'move', 'close']) win.on(ev, saveBounds)
   win.webContents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) topbar.reset() })
+  // If the page crashes, the window would stay black: load it again (but not
+  // over and over if it keeps crashing).
+  let crashes = []
+  win.webContents.on('render-process-gone', (_e, d) => {
+    console.error('Player page stopped:', d.reason)
+    if (d.reason === 'clean-exit' || !origin) return
+    crashes = crashes.filter((t) => Date.now() - t < 60000).concat(Date.now())
+    if (crashes.length <= 3) setTimeout(() => { if (win && !win.isDestroyed()) win.loadURL(origin) }, 800)
+  })
   win.on('closed', () => { win = null })
   return win
 }

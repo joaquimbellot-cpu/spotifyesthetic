@@ -1,57 +1,147 @@
 import { useEffect, useRef, useState } from 'react'
-import { findVideo, loadYouTubeApi } from '../youtube.js'
+import { findVideo, forgetVideo, loadYouTubeApi } from '../youtube.js'
+
+// How long a new video may take to start before we give up on it for this song.
+const START_TIMEOUT = 8000
+// YouTube's player is black while it loads a video, and many videos open on a
+// black frame: wait this long after it starts playing before fading it in.
+const SHOW_DELAY = 350
+// Matches the fade in styles.css (.ytbg): the old video fades out fully before
+// the next one is loaded, so YouTube's black loading screen is never seen.
+const FADE = 480
 
 // The song's music video, muted, playing in time with Spotify behind everything.
-export function VideoBg({ p, offsetSec = 0, onStatus, full }) {
+//
+// One YouTube player is made once and reused for every song (a new player per
+// song meant a new black YouTube frame each time the song changed). The video is
+// only faded in once it is really playing; while it loads, or if YouTube can't
+// play it, the blurred album cover behind it shows instead of a black screen.
+//
+// onStatus gets: 'searching', 'loading', 'playing' or 'none'.
+export function VideoBg({ p, offsetSec = 0, onStatus }) {
   const box = useRef(null)
-  const yt = useRef(null)
-  const [videoId, setVideoId] = useState(null)
+  const yt = useRef(null) // the YouTube player, once ready
+  const want = useRef(null) // { uri, id }: the video for the current song
+  const loaded = useRef(null) // the video id the player was last given
+  const [shown, setShown] = useState(false)
   const pRef = useRef(p)
   pRef.current = p
+  const report = useRef(onStatus)
+  report.current = onStatus
+  const offset = useRef(offsetSec)
+  offset.current = offsetSec
+  const timers = useRef({})
 
-  useEffect(() => {
-    let live = true
-    setVideoId(null)
-    onStatus?.('searching')
-    findVideo(p.track).then((id) => { if (!live) return; setVideoId(id); onStatus?.(id ? 'found' : 'none') })
-      .catch(() => live && onStatus?.('none'))
-    return () => { live = false }
-  }, [p.track?.uri])
+  const later = (name, ms, fn) => { clearTimeout(timers.current[name]); timers.current[name] = setTimeout(fn, ms) }
+  const cancel = (name) => clearTimeout(timers.current[name])
+  const songTime = () => Math.max(0, pRef.current.positionNow() / 1000 + offset.current)
 
+  // Give the player the current song's video (if it has one and the player is ready).
+  const hiddenAt = useRef(0)
+  const apply = () => {
+    const v = yt.current
+    const w = want.current
+    if (!v || !w) return
+    const wait = hiddenAt.current + FADE - Date.now()
+    if (wait > 0) { later('apply', wait, apply); return }
+    if (loaded.current === w.id) {
+      // Same video as before (for example the same song again): just show it.
+      if (v.getPlayerState?.() === 1) reveal(w)
+      return
+    }
+    loaded.current = w.id
+    v.loadVideoById({ videoId: w.id, startSeconds: songTime() })
+    v.mute()
+    later('start', START_TIMEOUT, () => { if (want.current === w) report.current?.('none') })
+  }
+
+  const reveal = (w) => {
+    later('show', SHOW_DELAY, () => {
+      if (want.current !== w || yt.current?.getPlayerState?.() !== 1) return
+      cancel('start')
+      setShown(true)
+      report.current?.('playing')
+    })
+  }
+
+  // 1. Make the YouTube player once.
   useEffect(() => {
-    if (!videoId) return
+    let dead = false
     let player
-    let cancelled = false
     loadYouTubeApi().then(() => {
-      if (cancelled) return
+      if (dead || !box.current) return
       const el = document.createElement('div')
       box.current.replaceChildren(el)
       player = new window.YT.Player(el, {
-        videoId,
-        playerVars: { autoplay: 1, mute: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3, loop: 1, playlist: videoId },
-        events: { onReady: (e) => { e.target.mute(); yt.current = e.target } },
+        playerVars: { autoplay: 1, mute: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3 },
+        events: {
+          onReady: (e) => { if (dead) return; e.target.mute(); yt.current = e.target; apply() },
+          onStateChange: (e) => {
+            const w = want.current
+            if (e.data === 1 && w && loaded.current === w.id) reveal(w)
+          },
+          // The video can't be played here (removed, private, embedding blocked…):
+          // hide it, and don't pick it again for this song.
+          onError: () => {
+            const w = want.current
+            if (!w || loaded.current !== w.id) return
+            forgetVideo(w.uri)
+            loaded.current = null
+            cancel('start'); cancel('show')
+            setShown(false)
+            report.current?.('none')
+          },
+        },
       })
     })
-    return () => { cancelled = true; yt.current = null; player?.destroy?.() }
-  }, [videoId])
+    const t = timers.current
+    return () => {
+      dead = true
+      yt.current = null
+      loaded.current = null
+      Object.values(t).forEach(clearTimeout)
+      try { player?.destroy?.() } catch { /* already gone */ }
+    }
+  }, [])
 
-  // Keep the video in step with the song.
+  // 2. A new song: fade the old video out at once, then find and load the new one.
+  useEffect(() => {
+    let live = true
+    const t = p.track
+    want.current = null
+    cancel('start'); cancel('show'); cancel('apply')
+    setShown(false)
+    hiddenAt.current = Date.now()
+    if (!t) { report.current?.('none'); return }
+    report.current?.('searching')
+    findVideo(t).then((id) => {
+      if (!live) return
+      if (!id) { report.current?.('none'); return }
+      want.current = { uri: t.uri, id }
+      report.current?.('loading')
+      apply()
+    }).catch(() => live && report.current?.('none'))
+    return () => { live = false }
+  }, [p.track?.uri])
+
+  // 3. Keep the video in step with the song.
   useEffect(() => {
     const id = setInterval(() => {
       const v = yt.current
+      const w = want.current
       const p = pRef.current
-      if (!v?.getPlayerState) return
-      const want = Math.max(0, p.positionNow() / 1000 + offsetSec)
+      if (!v?.getPlayerState || !w || loaded.current !== w.id) return
+      const state = v.getPlayerState()
+      if (state === -1 || state === 3 || state === 5) return // still loading
       const dur = v.getDuration?.() || 0
-      const target = dur ? want % dur : want
+      const target = dur ? songTime() % dur : songTime()
       if (Math.abs((v.getCurrentTime?.() || 0) - target) > 1.2) v.seekTo(target, true)
-      const playing = v.getPlayerState() === 1
+      const playing = state === 1
       if (p.paused && playing) v.pauseVideo()
       if (!p.paused && !playing) v.playVideo()
     }, 700)
     return () => clearInterval(id)
-  }, [offsetSec])
+  }, [])
 
-  if (!videoId) return null
-  return <div className={`ytbg${full ? ' full' : ''}`} ref={box} aria-hidden="true" />
+  return <div className={`ytbg${shown ? ' on' : ''}`} ref={box} aria-hidden="true" />
 }
