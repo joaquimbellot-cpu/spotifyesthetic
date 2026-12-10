@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https://i.scdn.co https://*.scdn.co https://*.spotifycdn.com; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Aesthetic Player mini player</title>
+<style>
+  :root { --acc: #5b9bff; --fg: #e8ebf2; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; font: 13px "Segoe UI", system-ui, sans-serif; color: var(--fg); user-select: none; overflow: hidden; }
+  .card { margin: 0; padding: 16px; border-radius: 20px; background: rgba(10, 12, 18, 0.97); border: 1px solid rgba(255,255,255,0.09); display: flex; flex-direction: column; gap: 12px; }
+  .now { display: flex; gap: 14px; align-items: center; }
+  .art { width: 72px; height: 72px; border-radius: 12px; background: rgba(255,255,255,0.07) center/cover no-repeat; flex: none; }
+  .info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .title { font-size: 15px; font-weight: 600; color: #fff; }
+  .artist { color: rgba(232,235,242,0.72); }
+  .device { font-size: 11px; color: var(--acc); margin-top: 3px; }
+  .title, .artist, .device, .r-title, .r-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prog { display: flex; align-items: center; gap: 10px; font-size: 11px; color: rgba(232,235,242,0.55); font-variant-numeric: tabular-nums; }
+  .bar { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--acc); border-radius: 2px; }
+  .ctl { display: flex; justify-content: center; align-items: center; gap: 18px; }
+  button { font: inherit; color: inherit; border: 0; background: transparent; cursor: pointer; }
+  .ctl button { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; }
+  .ctl button:hover, .ctl button:focus-visible { background: rgba(255,255,255,0.08); outline: none; }
+  .ctl .pp { width: 48px; height: 48px; background: var(--acc); color: #06070b; }
+  .ctl .pp:hover, .ctl .pp:focus-visible { background: #7cb0ff; }
+  svg { width: 18px; height: 18px; fill: currentColor; }
+  .msg { text-align: center; color: rgba(232,235,242,0.75); padding: 4px 0; }
+  .search { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.06); }
+  .search:focus-within { border-color: rgba(91,155,255,0.7); background: rgba(255,255,255,0.1); }
+  .search svg { width: 14px; height: 14px; fill: rgba(232,235,242,0.55); flex: none; }
+  .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--fg); font: inherit; caret-color: var(--acc); }
+  .search input::placeholder { color: rgba(232,235,242,0.45); }
+  .results { display: flex; flex-direction: column; gap: 2px; }
+  .results:empty { display: none; }
+  .r { display: flex; align-items: center; gap: 10px; padding: 5px 6px; border-radius: 10px; text-align: left; width: 100%; }
+  .r:hover, .r:focus-visible { background: rgba(255,255,255,0.08); outline: none; }
+  .r-art { width: 34px; height: 34px; border-radius: 6px; background: rgba(255,255,255,0.07) center/cover no-repeat; flex: none; }
+  .r-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .r-title { color: #fff; }
+  .r-artist, .r-time { font-size: 11px; color: rgba(232,235,242,0.55); }
+  .empty { font-size: 12px; color: rgba(232,235,242,0.55); padding: 6px; }
+  .open { align-self: center; font-size: 12px; color: rgba(232,235,242,0.6); padding: 5px 12px; border-radius: 10px; }
+  .open:hover, .open:focus-visible { color: #fff; background: rgba(255,255,255,0.07); outline: none; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="now" id="now" hidden>
+    <div class="art" id="art"></div>
+    <div class="info">
+      <div class="title" id="title"></div>
+      <div class="artist" id="artist"></div>
+      <div class="device" id="device" hidden></div>
+    </div>
+  </div>
+  <div class="prog" id="prog" hidden><span id="pos">0:00</span><div class="bar"><i id="fill"></i></div><span id="dur">0:00</span></div>
+  <div class="ctl" id="ctl" hidden>
+    <button id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+    <button id="pp" class="pp" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path id="ppIcon" d="M7 5v14l12-7z"/></svg></button>
+    <button id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+  </div>
+  <div class="msg" id="msg" hidden></div>
+  <label class="search" id="searchBox" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z"/></svg>
+    <input id="q" placeholder="Search a song…" autocomplete="off" spellcheck="false" aria-label="Search a song">
+  </label>
+  <div class="results" id="results"></div>
+  <button class="open" id="open">Open Aesthetic Player</button>
+</div>
+<script>
+const $ = (id) => document.getElementById(id)
+const PLAY = 'M7 5v14l12-7z', PAUSE = 'M6 5h4v14H6zm8 0h4v14h-4z'
+const fmt = (ms) => { const s = Math.max(0, Math.floor((ms || 0) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
+const cssUrl = (u) => (/^https:\/\//.test(u || '') ? `url("${u.replace(/["\\]/g, '')}")` : '')
+let state = { running: true }, stateAt = Date.now(), error = '', found = [], seq = 0, holdUntil = 0
+
+function position() {
+  if (!state.track) return 0
+  const p = state.paused ? state.position : state.position + (Date.now() - stateAt)
+  return Math.min(p || 0, state.track.duration || 0)
+}
+function tick() {
+  if (!state.track) return
+  const p = position()
+  $('pos').textContent = fmt(p)
+  $('fill').style.width = `${(p / (state.track.duration || 1)) * 100}%`
+}
+function render() {
+  const t = state.track, ready = state.loggedIn
+  $('now').hidden = $('prog').hidden = !t
+  $('ctl').hidden = $('searchBox').hidden = !ready
+  if (t) {
+    $('title').textContent = t.name
+    $('artist').textContent = t.artists
+    const elsewhere = state.device && state.device !== 'Aesthetic Player'
+    $('device').hidden = !elsewhere
+    $('device').textContent = elsewhere ? `Playing on ${state.device}` : ''
+    $('art').style.backgroundImage = cssUrl(t.image)
+    $('dur').textContent = fmt(t.duration)
+    $('ppIcon').setAttribute('d', state.paused ? PLAY : PAUSE)
+    tick()
+  }
+  let msg = !state.loggedIn ? 'Log in to Spotify in Aesthetic Player first.' : !t ? 'Nothing playing yet. Search for a song below.' : ''
+  if (error) msg = error
+  $('msg').textContent = msg
+  $('msg').hidden = !msg
+  window.mini.setHeight(document.getElementById('card').getBoundingClientRect().height)
+}
+function setState(s) { if (s) { state = s; stateAt = Date.now(); render() } }
+async function refresh() { setState(await window.mini.get()) }
+
+async function cmd(type, extra = {}) {
+  error = ''
+  if (type === 'toggle' && state.track) { state = { ...state, position: position(), paused: !state.paused }; stateAt = Date.now(); render() }
+  const r = await window.mini.command({ type, ...extra })
+  if (r && r.ok === false) { error = r.error || 'That did not work.'; render() }
+  setTimeout(refresh, 500)
+}
+
+function showResults(tracks, q) {
+  found = tracks
+  const box = $('results')
+  box.replaceChildren()
+  if (q && !tracks.length) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'No songs found.'; box.append(e) }
+  for (const t of tracks) {
+    const b = document.createElement('button')
+    b.className = 'r'
+    b.setAttribute('aria-label', `Play ${t.name} by ${t.artists}`)
+    const art = document.createElement('div'); art.className = 'r-art'; art.style.backgroundImage = cssUrl(t.thumb)
+    const text = document.createElement('div'); text.className = 'r-text'
+    const ti = document.createElement('div'); ti.className = 'r-title'; ti.textContent = t.name
+    const ar = document.createElement('div'); ar.className = 'r-artist'; ar.textContent = t.artists
+    text.append(ti, ar)
+    const tm = document.createElement('div'); tm.className = 'r-time'; tm.textContent = fmt(t.duration)
+    b.append(art, text, tm)
+    b.onclick = () => play(t)
+    box.append(b)
+  }
+  render()
+}
+function play(t) {
+  holdUntil = Date.now() + 2500
+  $('q').value = ''
+  updateBusy()
+  clearTimeout(holdTimer)
+  holdTimer = setTimeout(updateBusy, 2600)
+  showResults([])
+  cmd('play', { uri: t.uri })
+}
+
+let searchTimer
+$('q').addEventListener('input', () => {
+  clearTimeout(searchTimer)
+  const q = $('q').value.trim()
+  if (!q) { seq++; showResults([]); return }
+  searchTimer = setTimeout(async () => {
+    const my = ++seq
+    const r = await window.mini.search(q)
+    if (my !== seq) return
+    if (!r || r.ok === false) { error = r?.error || 'Search failed.'; showResults([]); return }
+    error = ''
+    showResults(r.tracks || [], q)
+  }, 300)
+})
+$('q').addEventListener('keydown', (e) => { if (e.key === 'Enter' && found[0]) play(found[0]) })
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.mini.hide() })
+$('prev').onclick = () => cmd('prev')
+$('pp').onclick = () => cmd('toggle')
+$('next').onclick = () => cmd('next')
+$('open').onclick = () => window.mini.command({ type: 'show' })
+
+// Keep it open while a search is typed or a song was just picked.
+let holdTimer
+const updateBusy = () => window.mini.setBusy(Boolean($('q').value) || Date.now() < holdUntil)
+$('q').addEventListener('input', updateBusy)
+
+window.mini.onState(setState)
+window.mini.onOpened(() => { error = ''; $('q').value = ''; updateBusy(); showResults([]); refresh() })
+setInterval(tick, 1000)
+setInterval(() => { if (document.visibilityState === 'visible') refresh() }, 2000)
+refresh()
+</script>
+</body>
+</html>

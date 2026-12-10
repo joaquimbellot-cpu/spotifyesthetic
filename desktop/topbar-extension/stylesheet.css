@@ -1,0 +1,119 @@
+/* Aesthetic Player top bar: dark glass, blue accent (matches the app). */
+
+.ap-bar-label {
+  margin-left: 6px;
+  max-width: 190px;
+  font-weight: 500;
+}
+
+.ap-menu .popup-menu-content {
+  background-color: rgba(10, 12, 18, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 20px;
+  padding: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+.ap-item,
+.ap-item:hover,
+.ap-item:focus {
+  background-color: transparent;
+  padding: 4px 6px;
+}
+
+.ap-box {
+  width: 330px;
+  spacing: 10px;
+  color: #e8ebf2;
+}
+
+.ap-now { spacing: 14px; }
+
+.ap-art {
+  width: 72px;
+  height: 72px;
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.07);
+  background-size: cover;
+  background-position: center;
+}
+
+.ap-info { spacing: 2px; }
+.ap-title { font-size: 15px; font-weight: bold; color: #ffffff; }
+.ap-artist { font-size: 13px; color: rgba(232, 235, 242, 0.72); }
+.ap-device { font-size: 11px; color: #5b9bff; margin-top: 3px; }
+
+.ap-prog-row { spacing: 10px; }
+.ap-time { font-size: 11px; color: rgba(232, 235, 242, 0.55); font-feature-settings: "tnum"; }
+.ap-prog {
+  height: 4px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.12);
+}
+.ap-prog-fill {
+  height: 4px;
+  border-radius: 2px;
+  background-color: #5b9bff;
+}
+
+.ap-controls { spacing: 18px; padding: 2px 0; }
+.ap-ctl {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  color: #e8ebf2;
+  background-color: transparent;
+}
+.ap-ctl:hover, .ap-ctl:focus { background-color: rgba(255, 255, 255, 0.08); }
+.ap-ctl:active { background-color: rgba(255, 255, 255, 0.14); }
+.ap-ctl-icon { icon-size: 18px; }
+.ap-play {
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
+  background-color: #5b9bff;
+  color: #06070b;
+}
+.ap-play:hover, .ap-play:focus { background-color: #7cb0ff; }
+.ap-play:active { background-color: #4a86e8; }
+.ap-play .ap-ctl-icon { icon-size: 20px; }
+
+.ap-message { font-size: 13px; color: rgba(232, 235, 242, 0.75); text-align: center; padding: 4px 0; }
+
+.ap-search {
+  border-radius: 12px;
+  padding: 8px 12px;
+  background-color: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #e8ebf2;
+  caret-color: #5b9bff;
+  selected-color: #06070b;
+  selection-background-color: #5b9bff;
+}
+.ap-search:focus { border-color: rgba(91, 155, 255, 0.7); background-color: rgba(255, 255, 255, 0.1); }
+.ap-search StLabel.hint-text { color: rgba(232, 235, 242, 0.45); }
+.ap-search-icon { icon-size: 14px; padding-right: 6px; color: rgba(232, 235, 242, 0.55); }
+
+.ap-results { spacing: 2px; }
+.ap-result { border-radius: 10px; padding: 5px 6px; }
+.ap-result:hover, .ap-result:focus { background-color: rgba(255, 255, 255, 0.08); }
+.ap-result-box { spacing: 10px; }
+.ap-result-art {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  background-color: rgba(255, 255, 255, 0.07);
+  background-size: cover;
+}
+.ap-result-title { font-size: 13px; color: #ffffff; }
+.ap-result-artist { font-size: 11px; color: rgba(232, 235, 242, 0.6); }
+.ap-result-time { font-size: 11px; color: rgba(232, 235, 242, 0.45); }
+.ap-empty { font-size: 12px; color: rgba(232, 235, 242, 0.55); padding: 6px; }
+
+.ap-open {
+  font-size: 12px;
+  color: rgba(232, 235, 242, 0.6);
+  border-radius: 10px;
+  padding: 5px 12px;
+}
+.ap-open:hover, .ap-open:focus { color: #ffffff; background-color: rgba(255, 255, 255, 0.07); }

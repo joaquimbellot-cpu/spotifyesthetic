@@ -9,6 +9,7 @@ import { Focus } from './components/Focus.jsx'
 import { Settings } from './components/Settings.jsx'
 import { Library } from './components/Library.jsx'
 import { useFocusTimer } from './focusTimer.js'
+import { useTopbar } from './topbar.js'
 
 const DEFAULTS = {
   mode: 'aes', clock: '#5b9bff', glow: true, lyrics: true, video: true, videoOffset: 0,
@@ -53,6 +54,7 @@ function Player({ onLogout }) {
     if (phase !== 'focus' && !pl.paused) pl.toggle()
   }, [])
   const timer = useFocusTimer(onPhase)
+  useTopbar(p)
 
   useEffect(() => {
     getMe().then(setMe).catch(() => {})

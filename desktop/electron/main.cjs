@@ -12,6 +12,8 @@ const { app, BrowserWindow, shell, Menu, components, nativeImage, screen } = req
 const http = require('node:http')
 const fs = require('node:fs')
 const path = require('node:path')
+const topbar = require('./topbar.cjs')
+const tray = require('./tray.cjs')
 
 const DIST = path.join(__dirname, '..', 'dist')
 // 5173 matches the Redirect URI already saved in the Spotify dashboard
@@ -38,6 +40,7 @@ const DONE_PAGE = `<!doctype html><meta charset="utf-8"><title>Aesthetic Player<
 
 function serve(req, res) {
   const url = new URL(req.url, origin)
+  if (topbar.handle(req, res, url)) return // the top-bar mini player (topbar.cjs)
   // The browser comes back here after the Spotify login: hand the answer to the app window.
   if (url.pathname === '/callback' && loginPending) {
     loginPending = false
@@ -160,18 +163,22 @@ function createWindow() {
     return { action: 'deny' }
   })
   for (const ev of ['resize', 'move', 'close']) win.on(ev, saveBounds)
+  win.webContents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) topbar.reset() })
   win.on('closed', () => { win = null })
   return win
+}
+
+function showWindow() {
+  if (!win) return
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
 }
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    if (!win) return
-    if (win.isMinimized()) win.restore()
-    win.focus()
-  })
+  app.on('second-instance', () => showWindow())
 
   // Windows: groups the taskbar button, notifications and media controls under the app.
   if (process.platform === 'win32') app.setAppUserModelId('io.github.joaquimbellotcpu.aestheticplayer')
@@ -186,6 +193,8 @@ if (!app.requestSingleInstanceLock()) {
     const port = await startServer()
     origin = `http://127.0.0.1:${port}`
     createWindow()
+    topbar.start({ port, window: () => win, show: showWindow })
+    tray.start({ hub: topbar, show: showWindow, window: () => win, icon: path.join(__dirname, 'icon.png') })
     win.loadURL(SPLASH)
     await widevineReady()
     if (!win) return
@@ -198,4 +207,5 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.on('window-all-closed', () => app.quit())
+  app.on('will-quit', () => topbar.stop())
 }
