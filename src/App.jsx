@@ -112,6 +112,11 @@ function Player({ onLogout }) {
       {p.sdkError && (set.output === 'app' || !p.sdkError.startsWith('The in-app')) && (
         <div className="toast" role="alert">
           <span>{p.sdkError}</span>
+          {set.output === 'app' && p.inAppFailed && (
+            <button className="link" onClick={() => { setSet((s) => ({ ...s, output: 'spotify' })); p.clearError() }}>
+              Play through the Spotify app instead
+            </button>
+          )}
           <button onClick={p.clearError} aria-label="Dismiss">✕</button>
         </div>
       )}
