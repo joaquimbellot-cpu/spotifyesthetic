@@ -3,12 +3,12 @@
 // player page to load, checks what Spotify needs to play music inside the app
 // (Widevine copy protection and the audio/video formats), writes report.json and
 // screenshot.png into that folder, then quits. Normal launches never load it.
-const { app, components } = require('electron')
+const { app, components, BrowserWindow } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
 const PAGE_CHECKS = `(async () => {
-  const r = { title: document.title, hasRoot: !!document.querySelector('#root')?.children.length, desktop: window.desktop || null }
+  const r = { title: document.title, hasRoot: !!document.querySelector('#root')?.children.length, desktop: window.desktop ? { isApp: window.desktop.isApp, platform: window.desktop.platform } : null }
   r.text = (document.body?.innerText || '').slice(0, 300)
   const mse = (t) => { try { return window.MediaSource ? MediaSource.isTypeSupported(t) : false } catch { return false } }
   r.codecs = {
@@ -63,6 +63,20 @@ exports.run = async function smoke(win, origin, outDir) {
       fs.mkdirSync(outDir, { recursive: true })
       fs.writeFileSync(path.join(outDir, 'screenshot.png'), img.toPNG())
     } catch (e) { report.screenshot = 'failed: ' + e.message }
+    // Windows tray mini player (tray.cjs), when this build has one: open it and photograph it.
+    try {
+      const tray = require('./tray.cjs')
+      const before = BrowserWindow.getAllWindows().length
+      tray.open?.()
+      await new Promise((r) => setTimeout(r, 400)) // it closes itself ~0.8 s after the pointer is away
+      const pop = BrowserWindow.getAllWindows().find((w) => w !== win && w.isVisible())
+      report.tray = { windows: before, popupVisible: !!pop, bounds: pop?.getBounds() }
+      if (pop) {
+        report.tray.text = (await pop.webContents.executeJavaScript('document.body.innerText')).slice(0, 200)
+        fs.writeFileSync(path.join(outDir, 'tray-popup.png'), (await pop.webContents.capturePage()).toPNG())
+        tray.hide?.()
+      }
+    } catch (e) { report.tray = e.code === 'MODULE_NOT_FOUND' ? 'none in this build' : 'error: ' + e.message }
     report.ok = report.server === 200 && report.hasRoot && String(report.widevine).includes('widevine') && report.codecs.aac
     finish(report.ok ? 0 : 1)
   } catch (e) {
