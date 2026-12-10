@@ -5,6 +5,7 @@
 // (On Ubuntu the GNOME top-bar button does this job; see topbar.cjs.)
 
 const { app, Tray, Menu, BrowserWindow, ipcMain, nativeImage, screen } = require('electron')
+const fs = require('node:fs')
 const path = require('node:path')
 
 const W = 360
@@ -65,8 +66,11 @@ function toggle() {
 
 function start({ hub, show, icon, window }) {
   if (process.platform !== 'win32' && process.env.AP_TRAY !== '1') return
-  const img = nativeImage.createFromPath(icon).resize({ width: 32, height: 32, quality: 'best' })
-  tray = new Tray(img)
+  // Crisp at 100% and 200% screen scaling (Windows shows tray icons at 16 px).
+  const img = nativeImage.createEmpty()
+  img.addRepresentation({ scaleFactor: 1, buffer: fs.readFileSync(path.join(__dirname, 'tray-icons', '16x16.png')) })
+  img.addRepresentation({ scaleFactor: 2, buffer: fs.readFileSync(path.join(__dirname, 'tray-icons', '32x32.png')) })
+  tray = new Tray(img.isEmpty() ? nativeImage.createFromPath(icon).resize({ width: 16, height: 16, quality: 'best' }) : img)
   tray.setToolTip('Aesthetic Player')
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Aesthetic Player', click: show },

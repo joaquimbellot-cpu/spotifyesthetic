@@ -25,7 +25,7 @@ Open the app and click **Connect Spotify**. Your web browser opens: log in to Sp
 
 It is a small GNOME Shell extension that the app installs for you (in `~/.local/share/gnome-shell/extensions/aesthetic-player@joaquimbellot-cpu.github.io`). To switch it off, use the **Extensions** app (or **Extension Manager**) if you have one, or run `gnome-extensions disable aesthetic-player@joaquimbellot-cpu.github.io` in a terminal; the app won't switch it back on.
 
-**Windows:** the same mini player opens from the app's icon in the tray next to the clock (hover or click it; right-click for **Open** and **Quit**). If you don't see the icon, click the small **^** arrow next to the clock.
+**Windows:** the same mini player opens from the app's icon in the tray next to the clock (hover or click it; right-click for **Open** and **Quit**). Windows 11 first puts new icons behind the small **^** arrow next to the clock; drag the Aesthetic Player icon from there onto the taskbar (or turn it on under **Settings → Personalization → Taskbar → Other system tray icons**) so hovering works.
 
 ### Sharing with friends
 
