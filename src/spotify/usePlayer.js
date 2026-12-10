@@ -30,6 +30,10 @@ const toTrack = (t) => t && {
 export function usePlayer(output) {
   const [deviceId, setDeviceId] = useState(null)
   const [sdkError, setSdkError] = useState(null)
+  // True when the in-app player itself failed (not just a Spotify command), so the
+  // app can offer to play through the Spotify app instead. Most often on Windows
+  // builds without Widevine's VMP signature.
+  const [inAppFailed, setInAppFailed] = useState(false)
   const [s, setS] = useState({ track: null, paused: true, position: 0, at: Date.now(), volume: 70, device: null, context: null })
   const playerRef = useRef(null)
   const local = output === 'app' && deviceId && s.device?.id === deviceId
@@ -47,10 +51,11 @@ export function usePlayer(output) {
       })
       player.addListener('ready', ({ device_id }) => setDeviceId(device_id))
       player.addListener('not_ready', () => setDeviceId(null))
-      player.addListener('initialization_error', ({ message }) => setSdkError(message))
+      const failed = (message) => { setInAppFailed(true); setSdkError(`Music can't play inside the app here (${message}).`) }
+      player.addListener('initialization_error', ({ message }) => failed(message))
       player.addListener('authentication_error', ({ message }) => setSdkError(message))
       player.addListener('account_error', () => setSdkError('Playing inside the app needs Spotify Premium.'))
-      player.addListener('playback_error', ({ message }) => setSdkError(message))
+      player.addListener('playback_error', ({ message }) => failed(message))
       player.addListener('player_state_changed', (st) => {
         if (!st) return
         setS((o) => ({
@@ -64,7 +69,7 @@ export function usePlayer(output) {
       })
       player.connect()
       playerRef.current = player
-    }).catch((e) => setSdkError(e.message))
+    }).catch((e) => { setInAppFailed(true); setSdkError(e.message) })
     return () => { cancelled = true; player?.disconnect() }
   }, [])
 
@@ -152,5 +157,5 @@ export function usePlayer(output) {
     return Math.min(p, s.track.duration)
   }
 
-  return { ...s, deviceId, sdkError, clearError: () => setSdkError(null), positionNow, refresh, ...controls }
+  return { ...s, deviceId, sdkError, inAppFailed, clearError: () => setSdkError(null), positionNow, refresh, ...controls }
 }
