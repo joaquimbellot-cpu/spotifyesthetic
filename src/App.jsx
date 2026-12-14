@@ -14,7 +14,7 @@ import { useTopbar } from './topbar.js'
 
 const DEFAULTS = {
   mode: 'aes', clock: '#5b9bff', glow: true, lyrics: true, video: true, videoOffset: 0,
-  editStyle: false, focusClock: true, output: 'app', playlist: null,
+  editStyle: false, vibe: true, focusClock: true, output: 'app', playlist: null,
   barOrder: null, barHidden: [],
 }
 

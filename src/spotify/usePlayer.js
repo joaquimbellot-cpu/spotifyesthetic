@@ -25,6 +25,8 @@ const toTrack = (t) => t && {
   name: t.name,
   artists: (t.artists || []).map((a) => a.name).join(', '),
   artist: t.artists?.[0]?.name || '',
+  // The in-app player gives artists as { uri }, the Web API as { id }.
+  artistIds: (t.artists || []).map((a) => a.id || a.uri?.split(':')[2]).filter(Boolean),
   album: t.album?.name || '',
   image: t.album?.images?.[0]?.url || '',
   thumb: t.album?.images?.at(-1)?.url || '',

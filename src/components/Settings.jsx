@@ -40,6 +40,7 @@ export function Settings({ set, setSet, onClose, p, me, onLogout }) {
         )}
         <Toggle label="Pop-in lyrics without a video" on={set.editStyle} onClick={flip('editStyle')} />
         <Toggle label="Lyrics" on={set.lyrics} onClick={flip('lyrics')} />
+        <Toggle label="Lyrics match each song's vibe" on={set.vibe} onClick={flip('vibe')} />
         <Toggle label="Edge glow" on={set.glow} onClick={flip('glow')} />
         <Toggle label="Clock in Focus mode" on={set.focusClock} onClick={flip('focusClock')} />
         <div className="opt"><span>Play sound on</span>

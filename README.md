@@ -97,5 +97,6 @@ npm start
 - **Where the sound comes from:** under **Style → Play sound on**, choose **This app** (plays in Chrome) or **Spotify app** (remote-controls the Spotify desktop app, which needs to be open).
 - **Playlists made by others:** since 2026 Spotify only lets apps list the songs in playlists you made yourself. You can still play playlists you follow, but their song list won't show.
 - **Lyrics** come from [LRCLIB](https://lrclib.net), a free database. Some songs won't have any.
+- **Lyrics match each song's vibe** (hype, party, chill, sad, love, dark or dreamy): font, colours and how the words come in. Spotify no longer shares a song's mood or tempo with new apps, so the app guesses from how fast the words come, what they say, the album cover's colours and the artist's genres (from Spotify, or [MusicBrainz](https://musicbrainz.org) when Spotify has none). If a guess is wrong, click the little tag above the lyrics and pick another look; it's remembered for that song. Turn it off under **Style**.
 - **Music videos** are found on YouTube automatically, once per song (results are remembered). If a video is out of sync, change **Video timing** under **Style**. Putting lyrics over a YouTube video goes against YouTube's embed rules, so keep this app for yourself and don't publish it.
 - The free YouTube key allows about 100 new song look-ups a day.
