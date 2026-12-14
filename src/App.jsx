@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getToken, handleCallback, isLoggedIn, logout } from './spotify/auth.js'
 import { getMe, getMyPlaylists, isSaved, save, unsave } from './spotify/api.js'
 import { usePlayer } from './spotify/usePlayer.js'
@@ -8,12 +8,14 @@ import { Aesthetic } from './components/Aesthetic.jsx'
 import { Focus } from './components/Focus.jsx'
 import { Settings } from './components/Settings.jsx'
 import { Library } from './components/Library.jsx'
+import { PlaylistBarEditor, barPlaylists } from './components/PlaylistBar.jsx'
 import { useFocusTimer } from './focusTimer.js'
 import { useTopbar } from './topbar.js'
 
 const DEFAULTS = {
   mode: 'aes', clock: '#5b9bff', glow: true, lyrics: true, video: true, videoOffset: 0,
   editStyle: false, focusClock: true, output: 'app', playlist: null,
+  barOrder: null, barHidden: [],
 }
 
 export default function App() {
@@ -23,9 +25,20 @@ export default function App() {
 
   useEffect(() => {
     handleCallback()
-      .then(async () => setAuthed(isLoggedIn() && Boolean(await getToken())))
+      .then(async () => {
+        // A refresh that fails only because the network isn't up yet keeps you
+        // logged in: the player retries by itself once it is.
+        await getToken().catch(() => {})
+        setAuthed(isLoggedIn())
+      })
       .catch((e) => setError(e.message))
       .finally(() => setChecking(false))
+  }, [])
+
+  useEffect(() => {
+    const out = () => setAuthed(false)
+    window.addEventListener('sp-logout', out)
+    return () => window.removeEventListener('sp-logout', out)
   }, [])
 
   if (checking) return null
@@ -35,11 +48,14 @@ export default function App() {
 
 function Player({ onLogout }) {
   const [set, setSet] = useStored('player-settings', DEFAULTS)
-  const p = usePlayer(set.output)
   const [me, setMe] = useState(null)
   const [playlists, setPlaylists] = useState([])
+  const shown = useMemo(() => barPlaylists(playlists, set.barOrder, set.barHidden), [playlists, set.barOrder, set.barHidden])
+  // Pressing play with nothing to carry on with starts the playlist picked in the bar.
+  const p = usePlayer(set.output, { fallbackContext: playlists.find((x) => x.id === set.playlist)?.uri })
   const [showSet, setShowSet] = useState(false)
   const [showLib, setShowLib] = useState(false)
+  const [showBar, setShowBar] = useState(false)
   const [rec, setRec] = useStored('recent-picks', { list: [] })
   const addRecent = useCallback((r) => setRec((o) => ({ list: [r, ...o.list.filter((x) => x.uri !== r.uri)].slice(0, 10) })), [setRec])
   const [liked, setLiked] = useState(false)
@@ -60,7 +76,7 @@ function Player({ onLogout }) {
     getMe().then(setMe).catch(() => {})
     getMyPlaylists().then((pls) => {
       setPlaylists(pls)
-      setSet((s) => (s.playlist && pls.some((x) => x.id === s.playlist) ? s : { ...s, playlist: pls[0]?.id || null }))
+      setSet((s) => (s.playlist && pls.some((x) => x.id === s.playlist) ? s : { ...s, playlist: barPlaylists(pls, s.barOrder, s.barHidden)[0]?.id || pls[0]?.id || null }))
     }).catch((e) => console.error(e))
   }, [])
 
@@ -80,7 +96,7 @@ function Player({ onLogout }) {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target?.closest?.('input,select,textarea') || e.metaKey || e.ctrlKey || showLib) return
+      if (e.target?.closest?.('input,select,textarea') || e.metaKey || e.ctrlKey || showLib || showBar) return
       if (e.key === ' ') { e.preventDefault(); p.toggle() }
       else if (e.key === 'ArrowRight') p.next()
       else if (e.key === 'ArrowLeft') p.prev()
@@ -100,7 +116,12 @@ function Player({ onLogout }) {
     document.documentElement.style.setProperty('--acc', accent)
   }, [set.clock, accent])
 
-  const queueProps = { playlists, selected: set.playlist, onSelect: (id) => setSet((s) => ({ ...s, playlist: id })), me, openLib: () => setShowLib(true) }
+  const queueProps = {
+    playlists, shown, selected: set.playlist, me,
+    onSelect: (id) => setSet((s) => ({ ...s, playlist: id })),
+    onEditBar: () => setShowBar(true),
+    openLib: () => setShowLib(true),
+  }
 
   return (
     <>
@@ -108,6 +129,10 @@ function Player({ onLogout }) {
         ? <Focus p={p} set={set} setSet={setSet} timer={timer} toAes={flipMode} queueProps={queueProps} />
         : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} queueProps={queueProps} />}
       {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} />}
+      {showBar && (
+        <PlaylistBarEditor playlists={playlists} order={set.barOrder} hidden={set.barHidden} onClose={() => setShowBar(false)}
+          onSave={(order, hidden) => setSet((s) => ({ ...s, barOrder: order, barHidden: hidden }))} />
+      )}
       {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}
       {p.sdkError && (set.output === 'app' || !p.sdkError.startsWith('The in-app')) && (
         <div className="toast" role="alert">
