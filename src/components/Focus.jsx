@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Queue } from './Queue.jsx'
-import { Buttons, Line } from './Controls.jsx'
+import { Buttons, ConnBadge, Line } from './Controls.jsx'
 import { PRESETS } from '../focusTimer.js'
 import { useTick } from '../util.js'
 
@@ -51,6 +51,7 @@ export function Focus({ p, set, setSet, timer, toAes, queueProps }) {
       <div className="ftop">
         {set.focusClock ? <Clock /> : <span />}
         <nav>
+          <ConnBadge p={p} output={set.output} />
           <button onClick={() => setSet((s) => ({ ...s, focusList: !side }))} aria-pressed={side}>{side ? 'Hide playlist' : 'Show playlist'}</button>
           <button onClick={queueProps.openLib}>Browse · L</button>
           <button onClick={toAes}>Aesthetic · F</button>

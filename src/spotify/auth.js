@@ -66,7 +66,11 @@ async function tokenRequest(body) {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: getClientId(), ...body }),
   })
-  if (!res.ok) throw new Error(`Spotify login failed (${res.status})`)
+  if (!res.ok) {
+    const e = new Error(`Spotify login failed (${res.status})`)
+    e.status = res.status
+    throw e
+  }
   return res.json()
 }
 
@@ -94,16 +98,23 @@ export async function handleCallback() {
 
 let refreshing = null
 
-// Returns a valid access token, refreshing it quietly when it is about to expire.
-export async function getToken() {
+// Returns a valid access token, refreshing it quietly when it is about to expire
+// (or right away with { force: true }, after Spotify turned the current one down).
+// Only a login that Spotify itself refuses logs you out: when the network isn't
+// up yet (the app was opened right after the computer started or woke up), it
+// keeps the login and throws, so the caller can simply try again a bit later.
+export async function getToken({ force = false } = {}) {
   const raw = localStorage.getItem(KEY)
   if (!raw) return null
   const token = JSON.parse(raw)
-  if (Date.now() < token.expires_at) return token.access_token
+  if (!force && Date.now() < token.expires_at) return token.access_token
   if (!refreshing) {
     refreshing = tokenRequest({ grant_type: 'refresh_token', refresh_token: token.refresh_token })
       .then((t) => saveToken({ refresh_token: token.refresh_token, ...t }).access_token)
-      .catch(() => { logout(); return null })
+      .catch((e) => {
+        if (e.status === 400 || e.status === 401) { logout(); return null }
+        throw e
+      })
       .finally(() => { refreshing = null })
   }
   return refreshing
@@ -112,5 +123,8 @@ export async function getToken() {
 export const isLoggedIn = () => Boolean(localStorage.getItem(KEY))
 
 export function logout() {
+  const had = localStorage.getItem(KEY)
   localStorage.removeItem(KEY)
+  // Let the app go back to the login screen instead of sitting there half-working.
+  if (had) window.dispatchEvent(new Event('sp-logout'))
 }

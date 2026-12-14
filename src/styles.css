@@ -31,7 +31,53 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 /* queue */
 .queue{position:relative;z-index:1;align-self:center;max-height:100%;display:flex;flex-direction:column;gap:8px;max-width:340px;overflow:hidden}
 .queue h2{margin:0;font-size:18px}
-.pls{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none;flex:none}
+/* playlist bar: scrolls sideways (wheel, drag, arrows); pencil opens the editor */
+.plbar{display:flex;align-items:flex-start;gap:6px;flex:none;min-width:0}
+.plscroll{position:relative;flex:1;min-width:0}
+.plscroll.fl .pls{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px);mask-image:linear-gradient(90deg,transparent,#000 40px)}
+.plscroll.fr .pls{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
+.plscroll.fl.fr .pls{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent)}
+.pls{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none;flex:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.pls.dragging{cursor:grabbing}
+.pls.dragging button{pointer-events:none}
+.plnone{align-self:center;padding:0 6px;font-size:13px}
+.plarrow{position:absolute;top:2px;width:34px;height:34px;min-height:34px;min-width:34px;border-radius:50%;display:grid;place-items:center;font-size:22px;line-height:1;padding:0 0 3px;color:#fff;background:rgba(10,12,18,.78);border:1px solid rgba(255,255,255,.16);opacity:0;transition:opacity .2s}
+.plscroll:hover .plarrow,.plarrow:focus-visible{opacity:1}
+.plarrow:hover{background:rgba(40,44,56,.95)}
+.plarrow.l{left:0}.plarrow.r{right:0}
+.pledit{flex:none;width:34px;height:34px;min-height:34px;min-width:34px;margin-top:2px;border-radius:50%;display:grid;place-items:center;color:#cfd4df;background:rgba(20,22,30,.4);border:1px solid rgba(255,255,255,.12)}
+.pledit:hover{background:rgba(255,255,255,.14);color:#fff}
+.pledit svg{width:16px;height:16px;fill:currentColor}
+.fqueue .pledit{background:#111318;border-color:#1d2028;color:#7c8292}
+.fqueue .pledit:hover{color:#e6e8ee;background:#16181e}
+.fqueue .plarrow{background:#111318ee;border-color:#262a33}
+/* playlist bar editor */
+.dlg>div.bared{width:min(520px,100%);display:flex;flex-direction:column;max-height:86vh;overflow:hidden}
+.barq{display:flex;gap:6px;align-items:center;margin:6px 0 10px}
+.barq .chip{font-size:13px;padding:7px 12px;min-height:36px}
+.barlist{list-style:none;margin:0;padding:0 4px 0 0;overflow-y:auto;flex:1;min-height:120px;display:flex;flex-direction:column;gap:2px}
+.barlist li{display:flex;align-items:center;gap:6px;padding:2px 4px;border-radius:10px;background:transparent}
+.barlist li:hover{background:#1a1d25}
+.barlist li.drag{background:#232733;outline:1px dashed #3a4050}
+.barlist li.off label span{color:#6c7282}
+.barlist li.off img{opacity:.4}
+.grip{cursor:grab;color:#5a6070;font-size:13px;letter-spacing:-3px;padding:0 4px;user-select:none}
+.barlist label{flex:1;display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer;min-width:0}
+.barlist label input{width:18px;height:18px;accent-color:#1db954;flex:none}
+.barlist label img,.barlist label i{width:32px;height:32px;border-radius:5px;object-fit:cover;flex:none;background:#22252d}
+.barlist label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;font-size:14px}
+.updown{display:flex;gap:2px;flex:none}
+.updown button{min-height:32px;min-width:32px;background:#1c1f27;font-size:14px}
+.barbtns{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+.barbtns>span{display:flex;gap:6px}
+/* "Connecting to Spotify…" */
+.conn{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#cfd4df;padding:0 12px;min-height:36px;border-radius:999px;background:rgba(20,22,30,.45);border:1px solid rgba(255,255,255,.14);white-space:nowrap}
+.conn i{width:8px;height:8px;border-radius:50%;background:#ffb84d;animation:connp 1.2s ease-in-out infinite}
+.conn.bad i{background:#ff6b7a;animation:none}
+.conn .link{font-size:13px}
+.ftop .conn{background:transparent;border-color:#1d2028;color:#7c8292}
+@keyframes connp{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.conn i{animation:none}}
 .pls::-webkit-scrollbar{display:none}
 .pls button{flex:none;min-height:34px;padding:6px 14px;border-radius:999px;font-size:13px;font-weight:600;color:#cfd4df;background:rgba(20,22,30,.4);border:1px solid rgba(255,255,255,.12);white-space:nowrap;transition:background .2s,color .2s}
 .pls button:hover{background:rgba(255,255,255,.14);color:#fff}

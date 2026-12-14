@@ -31,3 +31,16 @@ export function Line({ p }) {
   const pct = p.track ? (p.positionNow() / p.track.duration) * 100 : 0
   return <div className="fline"><i style={{ width: `${pct}%` }} /></div>
 }
+
+// Shows while the in-app player is connecting to Spotify, with a way to retry.
+export function ConnBadge({ p, output }) {
+  if (output !== 'app' || p.inAppFailed || p.connection === 'ready') return null
+  const failed = p.connection === 'failed'
+  return (
+    <span className={`conn${failed ? ' bad' : ''}`} role="status">
+      <i aria-hidden="true" />
+      {failed ? "Can't reach Spotify yet" : 'Connecting to Spotify…'}
+      {failed && <button className="link" onClick={p.reconnect}>Retry</button>}
+    </span>
+  )
+}

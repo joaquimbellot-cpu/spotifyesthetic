@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { BgArt } from './BgArt.jsx'
 import { Clock } from './Clock.jsx'
-import { Buttons, Progress } from './Controls.jsx'
+import { Buttons, ConnBadge, Progress } from './Controls.jsx'
 import { Icon } from './Icons.jsx'
 import { Lyrics } from './Lyrics.jsx'
 import { Queue } from './Queue.jsx'
@@ -44,6 +44,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
         <div className="top">
           <Clock />
           <div className="tools">
+            <ConnBadge p={p} output={set.output} />
             <button className="chip" onClick={toFocus}>Focus mode · F</button>
             <button className="chip" onClick={openSettings}>Style</button>
           </div>

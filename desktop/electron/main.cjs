@@ -15,6 +15,10 @@ const path = require('node:path')
 const topbar = require('./topbar.cjs')
 const tray = require('./tray.cjs')
 
+// Let the in-app player start sound without a click inside the window first,
+// so Play from the top-bar/tray mini player or right after launch works too.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+
 const DIST = path.join(__dirname, '..', 'dist')
 // 5173 matches the Redirect URI already saved in the Spotify dashboard
 // (http://127.0.0.1:5173/callback). If it's busy (on Windows, Hyper-V/WSL often

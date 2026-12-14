@@ -3,8 +3,8 @@ import { getToken } from './auth.js'
 
 const BASE = 'https://api.spotify.com/v1'
 
-export async function api(path, { method = 'GET', query, body } = {}) {
-  const token = await getToken()
+export async function api(path, { method = 'GET', query, body } = {}, retried = false) {
+  const token = await getToken({ force: retried })
   if (!token) throw new Error('Not logged in')
   const url = new URL(BASE + path)
   if (query) Object.entries(query).forEach(([k, v]) => v !== undefined && url.searchParams.set(k, v))
@@ -17,8 +17,11 @@ export async function api(path, { method = 'GET', query, body } = {}) {
   if (res.status === 429) {
     const wait = Number(res.headers.get('Retry-After') || 1)
     await new Promise((r) => setTimeout(r, wait * 1000))
-    return api(path, { method, query, body })
+    return api(path, { method, query, body }, retried)
   }
+  // The token was turned down (for example the computer slept past its expiry):
+  // get a fresh one and try once more.
+  if (res.status === 401 && !retried) return api(path, { method, query, body }, true)
   const text = await res.text()
   // Some Spotify endpoints answer with plain text (an id) or nothing instead of JSON.
   let data = null
@@ -26,6 +29,7 @@ export async function api(path, { method = 'GET', query, body } = {}) {
   if (!res.ok) {
     const e = new Error(data?.error?.message || (typeof data === 'string' && data.length < 200 ? data : `Spotify error ${res.status}`))
     e.status = res.status
+    e.reason = data?.error?.reason
     throw e
   }
   return data
