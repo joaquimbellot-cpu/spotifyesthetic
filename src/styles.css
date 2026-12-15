@@ -124,7 +124,60 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .mvon .lyrics .cur{font-size:clamp(30px,4.8vw,68px);color:#fff;text-shadow:0 3px 18px rgba(0,0,0,.7)}
 .mvon .queue{opacity:.75;transition:opacity .3s}
 .mvon .queue:hover{opacity:1}
+/* lyrics that match the song's vibe (src/vibe.js picks one per song).
+   Only opacity and transform animate, so each line stays cheap to draw. */
+.lyrics.vb .cur{font-size:calc(clamp(24px,3vw,42px) * var(--ly-fs,1));color:var(--ly-main);text-shadow:0 0 20px color-mix(in srgb,var(--ly-glow) 55%,transparent);transition:color .8s}
+.lyrics.vb .prev,.lyrics.vb .next{color:var(--ly-dim);font-size:calc(clamp(13px,1.3vw,17px) * var(--ly-fs2,1))}
+.lyrics.vb .w.s{font-family:inherit;font-style:inherit;font-size:1em}
+.lyrics.vb .w.k{color:var(--ly-key)}
+.lyrics.vb .w{animation-name:var(--ly-in);animation-duration:var(--ly-dur);animation-timing-function:var(--ly-ease)}
+.lyrics.vb .cur.out{animation-name:var(--ly-out,lOut);animation-duration:var(--ly-odur,.38s)}
+.lyrics.vb .cur.out .w{animation:none}
+.mvon .lyrics.vb .cur{font-size:calc(clamp(30px,4.8vw,68px) * var(--ly-fs,1));text-shadow:0 3px 18px rgba(0,0,0,.75),0 0 26px color-mix(in srgb,var(--ly-glow) 40%,transparent)}
+/* hype: tall condensed caps that slam in, every third word outlined */
+.v-hype{font-family:Anton,Impact,sans-serif;text-transform:uppercase;letter-spacing:.01em;line-height:1.02;--ly-fs:1.35;--ly-fs2:1.15;--ly-in:vHype;--ly-dur:.42s;--ly-ease:cubic-bezier(.2,1.5,.4,1)}
+.v-hype .w.s{color:transparent;-webkit-text-stroke:1.5px var(--ly-main);text-shadow:none}
+@keyframes vHype{0%{opacity:0;transform:scale(1.9)}35%{opacity:1}100%{opacity:1;transform:none}}
+/* party: wide rounded bold that bounces in, tilting left and right */
+.v-party{font-family:Unbounded,"Rubik Mono One",sans-serif;line-height:1.12;--ly-fs:.92;--ly-in:vParty;--ly-dur:.62s;--ly-ease:cubic-bezier(.34,1.56,.64,1)}
+.v-party .w:nth-child(even){--tilt:7deg}
+.v-party .w.s{color:var(--ly-key)}
+@keyframes vParty{0%{opacity:0;transform:translate3d(0,.7em,0) rotate(var(--tilt,-7deg)) scale(.5)}45%{opacity:1}100%{opacity:1;transform:none}}
+/* chill: soft rounded type that floats up slowly; the line drifts gently */
+.v-chill{font-family:Quicksand,Manrope,sans-serif;line-height:1.2;--ly-fs:1.02;--ly-in:vRise;--ly-dur:1.1s;--ly-ease:cubic-bezier(.2,.8,.2,1);--ly-out:vFade;--ly-odur:.7s}
+@keyframes vRise{0%{opacity:0;transform:translate3d(0,.45em,0)}100%{opacity:1;transform:none}}
+/* sad: thin italic serif that falls in slowly, like rain; dimmer neighbours */
+.v-sad{font-family:"Instrument Serif",Georgia,serif;font-style:italic;line-height:1.08;--ly-fs:1.32;--ly-fs2:1.2;--ly-in:vFall;--ly-dur:1.5s;--ly-ease:cubic-bezier(.2,.7,.2,1);--ly-out:vSink;--ly-odur:.9s}
+@keyframes vFall{0%{opacity:0;transform:translate3d(0,-.4em,0)}100%{opacity:1;transform:none}}
+@keyframes vSink{to{opacity:0;transform:translate3d(0,.3em,0)}}
+/* love: warm italic serif that blooms in */
+.v-love{font-family:"Playfair Display",Georgia,serif;font-style:italic;line-height:1.12;--ly-fs:1.12;--ly-fs2:1.1;--ly-in:vBloom;--ly-dur:1s;--ly-ease:cubic-bezier(.2,.9,.3,1.1);--ly-out:vFade;--ly-odur:.6s}
+@keyframes vBloom{0%{opacity:0;transform:translate3d(0,.25em,0) scale(.82)}100%{opacity:1;transform:none}}
+/* dark: hard mono caps that glitch in, with a split red edge */
+.v-dark{font-family:"Space Mono",ui-monospace,monospace;text-transform:uppercase;letter-spacing:-.02em;line-height:1.1;--ly-fs:.88;--ly-in:vGlitch;--ly-dur:.34s;--ly-ease:steps(5,end)}
+.lyrics.v-dark .cur{text-shadow:2px 0 color-mix(in srgb,var(--ly-key) 80%,transparent),-2px 0 rgba(90,220,255,.35)}
+@keyframes vGlitch{0%{opacity:0;transform:translate3d(-.35em,0,0) skewX(25deg)}40%{opacity:1;transform:translate3d(.18em,0,0) skewX(-12deg)}70%{transform:translate3d(-.06em,0,0)}100%{opacity:1;transform:none}}
+/* dreamy: light, airy, widely spaced type that fades out of a haze */
+.v-dreamy{font-family:"Josefin Sans",Manrope,sans-serif;letter-spacing:.06em;line-height:1.18;--ly-fs:1.08;--ly-in:vHaze;--ly-dur:1.6s;--ly-ease:cubic-bezier(.16,1,.3,1);--ly-out:vFade;--ly-odur:.9s}
+@keyframes vHaze{0%{opacity:0;transform:translate3d(0,.2em,0) scale(1.18)}100%{opacity:1;transform:none}}
+@keyframes vFade{to{opacity:0}}
+/* chill and dreamy lines drift a little while they're up (one layer, GPU only) */
+.v-chill .curwrap,.v-dreamy .curwrap{animation:vDrift 8s ease-in-out infinite;will-change:transform}
+@keyframes vDrift{50%{transform:translate3d(0,-5px,0)}}
+/* the "Hype · auto" tag above the lyrics; click to choose another look */
+.vibetag{position:relative;display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;font-family:Manrope,system-ui,sans-serif;text-transform:none;letter-spacing:0;font-style:normal;line-height:1.2}
+.vibetag button{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:700;color:#e8ebf2;background:rgba(14,16,22,.45);border:1px solid rgba(255,255,255,.14)}
+.vibetag .vt{opacity:.6;transition:opacity .2s}
+.vibetag .vt:hover,.vibetag.open .vt,.vibetag .vt:focus-visible{opacity:1}
+.vibetag i{font-style:normal;color:var(--ly-key,var(--acc))}
+.vibetag small{font-size:10px;font-weight:600;color:#9aa1b2;text-transform:uppercase;letter-spacing:.06em}
+.vtpick{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+.vtpick button:hover{background:rgba(255,255,255,.14)}
+.vtpick button.on{background:rgba(255,255,255,.9);color:#08090d}
+.vtpick button.on small{color:#4a4f5c}
+.mvon .vibetag{justify-content:center}
 @media(prefers-reduced-motion:reduce){.w,.edit .w,.cur.out,.lyrics .prev,.lyrics .next{animation:none}.cur.out{display:none}.card{transition:none}}
+@media(prefers-reduced-motion:reduce){.lyrics.vb .w,.lyrics.vb .cur.out,.v-chill .curwrap,.v-dreamy .curwrap{animation:none}}
 
 /* bar */
 .bar{grid-column:1/-1;position:relative;z-index:1;justify-self:center;width:min(880px,100%);display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:10px 16px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid var(--edge);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}

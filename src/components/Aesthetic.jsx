@@ -60,7 +60,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
             <div className="card empty"><b>Nothing playing</b><span>Pick a playlist on the left</span></div>
           )}
         </section>
-        {set.lyrics ? <Lyrics p={p} edit={mv || set.editStyle} /> : <section className="lyrics" />}
+        {set.lyrics ? <Lyrics p={p} edit={mv || set.editStyle} vibeOn={set.vibe} /> : <section className="lyrics" />}
         <div className="bar">
           <Buttons p={p} />
           <div className="mid">
