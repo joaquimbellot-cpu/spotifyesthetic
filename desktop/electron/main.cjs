@@ -147,6 +147,7 @@ function createWindow() {
       contextIsolation: true,
       sandbox: true,
       backgroundThrottling: false, // keep the music and clock running when the window is hidden
+      spellcheck: false, // only search boxes here; spell checking loads dictionaries into memory
     },
   })
   if (b.maximized) win.maximize()
@@ -167,6 +168,15 @@ function createWindow() {
     return { action: 'deny' }
   })
   for (const ev of ['resize', 'move', 'close']) win.on(ev, saveBounds)
+  // Tell the page when nobody can see it (minimized or hidden), so it can let go
+  // of the music video until the window is back. (backgroundThrottling is off,
+  // so the page's own visibility events never fire.)
+  const visible = (shown) => () => { if (!win.isDestroyed()) win.webContents.send('win:visible', shown) }
+  win.on('minimize', visible(false))
+  win.on('hide', visible(false))
+  win.on('restore', visible(true))
+  win.on('show', visible(true))
+  win.on('focus', visible(true))
   win.webContents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) topbar.reset() })
   // If the page crashes, the window would stay black: load it again (but not
   // over and over if it keeps crashing).

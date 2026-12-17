@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getAlbumTracks, getLiked, getPlaylistTracks, search } from '../spotify/api.js'
 import { Icon } from './Icons.jsx'
+import { pickImage } from '../util.js'
 
-const img = (x) => x?.images?.[0]?.url || x?.album?.images?.[0]?.url || ''
+// Covers at the size they are shown (tiles are 150 px wide, song rows smaller).
+const img = (x, px = 150) => pickImage(x?.images?.length ? x.images : x?.album?.images, px)
 const names = (t) => (t?.artists || []).map((a) => a.name).join(', ')
 const total = (pl) => pl?.items?.total ?? pl?.tracks?.total ?? 0
 
@@ -124,7 +126,7 @@ function Tile({ title, sub, image, onOpen, onPlay, round, liked, playing }) {
 function SongRow({ t, onClick, current, n }) {
   return (
     <button className={`song${current === t.uri ? ' on' : ''}`} onClick={onClick}>
-      {n !== undefined ? <span className="n">{n}</span> : <img src={img(t)} alt="" loading="lazy" />}
+      {n !== undefined ? <span className="n">{n}</span> : <img src={img(t, 44)} alt="" loading="lazy" />}
       <span className="st"><b>{t.name}</b><span>{names(t)}</span></span>
       <span className="dur">{Math.floor(t.duration_ms / 60000)}:{String(Math.floor((t.duration_ms % 60000) / 1000)).padStart(2, '0')}</span>
     </button>
@@ -168,7 +170,7 @@ function Detail({ view, p, me, playCtx, addRecent }) {
     return tracks.filter((t) => `${t.name} ${names(t)}`.toLowerCase().includes(f))
   }, [tracks, filter])
 
-  const cover = kind === 'liked' ? null : img(item)
+  const cover = kind === 'liked' ? null : img(item, 220)
   const count = tracks?.length || total(item)
   const playAt = (t) => {
     if (kind === 'liked') { addRecent({ uri: 'liked', id: 'liked', name: 'Liked Songs', kind: 'liked', sub: 'Your saved songs', image: '' }); p.playUris(tracks.map((x) => x.uri), t?.uri) }

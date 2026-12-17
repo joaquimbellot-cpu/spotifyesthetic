@@ -79,7 +79,7 @@ export function Focus({ p, set, setSet, timer, toAes, queueProps }) {
       </section>
 
       <div className="fnow">
-        {t?.image ? <img src={t.image} alt="" /> : <i />}
+        {t?.image ? <img src={t.small || t.image} alt="" /> : <i />}
         <div className="fmeta"><b>{t?.name || 'Nothing playing'}</b><span>{t?.artists || 'Press L to pick music'}</span></div>
         <Buttons p={p} />
         <Line p={p} />

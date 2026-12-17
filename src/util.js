@@ -29,6 +29,45 @@ export function useStored(key, initial) {
   return [v, setV]
 }
 
+// Spotify sends each cover in a few sizes (usually 640, 300 and 64 px). A
+// picture is kept in memory at the size it was downloaded, so a 640 px cover
+// shown 40 px wide wastes about 1.6 MB: pick the smallest one that is still
+// sharp at `cssPx` on this screen.
+export function pickImage(images, cssPx) {
+  const list = (images || []).filter((x) => x?.url)
+  if (!list.length) return ''
+  const need = cssPx * Math.min(window.devicePixelRatio || 1, 3)
+  const sized = list.filter((x) => x.width || x.height)
+  if (sized.length < list.length) {
+    // Sizes not given (some playlist covers): Spotify lists the largest first.
+    return (need <= 80 ? list.at(-1) : need <= 320 && list.length > 2 ? list[1] : list[0]).url
+  }
+  const big = (x) => Math.max(x.width || 0, x.height || 0)
+  const ok = sized.filter((x) => big(x) >= need).sort((a, b) => big(a) - big(b))
+  return (ok[0] || sized.sort((a, b) => big(b) - big(a))[0]).url
+}
+
+// False once the app window has been minimized or hidden for `after` ms (and
+// true again as soon as it is back), so heavy things nobody can see, like the
+// music video, can be let go. In a normal browser tab this follows the tab.
+export function useWindowShown(after = 15000) {
+  const [shown, setShown] = useState(true)
+  useEffect(() => {
+    let t = 0
+    const set = (vis) => {
+      clearTimeout(t)
+      if (vis) setShown(true)
+      else t = setTimeout(() => setShown(false), after)
+    }
+    const desk = window.desktop?.onVisibility
+    if (desk) { const stop = desk(set); return () => { clearTimeout(t); stop() } }
+    const onVis = () => set(document.visibilityState === 'visible')
+    document.addEventListener('visibilitychange', onVis)
+    return () => { clearTimeout(t); document.removeEventListener('visibilitychange', onVis) }
+  }, [after])
+  return shown
+}
+
 // Average colour of an image, used to tint the glow and accents.
 export function useAccent(url, fallback = '#c6ff3a') {
   const [c, setC] = useState(fallback)

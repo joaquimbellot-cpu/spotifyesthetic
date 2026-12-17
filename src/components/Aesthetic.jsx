@@ -7,6 +7,7 @@ import { Lyrics } from './Lyrics.jsx'
 import { Queue } from './Queue.jsx'
 import { VideoBg } from './VideoBg.jsx'
 import { hasYoutubeKey } from '../youtube.js'
+import { useWindowShown } from '../util.js'
 
 export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, queueProps }) {
   // Video layout on/off. While the next song's video is being found or loaded,
@@ -18,7 +19,10 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
   }, [])
   const cardRef = useRef(null)
   const raf = useRef(0)
-  const useVideo = set.video && hasYoutubeKey()
+  // While the window is minimized or hidden, nobody sees the video: let the
+  // YouTube player go (it is the biggest memory user) and bring it back on return.
+  const windowShown = useWindowShown()
+  const useVideo = set.video && hasYoutubeKey() && windowShown
   const mv = useVideo && mvOn
   const t = p.track
 
@@ -37,7 +41,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
   return (
     <>
       <BgArt src={t?.thumb || t?.image} />
-      {useVideo && <VideoBg p={p} offsetSec={set.videoOffset} onStatus={onVideoStatus} />}
+      {useVideo && <VideoBg p={p} offsetSec={set.videoOffset} onStatus={onVideoStatus} sharp={set.videoSharp} />}
       {mv && <div className="mvshade" />}
       {set.glow && <div className="glow" />}
       <main id="aes" className={mv ? 'mvon' : ''} aria-label="Aesthetic mode">
@@ -53,7 +57,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
         <section className="stage" onPointerMove={onMove} onPointerLeave={onLeave}>
           {t ? (
             <div className="card" ref={cardRef}>
-              <img src={t.image} alt="" />
+              <img src={t.cover || t.image} alt="" />
               <b>{t.name}</b><span>{t.artists}</span>
             </div>
           ) : (
@@ -64,7 +68,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
         <div className="bar">
           <Buttons p={p} />
           <div className="mid">
-            {t?.image ? <img src={t.image} alt="" /> : <i />}
+            {t?.image ? <img src={t.small || t.image} alt="" /> : <i />}
             <div><b>{t ? `${t.name} · ${t.artists}` : 'Not playing'}</b><Progress p={p} /></div>
           </div>
           <div className="right">
