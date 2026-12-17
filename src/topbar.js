@@ -37,6 +37,7 @@ export function useTopbar(p) {
             name: t.name,
             artists: (t.artists || []).map((a) => a.name).join(', '),
             album: t.album?.name || '',
+            albumUri: t.album?.uri || '',
             duration: t.duration_ms,
             thumb: t.album?.images?.at(-1)?.url || '',
           })),
@@ -46,7 +47,7 @@ export function useTopbar(p) {
         if (payload?.type === 'toggle') pl.toggle()
         else if (payload?.type === 'next') pl.next()
         else if (payload?.type === 'prev') pl.prev()
-        else if (payload?.type === 'play' && /^spotify:track:\w+$/.test(payload.uri || '')) pl.playUris([payload.uri])
+        else if (payload?.type === 'play' && /^spotify:track:\w+$/.test(payload.uri || '')) pl.playTrack(payload.uri, /^spotify:album:\w+$/.test(payload.albumUri || '') ? payload.albumUri : undefined)
         else throw new Error('Unknown command')
         return true
       }

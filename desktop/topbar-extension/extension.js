@@ -381,7 +381,7 @@ class TopbarPlayer extends PanelMenu.Button {
     // The list folds away; stay open a moment so you can see the new song.
     this._holdUntil = Date.now() + 2500
     this._entry.set_text('')
-    this._cmd('play', { uri: t.uri })
+    this._cmd('play', { uri: t.uri, albumUri: t.albumUri })
   }
 
   // ----- the full app -----

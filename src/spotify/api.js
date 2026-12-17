@@ -15,7 +15,14 @@ export async function api(path, { method = 'GET', query, body } = {}, retried = 
   })
   if (res.status === 204 || res.status === 202) return null
   if (res.status === 429) {
+    // Too many requests: wait as long as Spotify asks, if that's short. A long
+    // wait would leave buttons doing nothing for minutes, so say so instead.
     const wait = Number(res.headers.get('Retry-After') || 1)
+    if (wait > 15) {
+      const e = new Error('Spotify is busy right now. Try again in a minute.')
+      e.status = 429
+      throw e
+    }
     await new Promise((r) => setTimeout(r, wait * 1000))
     return api(path, { method, query, body }, retried)
   }
@@ -84,6 +91,7 @@ export const next = (deviceId) => api('/me/player/next', { method: 'POST', query
 export const previous = (deviceId) => api('/me/player/previous', { method: 'POST', query: { device_id: deviceId } })
 export const seek = (ms, deviceId) => api('/me/player/seek', { method: 'PUT', query: { position_ms: Math.round(ms), device_id: deviceId } })
 export const setVolume = (pct, deviceId) => api('/me/player/volume', { method: 'PUT', query: { volume_percent: Math.round(pct), device_id: deviceId } })
+export const getTrack = (id) => api(`/tracks/${id}`)
 export const getQueue = () => api('/me/player/queue')
 
 export const isSaved = (uri) => api('/me/library/contains', { query: { uris: uri } }).then((r) => Boolean(r?.[0]))
