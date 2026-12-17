@@ -148,7 +148,7 @@ function play(t) {
   clearTimeout(holdTimer)
   holdTimer = setTimeout(updateBusy, 2600)
   showResults([])
-  cmd('play', { uri: t.uri })
+  cmd('play', { uri: t.uri, albumUri: t.albumUri })
 }
 
 let searchTimer

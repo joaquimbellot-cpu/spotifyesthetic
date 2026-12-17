@@ -43,7 +43,8 @@ export function Library({ p, playlists, me, recents, addRecent, onClose }) {
     addRecent({ uri: item.uri, id: item.id, name: item.name, image: img(item), kind, sub: kind === 'album' ? names(item) : kind === 'artist' ? 'Artist' : 'Playlist' })
     p.playContext(item.uri, offsetUri)
   }
-  const playSong = (t) => p.playUris([t.uri])
+  // A single song plays from its album, so the music doesn't stop after it.
+  const playSong = (t) => p.playTrack(t.uri, t.album?.uri)
   const likedItem = { id: 'liked', name: 'Liked Songs', uri: null, images: [] }
 
   const open = (kind, item) => { setView({ kind, item }); setQ('') }
