@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getToken } from './auth.js'
 import * as sp from './api.js'
+import { pickImage } from '../util.js'
 
 function loadSdk() {
   if (window.Spotify) return Promise.resolve()
@@ -41,6 +42,10 @@ const toTrack = (t) => t && {
   albumUri: t.album?.uri || '',
   image: t.album?.images?.[0]?.url || '',
   thumb: t.album?.images?.at(-1)?.url || '',
+  // Right-sized covers for this screen: the big album card, and the small
+  // squares in the player bars.
+  cover: pickImage(t.album?.images, 300),
+  small: pickImage(t.album?.images, 40),
   duration: t.duration_ms,
 }
 

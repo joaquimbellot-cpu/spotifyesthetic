@@ -1,6 +1,8 @@
 :root{color-scheme:dark;--bg:#06070b;--ink:#eef1f7;--dim:#9aa1b2;--clock:#5b9bff;--acc:#c6ff3a;--glass:rgba(255,255,255,.1);--edge:rgba(255,255,255,.2)}
 *{box-sizing:border-box;min-width:0}
 html,body,#root{height:100%}
+.view{display:contents}
+.view[hidden]{display:none}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Manrope,system-ui,sans-serif;overflow:hidden}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border-radius:10px;min-height:40px;min-width:40px}
 button:disabled{opacity:.4;cursor:default}
@@ -14,6 +16,7 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .ytbg{position:fixed;inset:0;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .45s ease}
 .ytbg.on{opacity:1}
 .ytbg iframe{position:absolute;top:50%;left:50%;width:max(100vw,177.78vh);height:max(100vh,56.25vw);transform:translate(-50%,-50%) scale(1.15);border:0}
+.ytbg.light iframe{width:854px;height:480px;transform:translate(-50%,-50%) scale(var(--yts,2.5))}
 .mvshade{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 55%,rgba(0,0,0,.1),rgba(0,0,0,.6) 75%),linear-gradient(180deg,rgba(0,0,0,.4),transparent 30%,transparent 70%,rgba(0,0,0,.55))}
 .glow{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 70px -10px var(--acc),inset 0 -40px 60px -30px var(--acc);opacity:.75;transition:box-shadow .8s}
 
@@ -109,7 +112,7 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .curwrap{display:grid;margin:14px 0}
 .curwrap>.cur{grid-area:1/1}
 .lyrics .cur{font-size:clamp(24px,3vw,42px);color:#86b6ff;text-shadow:0 0 2px #fff,0 0 16px color-mix(in srgb,var(--clock) 60%,transparent);text-wrap:balance}
-.w{display:inline-block;margin-right:.3em;animation:wIn .55s cubic-bezier(.16,1,.3,1) both;will-change:transform,opacity}
+.w{display:inline-block;margin-right:.3em;animation:wIn .55s cubic-bezier(.16,1,.3,1) both}
 @keyframes wIn{0%{opacity:0;transform:translate3d(0,.5em,0) scale(.9)}55%{opacity:1}100%{opacity:1;transform:none}}
 .edit .w{animation:wPop .6s cubic-bezier(.34,1.45,.5,1) both}
 @keyframes wPop{0%{opacity:0;transform:translate3d(0,.35em,0) scale(.7) rotate(-2deg)}40%{opacity:1}100%{opacity:1;transform:none}}

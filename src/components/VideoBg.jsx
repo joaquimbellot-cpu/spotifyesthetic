@@ -9,6 +9,13 @@ const SHOW_DELAY = 350
 // Matches the fade in styles.css (.ytbg): the old video fades out fully before
 // the next one is loaded, so YouTube's black loading screen is never seen.
 const FADE = 480
+// YouTube picks the video quality from the player's size: a full-screen player
+// gets 1080p (or more), which takes a lot of memory to decode and keep. In
+// "light" quality the player is laid out at 854×480, so YouTube sends 480p, and
+// then scaled up to fill the screen. Behind the lyrics and the dark shade the
+// difference is small; "sharp" keeps the full-size player.
+const LIGHT_W = 854
+const LIGHT_H = 480
 
 // The song's music video, muted, playing in time with Spotify behind everything.
 //
@@ -18,7 +25,7 @@ const FADE = 480
 // play it, the blurred album cover behind it shows instead of a black screen.
 //
 // onStatus gets: 'searching', 'loading', 'playing' or 'none'.
-export function VideoBg({ p, offsetSec = 0, onStatus }) {
+export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
   const box = useRef(null)
   const yt = useRef(null) // the YouTube player, once ready
   const want = useRef(null) // { uri, id }: the video for the current song
@@ -124,6 +131,16 @@ export function VideoBg({ p, offsetSec = 0, onStatus }) {
     return () => { live = false }
   }, [p.track?.uri])
 
+  // Light quality: scale the small player up so it covers the window.
+  useEffect(() => {
+    const el = box.current
+    if (sharp || !el) return
+    const fit = () => el.style.setProperty('--yts', (Math.max(window.innerWidth / LIGHT_W, window.innerHeight / LIGHT_H) * 1.15).toFixed(4))
+    fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [sharp])
+
   // 3. Keep the video in step with the song.
   useEffect(() => {
     const id = setInterval(() => {
@@ -143,5 +160,5 @@ export function VideoBg({ p, offsetSec = 0, onStatus }) {
     return () => clearInterval(id)
   }, [])
 
-  return <div className={`ytbg${shown ? ' on' : ''}`} ref={box} aria-hidden="true" />
+  return <div className={`ytbg${sharp ? '' : ' light'}${shown ? ' on' : ''}`} ref={box} aria-hidden="true" />
 }

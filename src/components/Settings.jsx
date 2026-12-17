@@ -38,6 +38,9 @@ export function Settings({ set, setSet, onClose, p, me, onLogout }) {
             </span>
           </div>
         )}
+        {set.video && hasYoutubeKey() && (
+          <Toggle label="Sharper video (uses more memory)" on={set.videoSharp} onClick={flip('videoSharp')} />
+        )}
         <Toggle label="Pop-in lyrics without a video" on={set.editStyle} onClick={flip('editStyle')} />
         <Toggle label="Lyrics" on={set.lyrics} onClick={flip('lyrics')} />
         <Toggle label="Lyrics match each song's vibe" on={set.vibe} onClick={flip('vibe')} />

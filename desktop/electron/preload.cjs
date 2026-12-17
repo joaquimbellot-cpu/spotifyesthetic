@@ -4,6 +4,13 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('desktop', {
   isApp: true,
   platform: process.platform,
+  // Tells the page when the window is minimized/hidden (false) or back (true),
+  // so it can let go of things nobody can see. Returns a function that stops it.
+  onVisibility: (cb) => {
+    const listener = (_e, shown) => cb(Boolean(shown))
+    ipcRenderer.on('win:visible', listener)
+    return () => ipcRenderer.removeListener('win:visible', listener)
+  },
   // The mini player in the top bar / tray (see electron/topbar.cjs).
   topbar: {
     // Tell it what is playing.
