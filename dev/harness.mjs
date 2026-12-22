@@ -51,6 +51,7 @@ export async function open({ dist = path.join(HERE, '..', 'dist'), width = 1440,
     return route.abort()
   })
   const page = await ctx.newPage()
+  page.setDefaultTimeout(8000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED/.test(m.text())) errors.push(m.text()) })

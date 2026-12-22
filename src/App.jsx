@@ -8,13 +8,15 @@ import { Aesthetic } from './components/Aesthetic.jsx'
 import { Focus } from './components/Focus.jsx'
 import { Settings } from './components/Settings.jsx'
 import { Library } from './components/Library.jsx'
+import { UpNote } from './components/UpNext.jsx'
+import { useUpNext } from './useUpNext.js'
 import { PlaylistBarEditor, barPlaylists } from './components/PlaylistBar.jsx'
 import { useFocusTimer } from './focusTimer.js'
 import { useTopbar } from './topbar.js'
 
 const DEFAULTS = {
   mode: 'aes', clock: '#5b9bff', glow: true, lyrics: true, video: true, videoOffset: 0, videoSharp: false,
-  editStyle: false, vibe: true, focusClock: true, output: 'app', playlist: null,
+  editStyle: false, vibe: true, lyricsDelay: 0, focusClock: true, output: 'app', playlist: null,
   barOrder: null, barHidden: [],
 }
 
@@ -74,6 +76,7 @@ function Player({ onLogout }) {
   // Minimized or hidden for a while: stop drawing the screen (the music, the
   // timer and the mini player carry on), which frees what it takes to draw it.
   const windowShown = useWindowShown()
+  const up = useUpNext(p, windowShown && !showLib)
 
   useLoad(async (live) => { const x = await getMe(); if (live()) setMe(x) })
   useLoad(async (live) => {
@@ -132,7 +135,7 @@ function Player({ onLogout }) {
   }, [set.clock, accent])
 
   const queueProps = {
-    playlists, shown, selected: set.playlist, me,
+    playlists, shown, selected: set.playlist, up,
     onSelect: (id) => setSet((s) => ({ ...s, playlist: id })),
     onEditBar: () => setShowBar(true),
     openLib: () => setShowLib(true),
@@ -145,7 +148,8 @@ function Player({ onLogout }) {
           ? <Focus p={p} set={set} setSet={setSet} timer={timer} toAes={flipMode} queueProps={queueProps} />
           : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} queueProps={queueProps} windowShown={windowShown} />}
       </div>
-      {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} />}
+      {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} up={up} />}
+      <UpNote note={up.note} quiet={!showLib} close={up.clearNote} />
       {showBar && (
         <PlaylistBarEditor playlists={playlists} order={set.barOrder} hidden={set.barHidden} onClose={() => setShowBar(false)}
           onSave={(order, hidden) => setSet((s) => ({ ...s, barOrder: order, barHidden: hidden }))} />

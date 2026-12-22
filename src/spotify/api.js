@@ -116,7 +116,30 @@ export const previous = (deviceId) => api('/me/player/previous', { method: 'POST
 export const seek = (ms, deviceId) => api('/me/player/seek', { method: 'PUT', query: { position_ms: Math.round(ms), device_id: deviceId } })
 export const setVolume = (pct, deviceId) => api('/me/player/volume', { method: 'PUT', query: { volume_percent: Math.round(pct), device_id: deviceId } })
 export const getTrack = (id) => api(`/tracks/${id}`)
-export const getQueue = () => api('/me/player/queue')
+
+// What plays next, as Spotify tells it: at most 20 songs, the ones added by
+// hand first. See src/upnext.js for what is wrong with this list.
+export const getQueue = () => api('/me/player/queue').then((d) => {
+  const one = (t) => t?.uri && { ...slim(t), uri: t.linked_from?.uri || t.uri, artists: t.artists || (t.show ? [{ name: t.show.name }] : []), album: t.album ? { uri: t.album.uri, images: t.album.images } : { images: t.images } }
+  return { current: one(d?.currently_playing) || null, queue: (d?.queue || []).map(one).filter(Boolean) }
+})
+export const addToQueue = (uri, deviceId) => api('/me/player/queue', { method: 'POST', query: { uri, device_id: deviceId } })
+
+// The songs of a playlist or album in order, if that's known or cheap to ask
+// (an album is one request, a playlist only counts when it's already loaded).
+const albums = new Map()
+export async function songOrder(context) {
+  const [, kind, id] = (context || '').split(':')
+  if (kind === 'playlist') return lists.get(id)?.songs || null
+  if (kind !== 'album') return null
+  if (!albums.has(id)) {
+    const t = await getAlbumTracks(id).catch(() => null)
+    if (!t) return null
+    albums.set(id, t.map((x) => ({ uri: x.linked_from?.uri || x.uri, name: x.name, artists: x.artists })))
+    if (albums.size > 8) albums.delete(albums.keys().next().value)
+  }
+  return albums.get(id)
+}
 
 export const isSaved = (uri) => api('/me/library/contains', { query: { uris: uri } }).then((r) => Boolean(r?.[0]))
 export const save = (uri) => api('/me/library', { method: 'PUT', query: { uris: uri } })

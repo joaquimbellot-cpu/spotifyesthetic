@@ -72,7 +72,8 @@ const fromSdk = (o, st) => {
     context: st.context?.uri || o.context,
     shuffle: st.shuffle ?? o.shuffle,
     repeat: REPEAT[st.repeat_mode] || o.repeat,
-    next: toTrack(st.track_window?.next_tracks?.[0]) || null,
+    // The song after this one, when the in-app player knows it.
+    upcoming: toTrack(st.track_window?.next_tracks?.[0]) || null,
   }
 }
 
@@ -121,7 +122,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // True while the in-app player has a song loaded (playing or paused), so
   // commands go straight to it instead of through the Web API.
   const [sdkActive, setSdkActive] = useState(false)
-  const [s, setS] = useState(() => ({ track: null, next: null, paused: true, position: 0, at: Date.now(), volume: savedVolume(), device: null, context: null, shuffle: false, repeat: 'off' }))
+  const [s, setS] = useState(() => ({ track: null, upcoming: null, paused: true, position: 0, at: Date.now(), volume: savedVolume(), device: null, context: null, shuffle: false, repeat: 'off' }))
   const playerRef = useRef(null)
   const deviceRef = useRef(null)
   // The device id once Spotify lists it (commands sent before that get a 404).
@@ -153,6 +154,15 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const sRef = useRef(s)
   sRef.current = s
   const local = Boolean(deviceId && sdkActive)
+
+  // The same goes for shuffle and repeat, just after you pressed them.
+  const modeAtRef = useRef(0)
+  const withModes = (o, n) => (Date.now() - modeAtRef.current < 3000 ? { ...n, shuffle: o.shuffle, repeat: o.repeat } : n)
+  const setMode = async (mode, send) => {
+    modeAtRef.current = Date.now()
+    setS((o) => ({ ...o, ...mode }))
+    try { await onActive(send) } catch (e) { modeAtRef.current = 0; throw e }
+  }
 
   const sdkNow = () => Promise.resolve(playerRef.current?.getCurrentState?.()).catch(() => null)
 
@@ -234,7 +244,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
         // Music was just moved here from another device, paused: keep it paused.
         wantPlayRef.current = false
       }
-      setS((o) => fromSdk(o, st))
+      setS((o) => withModes(o, fromSdk(o, st)))
     }
 
     // Loads Spotify's player. No network yet (the app opened together with the
@@ -441,27 +451,30 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const tickRef = useRef(0)
   const refresh = useCallback(async ({ full = false } = {}) => {
     const id = deviceRef.current
-    const st = id ? await sdkNow() : null
+    let st = id ? await sdkNow() : null
     if (st && !full && tickRef.current++ % 4 !== 0) {
-      setS((o) => ({ ...fromSdk(o, st), device: localDevice(id, o) }))
+      setS((o) => withModes(o, { ...fromSdk(o, st), device: localDevice(id, o) }))
       return
     }
     let p
     try { p = await sp.getPlayback() } catch {
       // Network hiccup: show what the in-app player says, try the API next time.
-      if (st) setS((o) => ({ ...fromSdk(o, st), device: localDevice(id, o) }))
+      if (st) setS((o) => withModes(o, { ...fromSdk(o, st), device: localDevice(id, o) }))
       return
     }
+    // Ask the in-app player again: its answer from before the Web API's is old by
+    // now, which would set the song (and the lyrics) back by that much.
+    if (st) st = await sdkNow()
     const elsewhere = p?.is_playing && p.device?.id && p.device.id !== id
     if (st && !elsewhere) {
       setS((o) => {
         const dev = p?.device?.id === id ? p.device : localDevice(id, o)
-        return { ...fromSdk(o, st), volume: volumeFrom(dev, o), device: dev }
+        return withModes(o, { ...fromSdk(o, st), volume: volumeFrom(dev, o), device: dev })
       })
       return
     }
     if (!p) { setS((o) => ({ ...o, device: null, paused: true })); return }
-    setS((o) => ({
+    setS((o) => withModes(o, {
       ...o,
       track: toTrack(p.item) || o.track,
       paused: !p.is_playing,
@@ -472,7 +485,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       context: p.context?.uri || null,
       shuffle: p.shuffle_state ?? o.shuffle,
       repeat: p.repeat_state || o.repeat,
-      next: null,
+      upcoming: null,
     }))
   }, [])
   const refreshRef = useRef(refresh)
@@ -613,16 +626,26 @@ export function usePlayer(output, { fallbackContext } = {}) {
         volTimer.current = setTimeout(() => onActive((id) => sp.setVolume(pct, id), { quiet: true }).catch((e) => setSdkError(friendly(e))), 200)
       }
     },
-    toggleShuffle: () => run(async () => {
+    // Lines a song up on whatever is playing, here or on another device. Throws
+    // (instead of showing the red note) so the caller can say what happened.
+    queueAdd: async (uri) => {
+      try { return await sp.addToQueue(uri, sRef.current.device?.id) } catch (e) {
+        if (!isDeviceMissing(e)) throw e
+        // Spotify forgot this app's player while it was paused: wake it, once.
+        if (!sRef.current.track || !deviceRef.current || sRef.current.device?.id !== deviceRef.current) throw e
+        await sp.transfer(deviceRef.current, !sRef.current.paused)
+        await sleep(800)
+        return sp.addToQueue(uri, deviceRef.current)
+      }
+    },
+    toggleShuffle: () => run(() => {
       const on = !sRef.current.shuffle
-      setS((o) => ({ ...o, shuffle: on }))
-      await onActive((id) => sp.setShuffle(on, id))
+      return setMode({ shuffle: on }, (id) => sp.setShuffle(on, id))
     }),
     // Off → repeat the playlist or album → repeat this song → off.
-    cycleRepeat: () => run(async () => {
+    cycleRepeat: () => run(() => {
       const mode = REPEAT[(REPEAT.indexOf(sRef.current.repeat) + 1) % 3]
-      setS((o) => ({ ...o, repeat: mode }))
-      await onActive((id) => sp.setRepeat(mode, id))
+      return setMode({ repeat: mode }, (id) => sp.setRepeat(mode, id))
     }),
     moveHere: () => run(async () => {
       wake()
@@ -641,5 +664,5 @@ export function usePlayer(output, { fallbackContext } = {}) {
     return Math.min(p, s.track.duration)
   }
 
-  return { ...s, deviceId, connection, sdkError, inAppFailed, clearError: () => setSdkError(null), positionNow, refresh, ...controls }
+  return { ...s, local, deviceId, connection, sdkError, inAppFailed, clearError: () => setSdkError(null), positionNow, refresh, ...controls }
 }

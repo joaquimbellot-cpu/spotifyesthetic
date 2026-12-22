@@ -1,28 +1,34 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { getPlaylistTracks } from '../spotify/api.js'
 import { PlaylistBar } from './PlaylistBar.jsx'
+import { AddButton, UpNext } from './UpNext.jsx'
 import { pickImage } from '../util.js'
 
 // The songs of the playlist. Drawn again only when the songs or the current
 // song change, not every time the player reports its position.
-const Songs = memo(function Songs({ tracks, current, onPlay, compact }) {
+const Songs = memo(function Songs({ tracks, current, onPlay, compact, waiting, onAdd }) {
   const on = useRef(null)
   // Keep the playing song in sight, unless you're looking through the list.
   useEffect(() => {
-    const row = on.current, list = row?.parentElement
+    const row = on.current?.parentElement, list = row?.parentElement
     if (!list || list.matches(':hover')) return
     const top = row.offsetTop - list.offsetTop
     if (top < list.scrollTop || top + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top - list.clientHeight / 3
   }, [current, tracks])
   return tracks.map((t, i) => (
-    <button key={t.uri + i} ref={current === t.uri ? on : undefined} className={`row${current === t.uri ? ' on' : ''}`} onClick={() => onPlay(t.uri)}>
-      {!compact && <img src={pickImage(t.album?.images, 36)} alt="" loading="lazy" />}
-      <div><b>{t.name}</b><span>{t.artists.map((a) => a.name).join(', ')}</span></div>
-    </button>
+    <div key={t.uri + i} className="rowwrap">
+      <button ref={current === t.uri ? on : undefined} className={`row${current === t.uri ? ' on' : ''}`} onClick={() => onPlay(t.uri)}>
+        {!compact && <img src={pickImage(t.album?.images, 36)} alt="" loading="lazy" />}
+        <div><b>{t.name}</b><span>{t.artists.map((a) => a.name).join(', ')}</span></div>
+      </button>
+      <AddButton t={t} on={waiting.has(t.uri)} onAdd={onAdd} />
+    </div>
   ))
 })
 
-export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, compact, openLib, className = '' }) {
+export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, compact, openLib, up, className = '' }) {
+  // What's playing from: named above the songs that come after yours.
+  const from = playlists.find((x) => x.uri === p.context)?.name || (p.context?.startsWith('spotify:album:') ? 'the album' : '')
   const pl = playlists.find((x) => x.id === selected)
   const [tracks, setTracks] = useState(null)
   const [blocked, setBlocked] = useState(false)
@@ -49,21 +55,31 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
   return (
     <section className={`${compact ? 'flist open' : 'queue'} ${className}`}>
       {!compact && (
-        <div className="qhead"><h2>Continue playing</h2><button className="chip browse" onClick={openLib}>Browse music · L</button></div>
+        <div className="qhead">
+          <div className="qtabs" role="tablist">
+            <button role="tab" aria-selected={!up.open} onClick={() => up.setOpen(false)}>Playlist</button>
+            <button role="tab" aria-selected={up.open} onClick={() => up.setOpen(true)}>Up next{up.added.length > 0 && <i key={up.added.length}>{up.added.length}</i>}</button>
+          </div>
+          <button className="chip browse" onClick={openLib}>Browse · L</button>
+        </div>
       )}
-      <PlaylistBar shown={shown || playlists} selected={selected} onSelect={onSelect} onEdit={onEditBar} />
-      {pl && (
-        <div className="list">
-          {blocked && (
-            <div className="blocked">
-              <p>Spotify didn't share this playlist's song list, but you can still play it.</p>
-              <button className="chip" onClick={() => play()}>Play “{pl.name}”</button>
+      {up.open && !compact ? <UpNext p={p} up={up} from={from} /> : (
+        <>
+          <PlaylistBar shown={shown || playlists} selected={selected} onSelect={onSelect} onEdit={onEditBar} />
+          {pl && (
+            <div className="list">
+              {blocked && (
+                <div className="blocked">
+                  <p>Spotify didn't share this playlist's song list, but you can still play it.</p>
+                  <button className="chip" onClick={() => play()}>Play “{pl.name}”</button>
+                </div>
+              )}
+              {tracks === null && <p className="muted">Loading songs…</p>}
+              {tracks?.length === 0 && !blocked && <p className="muted">No songs in this playlist yet.</p>}
+              {tracks?.length > 0 && <Songs tracks={tracks} current={p.track?.uri} onPlay={play} compact={compact} waiting={up.waiting} onAdd={up.add} />}
             </div>
           )}
-          {tracks === null && <p className="muted">Loading songs…</p>}
-          {tracks?.length === 0 && !blocked && <p className="muted">No songs in this playlist yet.</p>}
-          {tracks?.length > 0 && <Songs tracks={tracks} current={p.track?.uri} onPlay={play} compact={compact} />}
-        </div>
+        </>
       )}
     </section>
   )
