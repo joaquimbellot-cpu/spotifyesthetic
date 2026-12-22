@@ -14,6 +14,7 @@ function parseLrc(lrc) {
 export async function getLyrics(track) {
   if (!track) return null
   if (cache.has(track.uri)) return cache.get(track.uri)
+  let failed = false
   const q = new URLSearchParams({
     track_name: track.name,
     artist_name: track.artist,
@@ -33,8 +34,10 @@ export async function getLyrics(track) {
     }
     if (data?.syncedLyrics) result = { lines: parseLrc(data.syncedLyrics), plain: null }
     else if (data?.plainLyrics) result = { lines: [], plain: data.plainLyrics }
-  } catch { /* offline or not found */ }
-  cache.set(track.uri, result)
+  } catch { failed = true }
+  // Offline is not the same as "no lyrics": ask again the next time.
+  if (!failed) cache.set(track.uri, result)
+  if (cache.size > 60) cache.delete(cache.keys().next().value)
   return result
 }
 

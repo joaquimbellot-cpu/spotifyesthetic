@@ -1,5 +1,5 @@
 // A focus (Pomodoro-style) timer that keeps running across modes and reloads.
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useStored } from './util.js'
 
 export const PRESETS = [
@@ -35,23 +35,33 @@ export function useFocusTimer(onPhase) {
 
   const remaining = useCallback(() => (s.running ? Math.max(0, s.endAt - Date.now()) : s.left), [s])
 
+  const now = useRef(s)
+  now.current = s
+  const told = useRef(onPhase)
+  told.current = onPhase
+
+  // On to the next phase. Whether to pause the music is decided here, once, and
+  // not inside setS, which React may run more than once or while drawing.
+  const advance = useCallback((running) => {
+    const o = now.current
+    const done = o.phase === 'focus' ? o.done + 1 : o.done
+    const phase = o.phase === 'focus' ? (done % 4 === 0 ? 'long' : 'short') : 'focus'
+    const len = lengthOf(o, phase)
+    now.current = { ...o, phase, done, running, endAt: Date.now() + len, left: len }
+    setS(now.current)
+    if (running) told.current?.(phase, o)
+  }, [setS])
+
   // Move to the next phase when time runs out.
   useEffect(() => {
     if (!s.running) return
     const id = setInterval(() => {
-      if (Date.now() < s.endAt) return
+      if (Date.now() < now.current.endAt) return
       chime()
-      setS((o) => {
-        const finishedFocus = o.phase === 'focus'
-        const done = finishedFocus ? o.done + 1 : o.done
-        const phase = finishedFocus ? (done % 4 === 0 ? 'long' : 'short') : 'focus'
-        const len = lengthOf(o, phase)
-        onPhase?.(phase, o)
-        return { ...o, phase, done, running: true, endAt: Date.now() + len, left: len }
-      })
+      advance(true)
     }, 500)
     return () => clearInterval(id)
-  }, [s.running, s.endAt, setS, onPhase])
+  }, [s.running, s.endAt, advance])
 
   const api = {
     ...s,
@@ -59,12 +69,7 @@ export function useFocusTimer(onPhase) {
     remaining,
     toggle: () => setS((o) => (o.running ? { ...o, running: false, left: Math.max(0, o.endAt - Date.now()) } : { ...o, running: true, endAt: Date.now() + o.left })),
     reset: () => setS((o) => ({ ...o, running: false, phase: 'focus', left: lengthOf(o, 'focus') })),
-    skip: () => setS((o) => {
-      const phase = o.phase === 'focus' ? ((o.done + 1) % 4 === 0 ? 'long' : 'short') : 'focus'
-      const done = o.phase === 'focus' ? o.done + 1 : o.done
-      const len = lengthOf(o, phase)
-      return { ...o, phase, done, left: len, endAt: Date.now() + len }
-    }),
+    skip: () => advance(now.current.running),
     setPreset: (i) => setS((o) => { const n = { ...o, preset: i, phase: 'focus', running: false }; return { ...n, left: lengthOf(n, 'focus') } }),
     setTask: (task) => setS((o) => ({ ...o, task })),
     setPauseOnBreak: (v) => setS((o) => ({ ...o, pauseOnBreak: v })),

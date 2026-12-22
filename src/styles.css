@@ -86,7 +86,7 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .pls button:hover{background:rgba(255,255,255,.14);color:#fff}
 .pls button.on{background:rgba(255,255,255,.9);color:#08090d;border-color:transparent;box-shadow:0 0 18px -4px var(--acc)}
 .list{overflow-y:auto;display:flex;flex-direction:column;gap:2px;padding-right:4px;min-height:0}
-.row{flex:none;display:grid;grid-template-columns:36px minmax(0,1fr);gap:10px;align-items:center;padding:2px 6px;min-height:40px;line-height:1.25;text-align:left;border-radius:8px}
+.row{flex:none;content-visibility:auto;contain-intrinsic-size:auto 42px;display:grid;grid-template-columns:36px minmax(0,1fr);gap:10px;align-items:center;padding:2px 6px;min-height:40px;line-height:1.25;text-align:left;border-radius:8px}
 .row:hover{background:rgba(255,255,255,.08)}
 .row.on{background:rgba(255,255,255,.2);border:1px solid var(--edge)}
 .row img{width:36px;height:36px;border-radius:5px;object-fit:cover}
@@ -188,6 +188,12 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .ctl{display:flex;gap:2px;align-items:center}
 .ctl svg,.right svg{width:20px;height:20px;fill:currentColor}
 .ctl .pp{background:#fff;color:#000;border-radius:50%}
+.ctl .mode{position:relative;opacity:.55}
+.ctl .mode:hover{opacity:1}
+.ctl .mode svg{width:17px;height:17px;display:block;margin:auto}
+.ctl .mode.on{opacity:1;color:var(--acc)}
+.ctl .mode.on::after{content:"";position:absolute;left:50%;bottom:5px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:currentColor}
+.ctl .mode i{position:absolute;right:6px;top:5px;font:800 9px/1 Manrope,sans-serif}
 .mid{display:grid;grid-template-columns:40px minmax(0,1fr);gap:10px;align-items:center}
 .mid img,.mid>i{width:40px;height:40px;border-radius:8px;object-fit:cover;background:#222}
 .mid b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}

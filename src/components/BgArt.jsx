@@ -15,11 +15,13 @@ export function BgArt({ src }) {
       else { cx.fillStyle = '#1a1c26'; cx.fillRect(0, 0, cv.width, cv.height) }
     }
     if (!src) { paint(null); return }
+    let live = true // a slow cover must not replace the one after it
     const img = new Image()
     img.crossOrigin = 'anonymous'
-    img.onload = () => paint(img)
-    img.onerror = () => paint(null)
+    img.onload = () => live && paint(img)
+    img.onerror = () => live && paint(null)
     img.src = src
+    return () => { live = false }
   }, [src])
   return <canvas ref={ref} className="bg" width="64" height="40" aria-hidden="true" />
 }

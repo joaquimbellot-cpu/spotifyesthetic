@@ -8,6 +8,13 @@ const img = (x, px = 150) => pickImage(x?.images?.length ? x.images : x?.album?.
 const names = (t) => (t?.artists || []).map((a) => a.name).join(', ')
 const total = (pl) => pl?.items?.total ?? pl?.tracks?.total ?? 0
 
+// A fair shuffle (Fisher–Yates).
+function mixed(list) {
+  const a = list.slice()
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] }
+  return a
+}
+
 // One place to find and play music: search, recent picks, your playlists with covers.
 export function Library({ p, playlists, me, recents, addRecent, onClose }) {
   const [q, setQ] = useState('')
@@ -21,12 +28,13 @@ export function Library({ p, playlists, me, recents, addRecent, onClose }) {
   // Search as you type, a moment after the last key.
   useEffect(() => {
     const term = q.trim()
-    if (!term) { setRes(null); return }
+    if (!term) { setRes(null); setSearching(false); return }
+    let live = true // answers can arrive out of order: only the last search counts
     setSearching(true)
     const id = setTimeout(() => {
-      search(term).then(setRes).catch(() => setRes({})).finally(() => setSearching(false))
+      search(term).then((r) => live && setRes(r)).catch((e) => live && setRes({ error: e })).finally(() => live && setSearching(false))
     }, 280)
-    return () => clearTimeout(id)
+    return () => { live = false; clearTimeout(id) }
   }, [q])
 
   useEffect(() => {
@@ -135,6 +143,7 @@ function SongRow({ t, onClick, current, n }) {
 
 function Results({ res, searching, playSong, playCtx, open, current }) {
   if (!res) return <p className="muted pad">{searching ? 'Searching…' : ''}</p>
+  if (res.error) return <p className="muted pad">{res.error.status ? res.error.message : "Couldn't reach Spotify. Check your internet connection and try again."}</p>
   const songs = (res.tracks?.items || []).filter(Boolean)
   const artists = (res.artists?.items || []).filter(Boolean)
   const albums = (res.albums?.items || []).filter(Boolean)
@@ -159,7 +168,8 @@ function Detail({ view, p, me, playCtx, addRecent }) {
   useEffect(() => {
     let live = true
     setTracks(null); setBlocked(false); setFilter('')
-    const load = kind === 'liked' ? getLiked() : kind === 'album' ? getAlbumTracks(item.id) : getPlaylistTracks(item.id)
+    const onPart = (t) => live && setTracks(t)
+    const load = kind === 'liked' ? getLiked({ onPart }) : kind === 'album' ? getAlbumTracks(item.id) : getPlaylistTracks(item.id, { version: item.snapshot_id, onPart })
     load.then((t) => live && setTracks(t)).catch(() => { if (live) { setTracks([]); setBlocked(true) } })
     return () => { live = false }
   }, [kind, item.id])
@@ -172,12 +182,17 @@ function Detail({ view, p, me, playCtx, addRecent }) {
 
   const cover = kind === 'liked' ? null : img(item, 220)
   const count = tracks?.length || total(item)
+  // Spotify takes a limited list of songs at a time: send the ones around `t`.
+  const playLiked = (list, t) => {
+    const from = Math.max(0, (t ? list.indexOf(t) : 0) - 10)
+    p.playUris(list.slice(from, from + 100).map((x) => x.uri), t?.uri)
+  }
   const playAt = (t) => {
-    if (kind === 'liked') { addRecent({ uri: 'liked', id: 'liked', name: 'Liked Songs', kind: 'liked', sub: 'Your saved songs', image: '' }); p.playUris(tracks.map((x) => x.uri), t?.uri) }
+    if (kind === 'liked') { addRecent({ uri: 'liked', id: 'liked', name: 'Liked Songs', kind: 'liked', sub: 'Your saved songs', image: '' }); playLiked(tracks, t) }
     else playCtx(item, kind, t?.uri)
   }
   const shuffle = () => {
-    if (kind === 'liked') { const list = [...tracks].sort(() => Math.random() - 0.5); p.playUris(list.map((x) => x.uri)) }
+    if (kind === 'liked') { playLiked(mixed(tracks)) }
     else { addRecent({ uri: item.uri, id: item.id, name: item.name, image: img(item), kind, sub: kind === 'album' ? names(item) : 'Playlist' }); p.shuffleContext(item.uri, count) }
   }
 
@@ -195,7 +210,7 @@ function Detail({ view, p, me, playCtx, addRecent }) {
           </div>
         </div>
       </div>
-      {blocked && <p className="muted">Spotify only shows the songs in playlists you made yourself, but Play and Shuffle still work.</p>}
+      {blocked && <p className="muted">Spotify didn't share this song list, but Play and Shuffle still work.</p>}
       {tracks === null && <p className="muted">Loading songs…</p>}
       {tracks?.length > 8 && (
         <input className="filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={`Filter ${tracks.length} songs`} aria-label="Filter songs" />

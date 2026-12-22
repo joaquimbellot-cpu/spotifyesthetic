@@ -56,21 +56,45 @@ export async function getMyPlaylists() {
   return out
 }
 
-// Track entries of a playlist. Since Feb 2026 Spotify only returns these for
-// playlists you own; for others it answers 403 and we just play the playlist whole.
-export async function getPlaylistTracks(id) {
-  const out = []
-  let offset = 0
-  for (;;) {
-    const page = await api(`/playlists/${id}/items`, { query: { limit: 50, offset } })
-    for (const entry of page.items || []) {
-      const t = entry.item ?? entry.track
-      if (t && t.type === 'track') out.push(t)
-    }
-    if (!page.next || out.length >= 500) break
-    offset += 50
+// Only what the app shows, so a long list stays small in memory.
+const slim = (t) => ({
+  uri: t.uri, id: t.id, name: t.name, duration_ms: t.duration_ms,
+  artists: (t.artists || []).map((a) => ({ id: a.id, name: a.name })),
+  album: t.album && { uri: t.album.uri, name: t.album.name, images: t.album.images },
+})
+
+// Every song of a long list, up to `max`. The first 50 are handed to `onPart`
+// as soon as they arrive; the other pages are then fetched a few at a time.
+async function allSongs(path, pick, { max = 1000, onPart } = {}) {
+  const LIMIT = 50
+  const get = (offset) => api(path, { query: { limit: LIMIT, offset } })
+  const songs = (page) => (page?.items || []).map(pick).filter((t) => t?.uri && (!t.type || t.type === 'track')).map(slim)
+  const first = await get(0)
+  const pages = [songs(first)]
+  if (!first?.next) return pages[0]
+  onPart?.(pages[0])
+  const count = Math.ceil(Math.min(first.total ?? max, max) / LIMIT)
+  let next = 1
+  await Promise.all(Array.from({ length: 3 }, async () => {
+    while (next < count) { const i = next++; pages[i] = songs(await get(i * LIMIT)) }
+  }))
+  return pages.flat()
+}
+
+// The songs of a playlist. Spotify answers 403 or 404 for the ones it won't
+// share (its own mixes, for example); those can still be played whole.
+// Remembered while the app is open, until the playlist changes.
+const lists = new Map() // playlist id -> { version, songs }
+export async function getPlaylistTracks(id, { version, onPart } = {}) {
+  const hit = lists.get(id)
+  if (hit && version && hit.version === version) return hit.songs
+  const songs = await allSongs(`/playlists/${id}/items`, (x) => x.item ?? x.track, { onPart })
+  if (version) {
+    lists.delete(id)
+    lists.set(id, { version, songs })
+    if (lists.size > 8) lists.delete(lists.keys().next().value)
   }
-  return out
+  return songs
 }
 
 export const getPlayback = () => api('/me/player', { query: { additional_types: 'track' } })
@@ -100,6 +124,7 @@ export const unsave = (uri) => api('/me/library', { method: 'DELETE', query: { u
 
 // Search across songs, albums, playlists and artists (Spotify allows 10 per type).
 export const search = (q) => api('/search', { query: { q, type: 'track,album,playlist,artist', limit: 10 } })
-export const getLiked = () => api('/me/tracks', { query: { limit: 50 } }).then((d) => (d?.items || []).map((x) => x.track).filter(Boolean))
+export const getLiked = (opts) => allSongs('/me/tracks', (x) => x.track, opts)
 export const getAlbumTracks = (id) => api(`/albums/${id}/tracks`, { query: { limit: 50 } }).then((d) => d?.items || [])
-export const setShuffle = (on) => api('/me/player/shuffle', { method: 'PUT', query: { state: on } })
+export const setShuffle = (on, deviceId) => api('/me/player/shuffle', { method: 'PUT', query: { state: on, device_id: deviceId } })
+export const setRepeat = (state, deviceId) => api('/me/player/repeat', { method: 'PUT', query: { state, device_id: deviceId } })

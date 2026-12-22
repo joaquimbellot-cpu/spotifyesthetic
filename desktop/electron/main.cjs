@@ -133,6 +133,8 @@ async function widevineReady() {
 const SPLASH = 'data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype html>
 <body style="margin:0;height:100vh;display:grid;place-items:center;background:#06070b;color:#8e95a6;font:15px system-ui,sans-serif">Getting ready…`)
 
+const sameOrigin = (url) => { try { return new URL(url).origin === origin } catch { return false } }
+
 function createWindow() {
   const b = loadBounds()
   win = new BrowserWindow({
@@ -157,7 +159,7 @@ function createWindow() {
 
   // The Spotify login opens in the person's normal browser.
   win.webContents.on('will-navigate', (e, url) => {
-    if (url.startsWith(origin)) return
+    if (sameOrigin(url)) return
     e.preventDefault()
     if (url.startsWith('https://accounts.spotify.com/')) loginPending = true
     if (/^https?:\/\//.test(url)) shell.openExternal(url)
@@ -167,7 +169,10 @@ function createWindow() {
     if (/^https?:\/\//.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
-  for (const ev of ['resize', 'move', 'close']) win.on(ev, saveBounds)
+  // (Moving or resizing fires many times a second: write the file once it stops.)
+  let boundsTimer = 0
+  for (const ev of ['resize', 'move']) win.on(ev, () => { clearTimeout(boundsTimer); boundsTimer = setTimeout(saveBounds, 400) })
+  win.on('close', () => { clearTimeout(boundsTimer); saveBounds() })
   // Tell the page when nobody can see it (minimized or hidden), so it can let go
   // of the music video until the window is back. (backgroundThrottling is off,
   // so the page's own visibility events never fire.)

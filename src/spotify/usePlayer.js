@@ -21,10 +21,17 @@ function loadSdk() {
     window.onSpotifyWebPlaybackSDKReady = resolve
     const s = document.createElement('script')
     s.src = 'https://sdk.scdn.co/spotify-player.js'
-    s.onerror = () => reject(new Error('The in-app Spotify player could not start. Choose "Spotify app" under Style to play through the Spotify app instead.'))
+    s.onerror = () => { s.remove(); reject(new Error("Could not load Spotify's player")) }
     document.body.appendChild(s)
   })
 }
+
+// The volume you chose last time (the player itself always starts at its own default).
+const VOLUME = 'player-volume'
+const savedVolume = () => {
+  try { const v = localStorage.getItem(VOLUME); return v !== null && +v >= 0 && +v <= 100 ? +v : 70 } catch { return 70 }
+}
+const REPEAT = ['off', 'context', 'track']
 
 // Spotify sometimes swaps a song for a copy of it that's available in your
 // country ("relinking"); the in-app player and the Web API don't always agree on
@@ -63,6 +70,9 @@ const fromSdk = (o, st) => {
     position: st.position,
     at: Date.now(),
     context: st.context?.uri || o.context,
+    shuffle: st.shuffle ?? o.shuffle,
+    repeat: REPEAT[st.repeat_mode] || o.repeat,
+    next: toTrack(st.track_window?.next_tracks?.[0]) || null,
   }
 }
 
@@ -111,7 +121,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // True while the in-app player has a song loaded (playing or paused), so
   // commands go straight to it instead of through the Web API.
   const [sdkActive, setSdkActive] = useState(false)
-  const [s, setS] = useState({ track: null, paused: true, position: 0, at: Date.now(), volume: 70, device: null, context: null })
+  const [s, setS] = useState(() => ({ track: null, next: null, paused: true, position: 0, at: Date.now(), volume: savedVolume(), device: null, context: null, shuffle: false, repeat: 'off' }))
   const playerRef = useRef(null)
   const deviceRef = useRef(null)
   // The device id once Spotify lists it (commands sent before that get a 404).
@@ -131,6 +141,11 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // report music "playing" on them for a while).
   const pastIdsRef = useRef(new Set())
   const reconnectRef = useRef(() => {})
+  // When you last moved the volume slider: Spotify's own idea of the volume runs
+  // a moment behind, and would make the slider jump back.
+  const volAtRef = useRef(0)
+  const volTimer = useRef(0)
+  const volumeFrom = (dev, o) => (Date.now() - volAtRef.current < 4000 ? o.volume : dev?.volume_percent ?? o.volume)
   const outputRef = useRef(output)
   outputRef.current = output
   const fallbackRef = useRef(fallbackContext)
@@ -185,7 +200,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
     // Starts a fresh connection. `resume`: play on once reconnected (by
     // default: if music was playing here).
     const reconnect = ({ resume, delay = 500 } = {}) => {
-      if (!player || cancelled) return
+      if (cancelled) return
+      if (!player) { attempts = 0; setConnection('connecting'); boot(); return }
       resumeRef.current = resume ?? wasPlayingHere()
       attempts = 0
       authRetries = 0
@@ -221,12 +237,30 @@ export function usePlayer(output, { fallbackContext } = {}) {
       setS((o) => fromSdk(o, st))
     }
 
-    loadSdk().then(() => {
+    // Loads Spotify's player. No network yet (the app opened together with the
+    // computer, say) is not a reason to give up: keep trying.
+    let booting = false
+    async function boot() {
+      clearTimeout(retryTimer)
+      if (cancelled || player || booting) return
+      booting = true
+      try { await loadSdk() } catch {
+        booting = false
+        if (cancelled) return
+        if (++attempts > 3) setConnection('failed')
+        retryTimer = setTimeout(boot, backoff())
+        return
+      }
+      booting = false
       if (cancelled) return
+      attempts = 0
       player = new window.Spotify.Player({
         name: 'Aesthetic Player',
         getOAuthToken: (cb) => tokenForSdk(lastToken).then((t) => { lastToken = t; cb(t) }),
-        volume: 0.7,
+        volume: savedVolume() / 100,
+        // Song title, cover and buttons in the system's own media controls (lock
+        // screen, notification area), and the keyboard's media keys.
+        enableMediaSession: true,
       })
       player.addListener('ready', ({ device_id }) => {
         clearTimeout(watchdog)
@@ -269,10 +303,16 @@ export function usePlayer(output, { fallbackContext } = {}) {
       player.addListener('player_state_changed', onState)
       playerRef.current = player
       connect()
-    }).catch((e) => { setConnection('failed'); setInAppFailed(true); setSdkError(e.message) })
+    }
+    boot()
 
     // Back online: if the player isn't connected, try now instead of waiting.
-    const online = () => { if (!deviceRef.current) { attempts = 0; schedule(300) } }
+    const online = () => {
+      if (deviceRef.current) return
+      attempts = 0
+      if (player) schedule(300)
+      else boot()
+    }
     window.addEventListener('online', online)
 
     // Every 45 s, check that Spotify still lists this player. If it has quietly
@@ -416,7 +456,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
     if (st && !elsewhere) {
       setS((o) => {
         const dev = p?.device?.id === id ? p.device : localDevice(id, o)
-        return { ...fromSdk(o, st), volume: dev.volume_percent ?? o.volume, device: dev }
+        return { ...fromSdk(o, st), volume: volumeFrom(dev, o), device: dev }
       })
       return
     }
@@ -427,9 +467,12 @@ export function usePlayer(output, { fallbackContext } = {}) {
       paused: !p.is_playing,
       position: p.progress_ms ?? 0,
       at: Date.now(),
-      volume: p.device?.volume_percent ?? o.volume,
+      volume: volumeFrom(p.device, o),
       device: p.device,
       context: p.context?.uri || null,
+      shuffle: p.shuffle_state ?? o.shuffle,
+      repeat: p.repeat_state || o.repeat,
+      next: null,
     }))
   }, [])
   const refreshRef = useRef(refresh)
@@ -557,10 +600,30 @@ export function usePlayer(output, { fallbackContext } = {}) {
       setS((o) => ({ ...o, position: ms, at: Date.now() }))
       run(() => (local ? playerRef.current.seek(ms) : onActive((id) => sp.seek(ms, id), { quiet: true })))
     },
+    // Called for every step while the slider moves. In the app that costs
+    // nothing; over the internet only the place where it stops is sent.
     setVol: (pct) => {
+      volAtRef.current = Date.now()
       setS((o) => ({ ...o, volume: pct }))
-      run(() => (local ? playerRef.current.setVolume(pct / 100) : onActive((id) => sp.setVolume(pct, id), { quiet: true })))
+      clearTimeout(volTimer.current)
+      if (local) {
+        try { localStorage.setItem(VOLUME, String(pct)) } catch { /* ignore */ }
+        playerRef.current.setVolume(pct / 100).catch(() => {})
+      } else {
+        volTimer.current = setTimeout(() => onActive((id) => sp.setVolume(pct, id), { quiet: true }).catch((e) => setSdkError(friendly(e))), 200)
+      }
     },
+    toggleShuffle: () => run(async () => {
+      const on = !sRef.current.shuffle
+      setS((o) => ({ ...o, shuffle: on }))
+      await onActive((id) => sp.setShuffle(on, id))
+    }),
+    // Off → repeat the playlist or album → repeat this song → off.
+    cycleRepeat: () => run(async () => {
+      const mode = REPEAT[(REPEAT.indexOf(sRef.current.repeat) + 1) % 3]
+      setS((o) => ({ ...o, repeat: mode }))
+      await onActive((id) => sp.setRepeat(mode, id))
+    }),
     moveHere: () => run(async () => {
       wake()
       const play = !sRef.current.paused

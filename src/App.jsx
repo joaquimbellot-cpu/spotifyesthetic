@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getToken, handleCallback, isLoggedIn, logout } from './spotify/auth.js'
 import { getMe, getMyPlaylists, isSaved, save, unsave } from './spotify/api.js'
 import { usePlayer } from './spotify/usePlayer.js'
-import { useAccent, useStored, useWindowShown } from './util.js'
+import { useAccent, useLoad, useStored, useWindowShown } from './util.js'
 import { Login } from './components/Login.jsx'
 import { Aesthetic } from './components/Aesthetic.jsx'
 import { Focus } from './components/Focus.jsx'
@@ -75,18 +75,29 @@ function Player({ onLogout }) {
   // timer and the mini player carry on), which frees what it takes to draw it.
   const windowShown = useWindowShown()
 
-  useEffect(() => {
-    getMe().then(setMe).catch(() => {})
-    getMyPlaylists().then((pls) => {
-      setPlaylists(pls)
-      setSet((s) => (s.playlist && pls.some((x) => x.id === s.playlist) ? s : { ...s, playlist: barPlaylists(pls, s.barOrder, s.barHidden)[0]?.id || pls[0]?.id || null }))
-    }).catch((e) => console.error(e))
-  }, [])
+  useLoad(async (live) => { const x = await getMe(); if (live()) setMe(x) })
+  useLoad(async (live) => {
+    const pls = await getMyPlaylists()
+    if (!live()) return
+    setPlaylists(pls)
+    setSet((s) => (s.playlist && pls.some((x) => x.id === s.playlist) ? s : { ...s, playlist: barPlaylists(pls, s.barOrder, s.barHidden)[0]?.id || pls[0]?.id || null }))
+  })
 
   useEffect(() => {
     setLiked(false)
-    if (p.track?.uri) isSaved(p.track.uri).then(setLiked).catch(() => {})
+    if (!p.track?.uri) return
+    let live = true // skipping quickly: an answer about an earlier song doesn't count
+    isSaved(p.track.uri).then((v) => live && setLiked(v)).catch(() => {})
+    return () => { live = false }
   }, [p.track?.uri])
+
+  // Notes like "Lost the connection for a moment" go away by themselves; the
+  // one that says the app can't play here stays until you've dealt with it.
+  useEffect(() => {
+    if (!p.sdkError || p.inAppFailed) return
+    const id = setTimeout(p.clearError, 8000)
+    return () => clearTimeout(id)
+  }, [p.sdkError, p.inAppFailed])
 
   const toggleLike = useCallback(async () => {
     if (!p.track) return
@@ -99,7 +110,8 @@ function Player({ onLogout }) {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target?.closest?.('input,select,textarea') || e.metaKey || e.ctrlKey || showLib || showBar) return
+      // (A key held down repeats: it shouldn't skip ten songs.)
+      if (e.repeat || e.target?.closest?.('input,select,textarea') || e.metaKey || e.ctrlKey || e.altKey || showLib || showBar) return
       if (e.key === ' ') { e.preventDefault(); p.toggle() }
       else if (e.key === 'ArrowRight') p.next()
       else if (e.key === 'ArrowLeft') p.prev()
@@ -131,7 +143,7 @@ function Player({ onLogout }) {
       <div className="view" hidden={!windowShown}>
         {set.mode === 'foc'
           ? <Focus p={p} set={set} setSet={setSet} timer={timer} toAes={flipMode} queueProps={queueProps} />
-          : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} queueProps={queueProps} />}
+          : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} queueProps={queueProps} windowShown={windowShown} />}
       </div>
       {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} />}
       {showBar && (

@@ -73,9 +73,11 @@ export function useAccent(url, fallback = '#c6ff3a') {
   const [c, setC] = useState(fallback)
   useEffect(() => {
     if (!url) return
+    let live = true // a slow cover must not colour the song after it
     const img = new Image()
     img.crossOrigin = 'anonymous'
     img.onload = () => {
+      if (!live) return
       try {
         const cv = document.createElement('canvas')
         cv.width = cv.height = 24
@@ -96,6 +98,34 @@ export function useAccent(url, fallback = '#c6ff3a') {
       } catch { setC(fallback) }
     }
     img.src = url
+    return () => { live = false }
   }, [url, fallback])
   return c
+}
+
+// Runs `load` until it works: again a little later when the network or Spotify
+// is down, and at once when the network comes back. For things the app can't do without.
+export function useLoad(load) {
+  useEffect(() => {
+    let live = true
+    let timer = 0
+    let tries = 0
+    let busy = false
+    let done = false
+    const go = async () => {
+      if (!live || busy || done) return
+      busy = true
+      clearTimeout(timer)
+      try { await load(() => live); done = true } catch (e) {
+        console.error(e)
+        if (e.status >= 400 && e.status < 500 && e.status !== 429) { done = true; return } // Spotify said no: asking again won't help
+        timer = setTimeout(go, Math.min(30000, 2000 * 2 ** tries++))
+      }
+      busy = false
+    }
+    const online = () => { tries = 0; go() }
+    go()
+    window.addEventListener('online', online)
+    return () => { live = false; clearTimeout(timer); window.removeEventListener('online', online) }
+  }, [])
 }
