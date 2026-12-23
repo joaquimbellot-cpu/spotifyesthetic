@@ -7,22 +7,24 @@
 //   lead   words start this many ms before they're sung, so they're there on time
 //   max    longer lines are split so that no more words than this show at once
 //   font   the style's own typeface
+//   plain  has no highlight colour unless you pick one
+//   full   always as large as the screen allows, so 100% is the largest size
 //   tile   how much larger the words are in the little preview (%)
 export const STYLES = [
   { id: 'edit', name: 'Edit', about: 'Big and small words mixed, like the lyric edits on Reels', bg: 'cover', max: 9, lead: 80, tile: 125, font: 'Manrope' },
-  { id: 'one', name: 'One by one', about: 'One huge word at a time on a flat colour', bg: 'flat', lead: 50, font: '"Inter Tight"' },
-  { id: 'poster', name: 'Poster', about: 'Tall capitals that fill the whole screen', bg: 'deep', max: 9, lead: 60, font: 'Anton' },
+  { id: 'one', plain: true, name: 'One by one', about: 'One huge word at a time on a flat colour', bg: 'flat', lead: 50, font: '"Inter Tight"' },
+  { id: 'poster', full: true, name: 'Poster', about: 'Tall capitals that fill the whole screen', bg: 'deep', max: 9, lead: 60, font: 'Anton' },
   { id: 'sing', name: 'Karaoke', about: 'The line fills with colour as it is sung', bg: 'cover', early: true, lead: 0, tile: 145, font: 'Manrope' },
-  { id: 'wall', name: 'Wall', about: 'The whole song scrolls by, click a line to jump to it', bg: 'cover', early: true, lead: 60, tile: 150, font: 'Manrope' },
+  { id: 'wall', plain: true, name: 'Wall', about: 'The whole song scrolls by, click a line to jump to it', bg: 'cover', early: true, lead: 60, tile: 150, font: 'Manrope' },
   { id: 'chat', name: 'Messages', about: 'Every line is a text message', bg: 'black', early: true, lead: 60, tile: 210, font: 'Manrope' },
   { id: 'type', name: 'Typewriter', about: 'Typed letter by letter on a dark page', bg: 'black', early: true, lead: 40, tile: 190, font: '"Special Elite"' },
-  { id: 'hand', name: 'Notebook', about: 'Handwritten in a lined notebook', bg: 'paper', early: true, lead: 60, tile: 135, font: 'Caveat' },
+  { id: 'hand', plain: true, name: 'Notebook', about: 'Handwritten in a lined notebook', bg: 'paper', early: true, lead: 60, tile: 135, font: 'Caveat' },
   { id: 'cut', name: 'Cut-out', about: 'Words cut out of magazines and stuck on', bg: 'flat', max: 10, lead: 60, tile: 120, font: '"Alfa Slab One"' },
   { id: 'neon', name: 'Neon', about: 'Glass tubes that flicker on', bg: 'black', early: true, lead: 90, tile: 135, font: '"Tilt Neon"' },
   { id: 'stars', name: 'Constellation', about: 'Each line is drawn from star to star', bg: 'night', max: 7, lead: 120, font: '"Josefin Sans"' },
   { id: 'wheel', name: 'Wheel', about: 'A drum of words that turns to the one being sung', bg: 'black', lead: 110, font: 'Unbounded' },
   { id: 'deep', name: 'Tunnel', about: 'Words fly in and sink into the distance', bg: 'deep', lead: 110, font: '"Big Shoulders Display"' },
-  { id: 'film', name: 'Subtitles', about: 'Quiet movie subtitles between black bars', bg: 'cover', lead: 60, tile: 210, font: '"Inter Tight"' },
+  { id: 'film', plain: true, name: 'Subtitles', about: 'Quiet movie subtitles between black bars', bg: 'cover', lead: 60, tile: 210, font: '"Inter Tight"' },
 ]
 export const styleOf = (id) => STYLES.find((s) => s.id === id) || STYLES[0]
 
@@ -104,18 +106,33 @@ export function lookFor(style, set, art) {
     deep: grey ? '#101012' : hsl(a.h, clamp(a.s, 0.3, 0.7), 0.1),
     flat: grey ? '#dedad2' : bright(a.h, clamp(a.s + 0.1, 0.5, 0.88), 0.6),
   }
-  const bg = set.lyBg === 'colour' ? 'colour' : set.lyBg || style.bg
-  const colour = bg === 'colour' ? set.lyBgColour || own.flat : own[bg]
-  const on = colour || '#1b1c22' // the blurred cover and the video are kept dark
+  let bg = set.lyBg === 'colour' ? 'colour' : set.lyBg || style.bg
+  let colour = bg === 'colour' ? set.lyBgColour || own.flat : own[bg]
+  const DIM = '#1b1c22' // the blurred cover and the video are kept about this dark
+  // Words in a colour you picked must not vanish in a background you didn't pick:
+  // it then becomes a dark or a bright one of the same cover. (The cut-outs
+  // bring their own paper.)
+  if ((set.lyText || set.lyKey) && (!set.lyBg || (bg === 'colour' && !set.lyBgColour)) && style.id !== 'cut') {
+    const ways = [colour || DIM, own.deep, own.flat, PAPER]
+    const text = (c) => !set.lyText || contrast(set.lyText, c) >= 3
+    const best = ways.find((c) => text(c) && (!set.lyKey || contrast(set.lyKey, c) >= 2.4)) || ways.find(text)
+    if (best && best !== ways[0]) { colour = best; if (bg !== 'paper') bg = 'flat' }
+  }
+  const on = colour || DIM
   const light = luminance(on) > 0.2 // where black text starts to read better than white
-  const key = set.lyKey || readable(b.h, clamp(b.s + 0.2, 0.7, 1), light ? 0.42 : 0.62, on, light ? 3.2 : 4.5)
+  const text = set.lyText || (light ? INK : style.id === 'film' ? '#ffe45c' : '#ffffff')
+  const key = set.lyKey || (style.plain ? text : readable(b.h, clamp(b.s + 0.2, 0.7, 1), light ? 0.42 : 0.62, on, light ? 3.2 : 4.5))
   return {
     bg,
     colour,
     light,
-    text: set.lyText || (light ? INK : style.id === 'film' ? '#ffe45c' : '#ffffff'),
+    text,
     key,
     onKey: luminance(key) > 0.2 ? INK : '#ffffff', // words on top of the highlight
-    alt: readable(a.h, clamp(a.s + 0.2, 0.7, 1), light ? 0.4 : 0.66, on, light ? 3.2 : 4.5),
+    alt: set.lyText || readable(a.h, clamp(a.s + 0.2, 0.7, 1), light ? 0.4 : 0.66, on, light ? 3.2 : 4.5),
+    // Only your own choices, for the style that comes with its own paper and ink.
+    ink: set.lyText,
+    pap: set.lyText && (luminance(set.lyText) > 0.25 ? INK : '#f6f2e8'),
+    hl: set.lyKey,
   }
 }

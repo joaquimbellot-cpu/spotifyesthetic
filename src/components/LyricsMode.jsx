@@ -6,7 +6,7 @@ import { LyricStage } from './LyricStage.jsx'
 import { LyricStylePanel } from './LyricStylePanel.jsx'
 import { VideoBg } from './VideoBg.jsx'
 import { AUTO, FONTS, lookFor, styleOf } from '../lyricStyles.js'
-import { buildSong } from '../sung.js'
+import { buildSong, useSung } from '../sung.js'
 import { useLyrics, useVibe } from '../useLyrics.js'
 import { getPick, readArt, VIBES } from '../vibe.js'
 import { hasYoutubeKey } from '../youtube.js'
@@ -50,7 +50,13 @@ function useFullscreen() {
     document.addEventListener('fullscreenchange', f)
     return () => document.removeEventListener('fullscreenchange', f)
   }, [])
-  const flip = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())?.catch?.(() => {}) }
+  const ours = useRef(false)
+  const flip = () => {
+    ours.current = !document.fullscreenElement
+    ;(document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())?.catch?.(() => {})
+  }
+  // The other screens have no button to leave it, so it ends with this one.
+  useEffect(() => () => { if (ours.current && document.fullscreenElement) document.exitFullscreen().catch(() => {}) }, [])
   return [full, flip]
 }
 
@@ -64,6 +70,13 @@ function useArt(url) {
   return art
 }
 
+// The line being sung, for screen readers: the drawing itself is many loose words.
+const WHOLE_LINE = { early: true, lead: 0 }
+function Spoken({ song, now, wake }) {
+  const { i } = useSung(song, now, wake, WHOLE_LINE)
+  return <p className="sr" aria-live="polite">{song[i]?.text}</p>
+}
+
 // Only the lyrics, full screen. Everything else fades away when the mouse
 // rests; the panel on the right changes how the words are shown.
 export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, toAes, liked, toggleLike, windowShown }) {
@@ -75,7 +88,9 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
   const now = useCallback(() => pRef.current.positionNow() + offset, [offset])
   const wake = `${p.at}${p.paused}`
   const song = useMemo(() => (ly?.lines.length ? buildSong(ly.lines) : NO_LINES), [ly])
-  const onSeek = useCallback((ms) => pRef.current.seek(Math.max(0, ms - offset)), [offset])
+  // A click or tap that only wakes the buttons doesn't also jump to that line.
+  const asleep = useRef(false)
+  const onSeek = useCallback((ms) => { if (!asleep.current) pRef.current.seek(Math.max(0, ms - offset)) }, [offset])
 
   const art = useArt(t?.thumb || t?.image)
   const auto = set.lyStyle === 'auto'
@@ -96,7 +111,7 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
   else if (ly && !song.length) note = ly.plain ? null : 'No lyrics found for this song'
 
   return (
-    <main id="lyr" className={`${idle ? 'idle' : ''}${panel ? ' withpanel' : ''}`} aria-label="Lyrics">
+    <main id="lyr" className={`${idle ? 'idle' : ''}${panel ? ' withpanel' : ''}`} aria-label="Lyrics" onPointerDownCapture={() => { asleep.current = idle }}>
       <div className={`lybg b-${look.bg}`} style={look.colour ? { background: look.colour, '--t': look.text } : undefined}>
         {!look.colour && <BgArt src={t?.thumb || t?.image} />}
         {video && <VideoBg p={p} offsetSec={set.videoOffset} sharp={set.videoSharp} />}
@@ -104,8 +119,7 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
       </div>
 
       <div className="lystage">
-        {song.length > 0 && <LyricStage style={style} song={song} now={now} wake={wake} look={look} size={set.lySize} font={font} textCase={set.lyCase} title={title} onSeek={onSeek} />}
-        {t && !ly && <LyricStage key="wait" style={style} song={NO_LINES} now={now} wake={wake} look={look} size={set.lySize} font={font} textCase={set.lyCase} title={title} />}
+        {(song.length > 0 || (t && !ly)) && <LyricStage style={style} song={song} now={now} wake={wake} look={look} size={set.lySize} font={font} textCase={set.lyCase} title={title} onSeek={onSeek} />}
         {ly?.plain && !song.length && (
           <div className="lyplain" style={{ color: look.text }}><p className="muted">These lyrics have no timing, so they can't follow the song.</p>{ly.plain}</div>
         )}
@@ -113,7 +127,7 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
       </div>
 
       <div className="lytop">
-        {(set.lyTitle || !idle) && t && <span className="lysong" style={idle ? { color: look.text } : undefined}><b>{t.name}</b> {t.artists}</span>}
+        {(set.lyTitle || !idle) && t && <span className="lysong" style={idle ? { color: style.id === 'film' ? '#fff' : look.text } : undefined}><b>{t.name}</b> {t.artists}</span>}
         <nav className="lyui">
           <ConnBadge p={p} output={set.output} />
           <button className="chip" onClick={() => setPanel(!panel)} aria-expanded={panel}>Lyric style · S</button>
@@ -135,7 +149,7 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
           vibe={vibe && VIBES[vibe]?.label} timed={song.length ? song.some((l) => l.timed) : null}
           nudge={nudge} onNudge={song.length ? changeNudge : null} />
       )}
-      <p className="sr" aria-live="off">{t ? `Lyrics of ${t.name}` : ''}</p>
+      <Spoken song={song} now={now} wake={wake} />
     </main>
   )
 }

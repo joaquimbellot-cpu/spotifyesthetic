@@ -6,6 +6,7 @@
 // CSS animation does the rest, with opacity and transform only.
 import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef } from 'react'
 import { splitLines, useSung } from '../sung.js'
+import { letters } from '../words.js'
 import '../lyric-stage.css'
 
 const bare = (w) => w.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '')
@@ -15,6 +16,10 @@ const rnd = (n) => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x
 const W = memo(function W({ text, on, cls = '', style }) {
   return <span className={`wd${on ? ' on' : ''}${cls ? ` ${cls}` : ''}`} style={style}>{text}</span>
 })
+
+// Between two words, unless they are written together (Japanese, for example).
+const gap = (words, j) => (words[j + 1] && !words[j + 1].glue ? ' ' : '')
+const dir = (line) => (line.rtl ? 'rtl' : undefined)
 
 // Changes when the size, font or letters do, so everything measures itself again.
 const Look = createContext('')
@@ -63,38 +68,40 @@ const EditLine = memo(function EditLine({ line, i, k, out }) {
   const ref = useRef(null)
   useFit(ref, line)
   const key = useMemo(() => keyWord(line.words), [line])
-  const n = line.text.length
+  const n = letters(line.text)
   return (
     <div className="frame">
-      <p ref={ref} className={`line a${i % 3}${out ? ' out' : ''}`} style={{ '--fs': n <= 10 ? 11 : n <= 22 ? 9 : n <= 40 ? 7.4 : 6 }}>
-        {line.words.map((w, j) => <W key={j} text={w.text} on={j < k} cls={j === key ? 'k' : SMALL.has(bare(w.text)) && line.words.length > 2 ? 's' : ''} />)}
+      <p ref={ref} dir={dir(line)} className={`line a${i % 3}${out ? ' out' : ''}`} style={{ '--fs': n <= 10 ? 11 : n <= 22 ? 9 : n <= 40 ? 7.4 : 6 }}>
+        {line.words.map((w, j) => <W key={j} text={w.text} on={j < k} cls={(j === key ? 'k' : SMALL.has(bare(w.text)) && line.words.length > 2 ? 's' : '') + (w.glue ? ' g' : '')} />)}
       </p>
     </div>
   )
 })
 
 // ---- One by one ----
-const OneWord = memo(function OneWord({ text }) {
+const OneWord = memo(function OneWord({ text, big }) {
   const ref = useRef(null)
   useFit(ref, text)
-  const n = [...text].length
-  return <div className="frame"><p ref={ref} className="line" style={{ '--fs': Math.min(26, 92 / Math.max(3, n * 0.62)) }}><W text={text} on /></p></div>
+  const n = letters(text)
+  return <div className="frame"><p ref={ref} className="line" style={{ '--fs': Math.min(26, 92 / Math.max(3, n * 0.62)) }}><W text={text} on cls={big ? 'k' : ''} /></p></div>
 })
 function One({ s, song }) {
-  const w = song[s.i]?.words[s.k - 1]
-  return w ? <OneWord key={`${s.i}-${s.k}`} text={w.text} /> : null
+  const line = song[s.i]
+  const w = line?.words[s.k - 1]
+  const key = useMemo(() => (line ? keyWord(line.words) : -1), [line])
+  return w ? <OneWord key={`${s.i}-${s.k}`} text={w.text} big={s.k - 1 === key} /> : null
 }
 
 // ---- Poster: rows of words, each stretched to the full width ----
 function rowsFor(words, rows) {
-  const total = words.reduce((n, w) => n + w.text.length + 1, 0)
+  const total = words.reduce((n, w) => n + letters(w.text) + 1, 0)
   const out = [[]]
   let sum = 0
   words.forEach((w, j) => {
     const left = words.length - j
-    if (out.at(-1).length && out.length < rows && (sum + w.text.length / 2 > (total / rows) * out.length || left <= rows - out.length)) out.push([])
+    if (out.at(-1).length && out.length < rows && (sum + letters(w.text) / 2 > (total / rows) * out.length || left <= rows - out.length)) out.push([])
     out.at(-1).push(j)
-    sum += w.text.length + 1
+    sum += letters(w.text) + 1
   })
   return out
 }
@@ -107,7 +114,7 @@ const PosterLine = memo(function PosterLine({ line, k, out }) {
     let best = null, off = Infinity
     for (let r = 1; r <= Math.min(5, line.words.length); r++) {
       const rs = rowsFor(line.words, r)
-      const h = rs.reduce((n, row) => n + Math.min(0.7, 1.6 / (row.reduce((m, j) => m + line.words[j].text.length, 0) * 0.46 + row.length * 0.2)), 0)
+      const h = rs.reduce((n, row) => n + Math.min(0.7, 1.6 / (row.reduce((m, j) => m + letters(line.words[j].text), 0) * 0.46 + row.length * 0.2)), 0)
       const d = Math.abs(h - 0.86)
       if (d < off) { off = d; best = rs }
     }
@@ -130,8 +137,8 @@ const PosterLine = memo(function PosterLine({ line, k, out }) {
   }, [rows, look])
   return (
     <div className="frame">
-      <p ref={ref} className={`line${out ? ' out' : ''}`}>
-        {rows.map((row, r) => <span className="lr" key={r}>{row.map((j) => <W key={j} text={line.words[j].text} on={j < k} cls={j === key ? 'k' : ''} />)}</span>)}
+      <p ref={ref} dir={dir(line)} className={`line${out ? ' out' : ''}`}>
+        {rows.map((row, r) => <span className="lr" key={r}>{row.map((j) => <W key={j} text={line.words[j].text} on={j < k} cls={(j === key ? 'k' : '') + (line.words[j].glue ? ' g' : '')} />)}</span>)}
       </p>
     </div>
   )
@@ -144,8 +151,8 @@ const SingLine = memo(function SingLine({ line, k, out, next }) {
   return (
     <div className="frame">
       <div ref={ref} className={`line${out ? ' out' : ''}`}>
-        <p>{line.words.map((w, j) => <span key={j} className={`wd${j < k ? ' on' : ''}`} data-w={w.text} style={{ '--d': `${w.d}ms` }}>{w.text}</span>)}</p>
-        <p className="then">{next || '\u00a0'}</p>
+        <p dir={dir(line)}>{line.words.map((w, j) => <span key={j} className={`wd${j < k ? ' on' : ''}${w.glue ? ' g' : ''}`} data-w={w.text} style={{ '--d': `${w.d}ms` }}>{w.text}</span>)}</p>
+        <p className="then" dir="auto">{next || '\u00a0'}</p>
       </div>
     </div>
   )
@@ -158,8 +165,8 @@ function Sing({ s, song }) {
 const WallRow = memo(function WallRow({ line, k, state, onSeek }) {
   if (line.rest) return <p className={`lr ${state} rest`} aria-hidden="true">· · ·</p>
   return (
-    <p className={`lr ${state}`} onClick={onSeek && (() => onSeek(line.words[0].t))}>
-      {state === 'now' ? line.words.map((w, j) => <span key={j}><span className={`wd${j < k ? ' on' : ''}`}>{w.text}</span>{' '}</span>) : line.text}
+    <p dir={dir(line)} className={`lr ${state}`} onClick={onSeek && (() => onSeek(line.words[0].t))}>
+      {state === 'now' ? line.words.map((w, j) => <span key={j}><span className={`wd${j < k ? ' on' : ''}${j === k - 1 ? ' c' : ''}`}>{w.text}</span>{gap(line.words, j)}</span>) : line.text}
     </p>
   )
 })
@@ -220,8 +227,8 @@ function Chat({ s, song }) {
           const k = i === s.i ? s.k : song[i].words.length
           const nextI = lines[n + 1]
           return (
-            <p key={i} className={`bub ${sides[i] ? 'me' : 'you'}${nextI === undefined || sides[nextI] !== sides[i] ? ' tail' : ''}`}>
-              {k ? song[i].words.slice(0, k).map((w, j) => <span key={j}><W text={w.text} on />{' '}</span>) : <span className="typing" aria-hidden="true"><i /><i /><i /></span>}
+            <p key={i} dir={dir(song[i])} className={`bub ${sides[i] ? 'me' : 'you'}${nextI === undefined || sides[nextI] !== sides[i] ? ' tail' : ''}`}>
+              {k ? song[i].words.slice(0, k).map((w, j) => <span key={j}><W text={w.text} on />{gap(song[i].words, j)}</span>) : <span className="typing" aria-hidden="true"><i /><i /><i /></span>}
             </p>
           )
         })}
@@ -250,13 +257,14 @@ function Typed({ word, on }) {
   return <span className={`wd${on ? ' on' : ''}`}>{letters.map((c, j) => <i key={j} style={{ '--at': `${Math.round(j * step)}ms` }}>{c}</i>)}</span>
 }
 const PageLine = memo(function PageLine({ line, k, typed, cursor, i }) {
+  const key = useMemo(() => keyWord(line.words), [line])
   return (
-    <p className="lr" style={{ '--r': `${(rnd(i) - 0.5) * 1.6}deg` }}>
+    <p dir={dir(line)} className="lr" style={{ '--r': `${(rnd(i) - 0.5) * 1.6}deg` }}>
       {cursor && k === 0 && <span className="cursor" />}
       {line.words.map((w, j) => (
         <span className="cell" key={j} style={{ '--d': `${Math.min(520, Math.max(160, w.d))}ms` }}>
-          {typed ? <Typed word={w} on={j < k} /> : <W text={w.text} on={j < k} />}
-          {cursor && j === k - 1 && <span className="cursor run" style={{ '--n': [...w.text].length, '--run': `${Math.round(typeStep(w) * [...w.text].length)}ms` }} />}{' '}
+          {typed ? <Typed word={w} on={j < k} /> : <W text={w.text} on={j < k} cls={j === key ? 'k' : ''} />}
+          {cursor && j === k - 1 && <span className="cursor run" style={{ '--n': [...w.text].length, '--run': `${Math.round(typeStep(w) * [...w.text].length)}ms` }} />}{gap(line.words, j)}
         </span>
       ))}
     </p>
@@ -281,10 +289,10 @@ function Page({ s, song, size, typed }) {
 const CutLine = memo(function CutLine({ line, k, out }) {
   const ref = useRef(null)
   useFit(ref, line)
-  const n = line.text.length
+  const n = letters(line.text)
   return (
     <div className="frame">
-      <p ref={ref} className={`line${out ? ' out' : ''}`} style={{ '--fs': n <= 14 ? 9 : n <= 30 ? 7 : 5.6 }}>
+      <p ref={ref} dir={dir(line)} className={`line${out ? ' out' : ''}`} style={{ '--fs': n <= 14 ? 9 : n <= 30 ? 7 : 5.6 }}>
         {line.words.map((w, j) => {
           const g = line.from + j
           // Never the same scrap twice in a row.
@@ -305,11 +313,11 @@ const NeonLine = memo(function NeonLine({ line, i, k, out }) {
   const ref = useRef(null)
   useFit(ref, line)
   const key = useMemo(() => keyWord(line.words), [line])
-  const n = line.text.length
+  const n = letters(line.text)
   return (
     <div className="frame">
-      <p ref={ref} className={`line${out ? ' out' : ''}`} style={{ '--fs': n <= 14 ? 10 : n <= 30 ? 8 : 6.4 }}>
-        {line.words.map((w, j) => <span key={j} className={`wd${j < k ? ' on' : ''}${j === key ? ' k' : ''} f${(i + j) % 3}`} data-w={w.text}>{w.text}</span>)}
+      <p ref={ref} dir={dir(line)} className={`line${out ? ' out' : ''}`} style={{ '--fs': n <= 14 ? 10 : n <= 30 ? 8 : 6.4 }}>
+        {line.words.map((w, j) => <span key={j} className={`wd${j < k ? ' on' : ''}${j === key ? ' k' : ''}${w.glue ? ' g' : ''} f${(i + j) % 3}`} data-w={w.text}>{w.text}</span>)}
       </p>
     </div>
   )
@@ -327,12 +335,13 @@ const StarLine = memo(function StarLine({ line, i, k, out }) {
       const r = Math.floor(j / cols)
       const inRow = r === rows - 1 ? n - r * cols : cols
       const seed = i * 31 + j
+      const x = (((j % cols) + 0.5) / inRow) * 100 + (rnd(seed) - 0.5) * (14 / cols)
       return {
-        x: (((j % cols) + 0.5) / inRow) * 100 + (rnd(seed) - 0.5) * (14 / cols),
+        x: line.rtl ? 100 - x : x,
         y: 10 + ((r + 0.5) / rows) * 74 + (rnd(seed + 0.3) - 0.5) * (rows === 1 ? 34 : 40 / rows),
       }
     })
-    const longest = Math.max(...line.words.map((w) => [...w.text].length))
+    const longest = Math.max(...line.words.map((w) => letters(w.text)))
     return { at, fs: `min(calc(var(--u) * 5.6), calc(${(78 / cols / Math.max(3, longest * 0.62)).toFixed(2)}cqw * var(--size)))`, cols }
   }, [line, i])
   // No word wider than its part of the sky.
@@ -349,7 +358,7 @@ const StarLine = memo(function StarLine({ line, i, k, out }) {
   return (
     <div ref={ref} className={`frame sky${out ? ' out' : ''}`} style={{ '--fs': fs }}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        {at.slice(1).map((b, j) => <line key={j} className={`${j + 1 < k ? 'on' : ''}${at[j].x > b.x ? ' back' : ''}`} x1={at[j].x} y1={at[j].y} x2={b.x} y2={b.y} />)}
+        {at.slice(1).map((b, j) => <line key={j} className={`${j + 1 < k ? 'on' : ''}${(j + 1) % cols ? '' : ' back'}`} x1={at[j].x} y1={at[j].y} x2={b.x} y2={b.y} />)}
       </svg>
       {line.words.map((w, j) => (
         <span key={j} className={`wd${j < k ? ' on' : ''}`} style={{ left: `${at[j].x}%`, top: `${at[j].y}%` }}><b aria-hidden="true" /><span>{w.text}</span></span>
@@ -372,7 +381,7 @@ function Wheel({ s, song }) {
       {items.map((g) => {
         const o = g - at
         return (
-          <p key={g} className={`wd${o === 0 ? ' now' : ''}`} style={{ transform: `translate(-50%,-50%) translateZ(calc(var(--u) * -30)) rotateX(${o * -24}deg) translateZ(calc(var(--u) * 30))`, opacity: [1, 0.34, 0.14, 0][Math.abs(o)] ?? 0, '--n': Math.max(4, [...flat[g]].length) }}>{flat[g]}</p>
+          <p key={g} className={`wd${o === 0 ? ' now' : ''}`} style={{ transform: `translate(-50%,-50%) translateZ(calc(var(--u) * -30)) rotateX(${o * -24}deg) translateZ(calc(var(--u) * 30))`, opacity: [1, 0.34, 0.14, 0][Math.abs(o)] ?? 0, '--n': Math.max(4, letters(flat[g])) }}>{flat[g]}</p>
         )
       })}
     </div>
@@ -391,7 +400,7 @@ function Tunnel({ s, song }) {
         const far = 0.3 + age * 0.5
         const x = Math.cos(g * 2.4) * (17 + rnd(g) * 11) * far, y = Math.sin(g * 2.4) * (11 + rnd(g + 0.5) * 6) * far
         return (
-          <p key={g} className="wd" style={{ transform: `translate(-50%,-50%) translate3d(calc(var(--u) * ${x.toFixed(1)}),calc(var(--u) * ${y.toFixed(1)}),calc(var(--u) * ${-age * 26}))`, opacity: age === 0 ? 1 : Math.max(0, 0.62 - age * 0.085), '--n': Math.max(4, [...flat[g]].length) }}>
+          <p key={g} className="wd" style={{ transform: `translate(-50%,-50%) translate3d(calc(var(--u) * ${x.toFixed(1)}),calc(var(--u) * ${y.toFixed(1)}),calc(var(--u) * ${-age * 26}))`, opacity: age === 0 ? 1 : Math.max(0, 0.62 - age * 0.085), '--n': Math.max(4, letters(flat[g])) }}>
             <span className={g % 3 === 1 ? 'k' : ''}>{flat[g]}</span>
           </p>
         )
@@ -404,7 +413,7 @@ function Tunnel({ s, song }) {
 const FilmLine = memo(function FilmLine({ line, k, out }) {
   const ref = useRef(null)
   useFit(ref, line)
-  return <div className="frame"><p ref={ref} className={`line${out ? ' out' : ''}`}>{line.words.map((w, j) => <span key={j}><W text={w.text} on={j < k} />{' '}</span>)}</p></div>
+  return <div className="frame"><p ref={ref} dir={dir(line)} className={`line${out ? ' out' : ''}`}>{line.words.map((w, j) => <span key={j}><W text={w.text} on={j < k} cls={j === k - 1 ? 'c' : ''} />{gap(line.words, j)}</span>)}</p></div>
 })
 
 const DRAW = {
@@ -435,13 +444,15 @@ export const LyricStage = memo(function LyricStage({ style, song: whole, now, wa
     '--b': look.colour || '#101116',
     ...(font ? { '--font': font.id, '--fw': font.w, '--fst': font.italic ? 'italic' : 'normal', '--wide': 0.85 } : null),
     ...(textCase ? { '--case': textCase } : null),
+    ...(look.ink ? { '--sc-ink': look.ink, '--sc-paper': look.pap } : null),
+    ...(look.hl ? { '--sc-key': look.hl, '--sc-on': look.onKey } : null),
   }
   const quiet = s.i < 0 || song[s.i].rest
   return (
     <div className={`ls ls-${style.id} on-${look.bg}${look.light ? ' light' : ''}${quiet ? ' quiet' : ''}`} style={vars} aria-hidden="true">
       <div className="lsi">
         <Look.Provider value={`${size} ${font?.id} ${textCase}`}><Draw s={s} song={song} onSeek={onSeek} /></Look.Provider>
-        {s.i < 0 && title && style.id !== 'wall' && <div className="frame intro"><p><b>{title.name}</b><span>{title.artists}</span></p></div>}
+        {s.i < 0 && title && style.id !== 'wall' && <div key={`${title.name} ${title.artists}`} className="frame intro"><p><b dir="auto">{title.name}</b><span>{title.artists}</span></p></div>}
         {s.i >= 0 && song[s.i].rest && !['wall', 'chat'].includes(style.id) && <div className="frame"><p className="hush"><i /><i /><i /></p></div>}
       </div>
     </div>

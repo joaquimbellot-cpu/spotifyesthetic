@@ -114,9 +114,12 @@ function loadBounds() {
   }
   return b
 }
+// Full screen that a button in the page asked for ends with the app; only the
+// window's own (F11) is remembered.
+let pageFull = false
 function saveBounds() {
   if (!win) return
-  try { fs.writeFileSync(boundsFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized(), fullscreen: win.isFullScreen() })) } catch { /* ignore */ }
+  try { fs.writeFileSync(boundsFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized(), fullscreen: win.isFullScreen() && !pageFull })) } catch { /* ignore */ }
 }
 
 // Waits (at most 30 s) for the Widevine module. On the very first launch it is
@@ -169,6 +172,9 @@ function createWindow() {
     if (/^https?:\/\//.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
+  pageFull = false
+  win.on('enter-html-full-screen', () => { pageFull = true })
+  win.on('leave-html-full-screen', () => { pageFull = false })
   // (Moving or resizing fires many times a second: write the file once it stops.)
   let boundsTimer = 0
   for (const ev of ['resize', 'move']) win.on(ev, () => { clearTimeout(boundsTimer); boundsTimer = setTimeout(saveBounds, 400) })

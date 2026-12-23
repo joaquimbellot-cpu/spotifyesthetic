@@ -119,10 +119,26 @@ function Player({ onLogout }) {
   const inLyrics = set.mode === 'lyr'
   const leaveLyrics = () => { setLyPanel(false); goMode(set.lyBack === 'foc' ? 'foc' : 'aes') }
 
+  // Going from button to button with Tab, or using the mouse?
+  const tabbing = useRef(false)
+  useEffect(() => {
+    const mouse = () => { tabbing.current = false }
+    window.addEventListener('pointerdown', mouse, true)
+    return () => window.removeEventListener('pointerdown', mouse, true)
+  }, [])
+
   useEffect(() => {
     const onKey = (e) => {
+      if (e.key === 'Tab') tabbing.current = true
       // (A key held down repeats: it shouldn't skip ten songs.)
-      if (e.repeat || e.target?.closest?.('input,select,textarea') || e.metaKey || e.ctrlKey || e.altKey || showLib || showBar) return
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || showLib || showBar) return
+      const at = (sel) => e.target?.closest?.(sel)
+      // While you type, or choose from a list, letters are just letters. Sliders
+      // and the colour picker keep only the keys they use themselves.
+      if (at('select,textarea,input:not([type=range],[type=color],[type=checkbox])')) return
+      if (e.key.startsWith('Arrow') && at('input[type=range]')) return
+      // Reached with Tab: the space bar presses that button, as everywhere else.
+      if (tabbing.current && (e.key === ' ' ? at('button,a,input:not([type=range])') : e.key.startsWith('Arrow') && at('.lypanel'))) return
       if (e.key === ' ') { e.preventDefault(); p.toggle() }
       else if (e.key === 'ArrowRight') p.next()
       else if (e.key === 'ArrowLeft') p.prev()
@@ -131,6 +147,7 @@ function Player({ onLogout }) {
       else if (e.key === 'k' || e.key === 'K') inLyrics ? leaveLyrics() : goMode('lyr')
       else if (inLyrics && (e.key === 's' || e.key === 'S')) setLyPanel((o) => !o)
       else if (e.key === 'l' || e.key === 'L' || e.key === '/') { e.preventDefault(); setShowLib(true) }
+      else if (e.key === 'Escape' && document.fullscreenElement) { e.preventDefault(); document.exitFullscreen().catch(() => {}) }
       else if (e.key === 'Escape') { if (showSet) setShowSet(false); else if (lyPanel) setLyPanel(false); else if (inLyrics) leaveLyrics() }
     }
     window.addEventListener('keydown', onKey)

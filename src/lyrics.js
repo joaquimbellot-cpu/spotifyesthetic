@@ -1,5 +1,7 @@
 // Synced lyrics from LRCLIB (https://lrclib.net), a free community database.
 // Many songs also have the moment every single word is sung ("word timing").
+import { sungWords } from './words.js'
+
 const cache = new Map()
 
 function parseLrc(lrc) {
@@ -60,9 +62,8 @@ const plainText = (s) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}
 
 // The moment each word on screen starts, from LRCLIB's pieces (a piece can be
 // half a word). null when they don't spell the same line, or make no sense.
-export function wordTimes(text, pieces) {
+export function wordTimes(text, pieces, shown = text.split(/\s+/).filter(Boolean)) {
   if (!pieces?.length) return null
-  const shown = text.split(/\s+/).filter(Boolean)
   const all = []
   for (const p of pieces) for (const c of plainText(p.text)) all.push([c, p.start_ms])
   const out = []
@@ -78,7 +79,8 @@ export function wordTimes(text, pieces) {
 }
 
 // The word file as lyrics lines: { time, text, at } where `at` says when each
-// word starts, counted from the start of the line. LRCLIB's word file is made
+// word starts, counted from the start of the line, and `bits` the same for the
+// words of sungWords() where those differ. LRCLIB's word file is made
 // separately from the plain synced lyrics (its own lines, its own times), so
 // it is used whole, never mixed with them. null if it isn't good enough.
 const GAP = 5000
@@ -90,11 +92,13 @@ export function wordLines(file) {
   for (const l of [...sung].sort((a, b) => a.start_ms - b.start_ms)) {
     const text = l.text.trim()
     const at = wordTimes(text, l.words)
+    const from0 = (x) => Math.max(0, x - l.start_ms)
+    const ws = at && sungWords(text)
     if (at) timed++
     const prev = lines.at(-1)
     // Nobody sings for a while: show the ♪ instead of an old line.
     if (prev?.end && l.start_ms - prev.end > GAP) lines.push({ time: prev.end + 600, text: '' })
-    lines.push({ time: l.start_ms, text, end: Number.isFinite(l.end_ms) ? l.end_ms : null, at: at && at.map((x) => Math.max(0, x - l.start_ms)) })
+    lines.push({ time: l.start_ms, text, end: Number.isFinite(l.end_ms) ? l.end_ms : null, at: at && at.map(from0), ...(at && ws.some((w, k) => w.tok !== k) ? { bits: wordTimes(text, l.words, ws.map((w) => w.text))?.map(from0) } : null) })
   }
   if (lines.at(-1).end) lines.push({ time: lines.at(-1).end + 600, text: '' })
   return timed >= sung.length * 0.5 ? lines : null

@@ -6,6 +6,7 @@ import { arrange } from '../src/upnext.js'
 import { readLyricsfile, wordLines } from '../src/lyrics.js'
 import { buildSong, placeAt, splitLines } from '../src/sung.js'
 import { STYLES, contrast, lookFor } from '../src/lyricStyles.js'
+import { sungWords } from '../src/words.js'
 
 const results = []
 const is = (name, got, want = true) => {
@@ -16,6 +17,8 @@ const is = (name, got, want = true) => {
 const apiCalls = (page, method, path = '') => page.evaluate(([m, p]) => window.fake.calls.filter((c) => c.host === 'api.spotify.com' && c.method === m && c.path.startsWith(p)).length, [method, path])
 const until = (page, fn, arg, timeout = 12000) => page.waitForFunction(fn, arg, { timeout, polling: 50 }).then(() => true, () => false)
 const ready = (page) => until(page, () => window.fake.st.listed && document.querySelector('.list .row'))
+// Runs jobs a few at a time: every one of them opens a browser.
+const few = async (n, jobs) => { const list = [...jobs]; await Promise.all(Array.from({ length: n }, async () => { while (list.length) await list.shift()() })) }
 const drag = async (page, box, from, to) => {
   await page.mouse.move(box.x + from, box.y + 11); await page.mouse.down()
   for (let i = 1; i <= 25; i++) { await page.mouse.move(box.x + from + ((to - from) * i) / 25, box.y + 11); await sleep(15) }
@@ -121,8 +124,7 @@ const CHECKS = {
     const { page, errors, close } = await open({ position: 4500, words: false })
     is('songs without word timing still show lyrics line by line', await until(page, () => document.querySelector('.lyrics .cur')?.innerText.length > 5 && !document.querySelector('.sung')))
     // A moment without network is not "no lyrics", and the next song's are fetched ahead.
-    await sleep(5500)
-    is("the next song's lyrics are fetched ahead", await page.evaluate(() => window.fake.calls.filter((c) => c.host === 'lrclib.net').length), 2)
+    is("the next song's lyrics are fetched ahead", await until(page, () => window.fake.calls.filter((c) => c.host === 'lrclib.net').length === 2))
     await page.evaluate(() => { window.fake.respond = (u) => { if (u.hostname === 'lrclib.net') throw new TypeError('offline') } })
     await page.keyboard.press('ArrowRight'); await sleep(300); await page.keyboard.press('ArrowRight'); await sleep(700)
     await page.evaluate(() => { window.fake.respond = null })
@@ -192,35 +194,164 @@ const CHECKS = {
     is('no errors on the lyrics screen', errors, [])
     await close()
   },
-  // Every style, with an ordinary line and with awkward ones: all the words that
-  // are being sung can be seen, whole, inside the window.
+  // Every style, with an ordinary line and with awkward ones: at the last word of
+  // each, exactly the words sung so far are lit, whole, inside the window.
   async lyricStyles() {
-    const LINES = ['The lamps along the river start to glow', 'Supercalifragilisticexpialidocious', 'I keep on driving through the night until the city lights are nothing but a memory in the mirror and I think of you again', 'Oh', '', '', '', 'Hey']
-    // Moments: the end of line 1, line 2, the middle of 3, and 4.
-    const looks = async (width, height, extra) => {
+    const LINES = ['The lamps along the river start to glow', 'Supercalifragilisticexpialidocious', 'I keep on driving through the night until the city lights are nothing but a memory in the mirror and I think of you again', 'Oh', '', '', '', 'Hey',
+      '夜の川沿いに灯りがともり始めて君を思い出す', 'אני הולך הביתה עכשיו לבד', 'Dis moi que tu m’aimes !', 'Na-na-na-na-na-na-na-na-na-na-na-na']
+    const look = (many) => {
+      const box = document.querySelector('.lystage .ls').getBoundingClientRect(), css = getComputedStyle
+      const is = (w, id) => w.closest(`.ls-${id}`)
+      const now = [...document.querySelectorAll('.lystage .ls .wd.on, .lystage .ls-wheel .wd.now, .lystage .ls-deep .wd:last-child')].filter((w) => !w.closest('.out') && (!is(w, 'wall') || w.closest('.now'))).slice(-many)
+      const seen = (w, j) => {
+        let o = 1
+        for (let e = w; !e.classList.contains('ls'); e = e.parentElement) o *= +css(e).opacity
+        if (is(w, 'neon')) o *= +css(w, '::after').opacity
+        if (is(w, 'type')) o *= Math.min(...[...w.children].map((x) => +css(x).opacity))
+        // These two uncover a word from one side; the last one may still be on its way.
+        if (j < now.length - 1 && is(w, 'sing') && !/^inset\(0[^1-9]*\)$/.test(css(w, '::after').clipPath)) o = 0
+        if (j < now.length - 1 && is(w, 'hand') && css(w).clipPath.includes('100%')) o = 0
+        return o > 0.6
+      }
+      const fits = (w) => { const b = (w.querySelector('span') || w).getBoundingClientRect(); return b.width > 1 && b.left > box.left - 2 && b.right < box.right + 2 && b.top > box.top - 2 && b.bottom < box.bottom + 2 }
+      // Wall and Messages scroll: only the word being sung has to be there.
+      const whole = document.querySelector('.lystage .ls-wall, .lystage .ls-chat') ? now.slice(-1) : now
+      const x = now.slice(0, 2).map((w) => w.getBoundingClientRect().left)
+      return [now.map((w) => w.textContent), whole.filter((w) => !fits(w)).map((w) => w.textContent), now.filter((w, j) => !seen(w, j)).map((w) => w.textContent), x.length < 2 ? 0 : Math.sign(x[1] - x[0])]
+    }
+    const looks = async (styles, width, height, extra) => {
       const { page, errors, close } = await open({ width, height, lines: LINES, paused: true, position: 3100, settings: { mode: 'lyr', video: false, ...extra } })
       await page.waitForSelector('#lyr .ls .wd'); await page.evaluate(() => document.fonts.ready)
+      const file = await page.evaluate(() => fetch('https://lrclib.net/api/get?track_name=a&artist_name=b').then((r) => r.json()).then((x) => x.lyricsfile))
+      const song = buildSong(wordLines(readLyricsfile(file)))
       const bad = []
-      for (const st of STYLES) {
+      for (const st of styles) {
         await page.keyboard.press('s'); await page.getByRole('button', { name: st.name, exact: true }).click(); await page.keyboard.press('s')
-        for (const at of [3100, 5500, 9900, 10150]) {
+        const parts = st.max ? splitLines(song, st.max) : song
+        for (const [n, text] of LINES.entries()) {
+          if (!text) continue
+          // (The third line is still going when the next one starts.)
+          const l = song.findIndex((x) => x.text === text)
+          const at = Math.round(Math.min(song[l].words.at(-1).t + 60, (song[l + 1]?.time ?? Infinity) - 500))
+          const { i, k } = placeAt(parts, at + st.lead, st.early)
+          let want = parts[i].words.slice(0, k).map((w) => w.text)
+          if (['one', 'wheel', 'deep'].includes(st.id)) want = want.slice(-1)
           await page.evaluate((ms) => { window.fake.setPos(ms); window.fake.emit() }, at)
-          await sleep(at === 3100 ? 700 : 480)
-          const r = await page.evaluate(() => {
-            const box = document.querySelector('.lystage .ls').getBoundingClientRect()
-            let now = [...document.querySelectorAll('.ls .wd.on, .ls-wheel .wd.now, .ls-deep .wd:last-child')].filter((w) => !w.closest('.out') && (!w.closest('.ls-wall') || w.closest('.now')))
-            if (document.querySelector('.lystage .ls-wall, .lystage .ls-chat')) now = now.slice(-1) // these scroll: only the word being sung has to be there
-            const cut = now.filter((w) => { const b = (w.querySelector('span') || w).getBoundingClientRect(); return b.width < 1 || b.left < box.left - 2 || b.right > box.right + 2 || b.top < box.top - 2 || b.bottom > box.bottom + 2 })
-            return [now.length, cut.map((w) => w.textContent)]
-          })
-          if (!r[0] || r[1].length) bad.push([st.id, at, ...r])
+          // Words need a moment to come in. Give them more only when it isn't right yet.
+          let got, cut, faint, order
+          for (let wait = 300, end = Date.now() + 2500; ; wait = 150) {
+            await sleep(wait)
+            ;[got, cut, faint, order] = await page.evaluate(look, want.length)
+            if (Date.now() > end || (JSON.stringify(got) === JSON.stringify(want) && !cut.length && !faint.length)) break
+          }
+          if (JSON.stringify(got) !== JSON.stringify(want) || cut.length || faint.length) bad.push([st.id, at, { want, got, cut, faint }])
+          if (order && n === 9 && order !== -1) bad.push([st.id, 'Hebrew runs the wrong way'])
         }
       }
-      is(`${STYLES.length} styles, ${width}×${height}${extra ? ', large text in a wide font' : ''}: nothing is missing or cut off`, bad, [])
+      is(`${styles[0].name} to ${styles.at(-1).name}, ${width}×${height}${extra ? ', large text in a wide font' : ''}: all sung words are there, lit and whole`, bad, [])
       is('and no errors', errors, [])
       await close()
     }
-    await Promise.all([looks(1440, 900), looks(700, 900), looks(1440, 900, { lySize: 150, lyFont: 'Unbounded', lyCase: 'uppercase' })])
+    const jobs = [[1440, 900], [700, 900], [1440, 900, { lySize: 150, lyFont: 'Unbounded', lyCase: 'uppercase' }]].flatMap((x) => [0, 5, 10].map((n) => () => looks(STYLES.slice(n, n + 5), ...x)))
+    await few(3, jobs)
+  },
+  // Every choice of colour and size does something in every style.
+  async lyricChoices() {
+    const { page, errors, close } = await open({ position: 8600, paused: true, settings: { mode: 'lyr', video: false } })
+    await page.emulateMedia({ reducedMotion: 'reduce' }) // nothing moves, so any difference is the choice's
+    await page.waitForSelector('#lyr .ls .wd.on'); await page.evaluate(() => document.fonts.ready); await page.keyboard.press('s')
+    const tab = (name) => page.getByRole('tab', { name }).click()
+    const shot = async () => { await sleep(120); return (await page.locator('.lystage').screenshot()).toString('base64') }
+    const dead = []
+    for (const st of STYLES) {
+      await tab('Style'); await page.getByRole('button', { name: st.name, exact: true }).click(); await tab('Colours')
+      const plain = await shot()
+      if (await shot() !== plain) dead.push([st.id, 'is never still'])
+      for (const what of ['Words', 'Highlight']) {
+        await page.getByRole('button', { name: `${what} colour #ff7ac6` }).click()
+        if (await shot() === plain) dead.push([st.id, what])
+        await page.getByRole('group', { name: `${what} colour` }).getByRole('button', { name: 'Auto' }).click()
+      }
+      await tab('Text')
+      for (const size of st.full ? ['70'] : ['70', '140']) { await page.getByLabel('Lyrics size').fill(size); if (await shot() === plain) dead.push([st.id, `size ${size}`]) }
+      if (st.full) { await page.getByLabel('Lyrics size').fill('150'); if (!(await page.locator('.lybody').innerText()).includes('already fills the screen')) dead.push([st.id, 'no word about its size']) }
+      await page.getByLabel('Lyrics size').fill('100')
+    }
+    is('every colour and size changes something in every style', dead, [])
+    is('no errors while choosing', errors, [])
+    await close()
+  },
+  // The keyboard and the mouse on the lyrics screen.
+  async lyricKeys() {
+    const { page, errors, close } = await open({ position: 33300, latency: 600, settings: { mode: 'lyr', lyStyle: 'wall', video: false } })
+    await ready(page); await page.waitForSelector('#lyr .lr.now')
+    const click = async (sel, x) => { const b = await page.locator(sel).boundingBox(); await page.mouse.click(b.x + b.width * x, b.y + b.height / 2) }
+    const paused = () => page.evaluate(() => window.fake.st.paused)
+    const panel = () => page.locator('.lypanel').count()
+    is('screen readers get the line being sung', await until(page, () => document.querySelector('#lyr .sr').textContent && document.querySelector('.lr.now').textContent === document.querySelector('#lyr .sr').textContent))
+    await page.keyboard.press('s'); await page.getByRole('tab', { name: 'Text' }).click(); await click('.lysize input', 0.7)
+    is('the size slider moves', await page.locator('.lysize b').innerText(), (x) => x !== '100%')
+    await page.keyboard.press('s')
+    is('S still closes the settings after using a slider', await panel(), 0)
+    await click('.lybar .prog input', 0.3); await page.keyboard.press(' '); await sleep(700)
+    is('the space bar still pauses after using the seek bar', await paused())
+    await page.keyboard.press(' '); await sleep(700)
+    await page.keyboard.press('s'); await page.getByRole('tab', { name: 'Style' }).click(); await page.getByRole('button', { name: 'Wall', exact: true }).click()
+    await page.keyboard.press(' '); await sleep(700)
+    is('and after clicking a button', await paused())
+    await page.keyboard.press(' '); await sleep(700)
+    await page.keyboard.press('Tab')
+    is('Tab moves on to the next style', await page.evaluate(() => document.activeElement.matches('.lytile:focus-visible')))
+    await page.keyboard.press('ArrowRight'); await sleep(300)
+    is('the arrow keys leave the song alone there', await page.evaluate(() => window.fake.st.i), 0)
+    await page.keyboard.press(' '); await sleep(300)
+    is('and the space bar picks it', [await paused(), await page.evaluate(() => Boolean(document.querySelector('.lystage .ls-chat')))], [false, true])
+    await page.getByRole('button', { name: 'Wall', exact: true }).click(); await page.keyboard.press('Escape')
+    is('Esc closes the settings', await panel(), 0)
+    // The mouse rests on a line until the buttons fade; a click then only wakes them.
+    await sleep(900) // (until the wall has scrolled into place)
+    const row = await page.locator('.lr.now + .lr').boundingBox()
+    await page.mouse.move(row.x + 60, row.y + row.height / 2)
+    await until(page, () => document.querySelector('#lyr.idle'))
+    const jumps = () => page.evaluate(() => window.fake.sdk.filter((x) => x === 'seek').length)
+    const before = await jumps()
+    await page.mouse.down(); await page.mouse.up(); await sleep(300)
+    is('a click that wakes the buttons does not move the song', [await jumps() - before, await page.locator('#lyr.idle').count()], [0, 0])
+    await page.mouse.down(); await page.mouse.up(); await sleep(300)
+    is('the next click does', await jumps() - before, 1)
+    // The title of the next song stays put while its lyrics come in.
+    await page.keyboard.press('s'); await page.getByRole('button', { name: 'Edit', exact: true }).click(); await page.keyboard.press('s')
+    await page.evaluate(() => { window.fake.sdk.length = 0; const seen = new Set(); window.titles = seen; const t = setInterval(() => { const e = document.querySelector('.intro'); if (e?.innerText.includes('Night Swim')) seen.add(e); if (document.querySelector('.ls-edit .wd.on') && seen.size) clearInterval(t) }, 8) })
+    await page.keyboard.press('ArrowRight'); await until(page, () => window.titles.size && document.querySelector('.ls-edit .wd.on'))
+    is('a new song shows its title once', await page.evaluate(() => window.titles.size), 1)
+    await page.mouse.move(300, 300); await page.getByRole('button', { name: 'Full screen' }).click()
+    const full = () => page.evaluate(() => Boolean(document.fullscreenElement))
+    is('the button makes it full screen', await until(page, () => document.fullscreenElement))
+    await page.keyboard.press('k'); await sleep(400)
+    is('leaving the lyrics leaves full screen', [await full(), await page.locator('#aes').count()], [false, 1])
+    is('no errors with keys and mouse', errors, [])
+    await close()
+  },
+  // Windows of awkward sizes.
+  async layout() {
+    const small = await open({ width: 800, height: 560, position: 33300, settings: { mode: 'lyr', lyStyle: 'film', video: false } })
+    await small.page.waitForSelector('#lyr .ls .wd'); await small.page.keyboard.press('s'); await sleep(400)
+    const top = []
+    for (const name of ['Text', 'Style', 'Colours', 'Style', 'Timing']) { await small.page.getByRole('tab', { name }).click(); await sleep(80); if (name !== 'Style') top.push(await small.page.evaluate(() => document.querySelector('.lybody').scrollTop)) }
+    is('settings tabs open at their first setting', top, [0, 0, 0])
+    await small.page.keyboard.press('Escape'); await small.page.setViewportSize({ width: 390, height: 800 }); await sleep(300)
+    is('the seek bar can be used in a phone-size window', await small.page.evaluate(() => document.querySelector('.lybar .prog input').offsetWidth), (x) => x > 150)
+    await small.close()
+    const { page, close } = await open({ sdkDown: true, width: 1000, settings: { video: false } })
+    await page.waitForSelector('.conn'); await page.evaluate(() => document.fonts.ready)
+    const over = []
+    for (const width of [780, 900, 1000, 1100, 1200, 1300, 1440]) {
+      await page.setViewportSize({ width, height: 800 }); await sleep(150)
+      const gap = await page.evaluate(() => Math.min(...[...document.querySelectorAll('.tools > *')].map((x) => x.getBoundingClientRect().left)) - document.querySelector('.clock b').getBoundingClientRect().right)
+      if (gap < 0) over.push([width, Math.round(gap)])
+    }
+    is('the buttons never cover the clock', over, [])
+    await close()
   },
   // Words light up when they're sung, in a style that waits for the first word
   // and in one that shows the line early.
@@ -276,6 +407,19 @@ const CHECKS = {
     let wrong = 0
     for (let t = 0; t < 10000; t += 37) { const a = placeAt(long, t), b = placeAt(parts, t); if (long[a.i].from + a.k !== parts[b.i].from + b.k) wrong++ }
     is('and stay on time', wrong, 0)
+    const marks = (t) => sungWords(t).map((w) => w.text.replaceAll('\u00a0', ' '))
+    is('marks that stand alone stay with their word', [marks("Dis moi que tu m'aimes !"), marks('« Bonjour » - toi'), marks('love you ❤️'), marks('- ...')], [['Dis', 'moi', 'que', 'tu', "m'aimes !"], ['« Bonjour » -', 'toi'], ['love', 'you ❤️'], []])
+    is('Japanese is split into words, English is not', [marks('君とのラブストーリー'), marks('Na-na-na')], [['君との', 'ラブストーリー'], ['Na-na-na']])
+    const jp = buildSong([{ time: 1000, end: 5000, at: [0], text: '夢ならばどれほどよかったでしょう' }, { time: 9000, text: 'x', at: [0] }])[0]
+    is('and its words share the time of their line', [jp.words[0].t, jp.words.every((w, k) => !k || w.t > jp.words[k - 1].t + 200), jp.words.at(-1).t < 4800, jp.timed], [1000, true, true, false])
+    const two = splitLines(buildSong([{ time: 0, end: 6000, at: Array.from({ length: 12 }, (_, k) => k * 500), text: 'a b c d e f g h i j k l' }, { time: 2000, end: 4000, at: [0, 400], text: 'ooh yeah' }]), 9)
+    is('two voices at once stay in order', two.map((l) => l.time), (t) => t.every((x, k) => !k || x >= t[k - 1]))
+    const gone = []
+    for (const lyText of ['#ffffff', '#14120e', '#ffe45c', '#ff9f43', '#ff4d4d', '#ff7ac6', '#b18cff', '#5b9bff', '#4be3c1', '#c6ff3a']) for (let h = 0; h < 360; h += 20) for (const st of STYLES) for (const lyBg of [null, 'colour']) {
+      const l = lookFor(st, { lyText, lyBg }, { colors: [{ h, s: 0.7, l: 0.5 }, { h: h + 60, s: 0.7, l: 0.5 }] })
+      if (st.id !== 'cut' && contrast(lyText, l.colour || '#1b1c22') < 3) gone.push([st.id, lyText, h, lyBg])
+    }
+    is('your own word colour never vanishes in an automatic background', gone, [])
     const dull = []
     for (let h = 0; h < 360; h += 15) for (const s of [0.1, 0.5, 1]) for (const st of STYLES) for (const lyBg of [null, 'black', 'colour']) {
       const l = lookFor(st, { lyBg, lyBgColour: null }, { colors: [{ h, s, l: 0.5 }, { h: h + 60, s, l: 0.5 }] }), on = l.colour || '#1b1c22'
@@ -295,6 +439,6 @@ const CHECKS = {
 }
 
 const only = process.argv.slice(2)
-await Promise.all(Object.entries(CHECKS).filter(([k]) => !only.length || only.includes(k)).map(([k, f]) => f().catch((e) => is(`${k} ran to the end`, e.message.split('\n')[0], 'yes'))))
+await few(3, Object.entries(CHECKS).filter(([k]) => !only.length || only.includes(k)).map(([k, f]) => () => f().catch((e) => is(`${k} ran to the end`, e.message.split('\n')[0], 'yes'))))
 console.log(`${results.filter(Boolean).length} of ${results.length} passed`)
 process.exit(results.every(Boolean) ? 0 : 1)

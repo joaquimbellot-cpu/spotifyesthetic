@@ -2,42 +2,55 @@
 // and a hook that says which word the singer is at.
 import { useEffect, useState } from 'react'
 import { showTimes } from './lyrics.js'
+import { isRtl, letters, sings, sungWords } from './words.js'
 
-const SINGS = /[\p{L}\p{N}]/u
+// About how long a word takes to sing. Only used to share out time between
+// words when nobody has timed them one by one.
+const weight = (w) => 170 + 48 * Math.min(letters(w.text), 12)
 
-// About how long a word takes to sing. Only used to share out a line's time
-// between its words when nobody has timed them.
-const weight = (w) => 170 + 48 * Math.min(w.length, 12)
+// When each word starts. `at` has the known moments; words that have the same
+// one (or none at all) were timed together and get a part of that time each.
+function spread(words, at, start, end, next) {
+  const times = []
+  for (let a = 0, b; a < words.length; a = b) {
+    const t = at ? at[a] : start
+    for (b = a + 1; b < words.length && (!at || at[b] <= t); b++);
+    const sum = words.slice(a, b).reduce((n, w) => n + weight(w), 0)
+    const till = b < words.length ? at[b] : at && end > t ? end : null
+    const use = till === null ? Math.min(Math.max(300, next - t) * 0.88, sum * 1.15) : till - t
+    let x = t
+    for (let k = a; k < b; k++) { times.push(x); x += (weight(words[k]) / sum) * use }
+    if (b === words.length) times.end = x
+  }
+  return times
+}
 
-// [{ time, show, text, words: [{ text, t, d }], from, rest }]
+// [{ time, show, text, words: [{ text, t, d, glue }], from, rest, timed, rtl }]
 //   t     when the word starts (ms into the song), d how long it lasts
+//   glue  written against the word before it, without a space
 //   from  how many words the song has before this line
 //   rest  nobody sings here
+//   timed the words' own moments are known, not guessed
 export function buildSong(lines) {
   let from = 0
   let over = 0 // when the line before is done
   return showTimes(lines || []).map((l, i, all) => {
-    const text = SINGS.test(l.text) ? l.text.trim() : ''
+    const text = sings(l.text) ? l.text.trim() : ''
     const next = all[i + 1]?.time ?? l.time + 5000
-    const ws = text.split(/\s+/).filter(Boolean)
-    const room = Math.max(300, next - l.time)
-    let times = l.at?.length === ws.length ? l.at.map((x) => l.time + x) : null
-    let end = l.at && l.end ? l.end : next
-    if (!times) {
-      const sum = ws.reduce((n, w) => n + weight(w), 0)
-      const use = Math.min(room * 0.88, sum * 1.15)
-      let at = l.time
-      times = ws.map((w) => { const t = at; at += (weight(w) / sum) * use; return t })
-      end = at
-    }
-    const words = ws.map((w, k) => ({ text: w, t: times[k], d: Math.min(1400, Math.max(90, (times[k + 1] ?? Math.max(end, times[k] + 200)) - times[k])) }))
+    const ws = sungWords(text)
+    const at = l.bits?.length === ws.length ? l.bits : l.at && ws.map((w) => l.at[w.tok])
+    const known = at?.length && at.every(Number.isFinite) ? at.map((x) => l.time + x) : null
+    const times = spread(ws, known, l.time, l.end, next)
+    const words = ws.map((w, k) => ({ text: w.text, glue: w.glue, t: times[k], d: Math.min(1400, Math.max(90, (times[k + 1] ?? Math.max(l.at && l.end ? l.end : known ? next : times.end, times[k] + 200)) - times[k])) }))
     const show = l.show ?? (ws.length ? Math.min(l.time, Math.max(l.time - 400, over + 60)) : l.time)
-    over = Math.max(over, ws.length ? Math.max(times.at(-1), Math.min(end, next)) : l.time)
-    const line = { time: l.time, show, text, words, from, rest: !words.length, timed: Boolean(l.at) }
+    over = Math.max(over, ws.length ? Math.max(times.at(-1), Math.min(times.end, next)) : l.time)
+    const line = { time: l.time, show, text, words, from, rest: !words.length, timed: Boolean(known) && new Set(known).size >= ws.length * 0.6, rtl: isRtl(text) }
     from += words.length
     return line
   })
 }
+
+const join = (words) => words.map((w, k) => (k && !w.glue ? ' ' : '') + w.text).join('')
 
 // For styles that show a whole line at once: lines with more words than `max`
 // become a few shorter ones, so the words can stay big.
@@ -49,9 +62,9 @@ export function splitLines(song, max) {
     const parts = Math.ceil(n / max)
     return Array.from({ length: parts }, (_, c) => {
       const a = Math.round((c * n) / parts), words = l.words.slice(a, Math.round(((c + 1) * n) / parts))
-      return { ...l, words, text: words.map((w) => w.text).join(' '), from: l.from + a, time: c ? words[0].t : l.time, show: c ? words[0].t : l.show }
+      return { ...l, words, text: join(words), from: l.from + a, time: c ? words[0].t : l.time, show: c ? words[0].t : l.show }
     })
-  })
+  }).sort((a, b) => a.time - b.time) // two voices can overlap
 }
 
 // Where the song is at `t`: the line (-1 before the first one) and how many of

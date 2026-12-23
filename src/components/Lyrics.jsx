@@ -10,7 +10,7 @@ const wordClass = (k, n) => `w${n > 2 && k % 3 === 1 ? ' s' : ''}${n > 1 && k ==
 const Line = memo(function Line({ text, delays, out }) {
   const words = text.split(/\s+/).filter(Boolean)
   return (
-    <p className={`cur${out ? ' out' : ''}`} aria-hidden={out || undefined}>
+    <p dir="auto" className={`cur${out ? ' out' : ''}`} aria-hidden={out || undefined}>
       {words.map((w, k) => <span key={k} className={wordClass(k, words.length)} style={{ animationDelay: `${delays[k] ?? 0}ms` }}>{w}</span>)}
     </p>
   )
@@ -43,8 +43,8 @@ const SungLine = memo(function SungLine({ line, now, wake, ghost, lead }) {
   const spans = (cls) => words.map((w, k) => <span key={k} className={cls(k)}>{w}</span>)
   return (
     <>
-      {ghost && <p className="cur ghost" aria-hidden="true">{spans((k) => `${wordClass(k, words.length)}${k < on ? ' gone' : ''}`)}</p>}
-      <p className="cur sung">{spans((k) => `${wordClass(k, words.length)}${k < on ? '' : ' wait'}`)}</p>
+      {ghost && <p dir="auto" className="cur ghost" aria-hidden="true">{spans((k) => `${wordClass(k, words.length)}${k < on ? ' gone' : ''}`)}</p>}
+      <p dir="auto" className="cur sung">{spans((k) => `${wordClass(k, words.length)}${k < on ? '' : ' wait'}`)}</p>
     </>
   )
 })
@@ -160,14 +160,14 @@ export function Lyrics({ p, edit, offsetMs = 0, vibeOn = true }) {
   return (
     <section className={cls} style={vstyle} aria-live="polite">
       {tag}
-      <p className="prev" key={`p${i}`}>{i > 0 ? lines[i - 1].text : ''}</p>
+      <p dir="auto" className="prev" key={`p${i}`}>{i > 0 ? lines[i - 1].text : ''}</p>
       <div className={`curwrap${cur?.at ? ' timed' : ''}`}>
         {prevText && <Line key={`o${prev}`} text={prevText} delays={[]} out />}
         {cur?.at
           ? <SungLine key={`c${i}`} line={cur} now={now} wake={wake} ghost={ghost} lead={vibe ? LEAD[vibe] : 80} />
           : <Line key={`c${i}`} text={text} delays={delays} />}
       </div>
-      <p className="next" key={`n${i}`}>{nextLine?.text || ''}</p>
+      <p dir="auto" className="next" key={`n${i}`}>{nextLine?.text || ''}</p>
     </section>
   )
 }

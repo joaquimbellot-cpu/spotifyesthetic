@@ -55,7 +55,10 @@ export function LyricStylePanel({ set, setSet, close, art, style, look, vibe, ti
   // The colours the style would use by itself, shown on the "Auto" buttons.
   const own = useMemo(() => lookFor(style, { ...set, lyText: null, lyKey: null }, art), [style, set.lyBg, set.lyBgColour, art])
   const list = useRef(null)
-  useEffect(() => { list.current?.querySelector('.lytile.on')?.scrollIntoView({ block: 'nearest' }) }, [tab])
+  useEffect(() => {
+    list.current.scrollTop = 0
+    list.current.querySelector('.lytile.on')?.scrollIntoView({ block: 'nearest' })
+  }, [tab])
   const keys = (e) => {
     const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
     if (!d) return
@@ -92,6 +95,7 @@ export function LyricStylePanel({ set, setSet, close, art, style, look, vibe, ti
               <input type="range" min="60" max="150" step="5" value={set.lySize} style={{ '--p': `${((set.lySize - 60) / 90) * 100}%` }} aria-label="Lyrics size" onChange={(e) => put({ lySize: +e.target.value })} />
               <b>{set.lySize}%</b>
             </div>
+            {style.full && set.lySize > 100 && <p className="muted">{style.name} already fills the screen at 100%, so it can’t get any bigger.</p>}
             <h4>Font</h4>
             <div className="lyfonts">
               <button className={set.lyFont ? '' : 'on'} aria-pressed={!set.lyFont} onClick={() => put({ lyFont: null })} style={{ fontFamily: style.font }}>Aa<span>Style’s own</span></button>
