@@ -2,16 +2,18 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { lineAt, showTimes } from '../lyrics.js'
 import { LEAD, STAGGER, VIBES, getPick, setPick, vibeColors } from '../vibe.js'
 import { useLyrics, useVibe } from '../useLyrics.js'
+import { inOrder } from './inOrder.jsx'
 
+const split = (text) => text.split(/\s+/).filter(Boolean).map((w) => ({ text: w }))
 const wordClass = (k, n) => `w${n > 2 && k % 3 === 1 ? ' s' : ''}${n > 1 && k === n - 1 ? ' k' : ''}`
 
 // Words of one line. Each word animates in on the GPU (opacity + transform only),
 // one after another; the delays are set once when the line appears.
 const Line = memo(function Line({ text, delays, out }) {
-  const words = text.split(/\s+/).filter(Boolean)
+  const words = split(text)
   return (
     <p dir="auto" className={`cur${out ? ' out' : ''}`} aria-hidden={out || undefined}>
-      {words.map((w, k) => <span key={k} className={wordClass(k, words.length)} style={{ animationDelay: `${delays[k] ?? 0}ms` }}>{w}</span>)}
+      {inOrder(words, (w, k) => <span key={k} className={wordClass(k, words.length)} style={{ animationDelay: `${delays[k] ?? 0}ms` }}>{w.text}</span>)}
     </p>
   )
 })
@@ -23,7 +25,7 @@ const Line = memo(function Line({ text, delays, out }) {
 // It asks where the song is each time and sleeps until the next word is due, so
 // pausing, seeking and Spotify correcting its position need no special care.
 const SungLine = memo(function SungLine({ line, now, wake, ghost, lead }) {
-  const words = line.text.split(/\s+/).filter(Boolean)
+  const words = split(line.text)
   const [on, setOn] = useState(0)
   useEffect(() => {
     let id
@@ -40,7 +42,7 @@ const SungLine = memo(function SungLine({ line, now, wake, ghost, lead }) {
     tick()
     return () => clearTimeout(id)
   }, [line, now, wake, lead])
-  const spans = (cls) => words.map((w, k) => <span key={k} className={cls(k)}>{w}</span>)
+  const spans = (cls) => inOrder(words, (w, k) => <span key={k} className={cls(k)}>{w.text}</span>)
   return (
     <>
       {ghost && <p dir="auto" className="cur ghost" aria-hidden="true">{spans((k) => `${wordClass(k, words.length)}${k < on ? ' gone' : ''}`)}</p>}

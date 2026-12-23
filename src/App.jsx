@@ -130,8 +130,7 @@ function Player({ onLogout }) {
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'Tab') tabbing.current = true
-      // (A key held down repeats: it shouldn't skip ten songs.)
-      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || showLib || showBar) return
+      if (e.metaKey || e.ctrlKey || e.altKey || showLib || showBar) return
       const at = (sel) => e.target?.closest?.(sel)
       // While you type, or choose from a list, letters are just letters. Sliders
       // and the colour picker keep only the keys they use themselves.
@@ -139,7 +138,9 @@ function Player({ onLogout }) {
       if (e.key.startsWith('Arrow') && at('input[type=range]')) return
       // Reached with Tab: the space bar presses that button, as everywhere else.
       if (tabbing.current && (e.key === ' ' ? at('button,a,input:not([type=range])') : e.key.startsWith('Arrow') && at('.lypanel'))) return
-      if (e.key === ' ') { e.preventDefault(); p.toggle() }
+      if (e.key === ' ') e.preventDefault() // or it also presses the button you clicked last
+      if (e.repeat) return // a key held down shouldn't skip ten songs
+      if (e.key === ' ') p.toggle()
       else if (e.key === 'ArrowRight') p.next()
       else if (e.key === 'ArrowLeft') p.prev()
       else if (e.key === 'f' || e.key === 'F') flipMode()

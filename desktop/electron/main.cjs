@@ -115,8 +115,9 @@ function loadBounds() {
   return b
 }
 // Full screen that a button in the page asked for ends with the app; only the
-// window's own (F11) is remembered.
-let pageFull = false
+// window's own (F11) is remembered. The page's makes the window full screen in
+// the same moment, so a window that already was, was so by itself.
+let pageFull = false, fullSince = 0
 function saveBounds() {
   if (!win) return
   try { fs.writeFileSync(boundsFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized(), fullscreen: win.isFullScreen() && !pageFull })) } catch { /* ignore */ }
@@ -173,7 +174,10 @@ function createWindow() {
     return { action: 'deny' }
   })
   pageFull = false
-  win.on('enter-html-full-screen', () => { pageFull = true })
+  fullSince = b.fullscreen ? 1 : 0
+  win.on('enter-full-screen', () => { fullSince ||= Date.now() })
+  win.on('leave-full-screen', () => { fullSince = 0 })
+  win.on('enter-html-full-screen', () => { pageFull = !fullSince || Date.now() - fullSince < 1000 })
   win.on('leave-html-full-screen', () => { pageFull = false })
   // (Moving or resizing fires many times a second: write the file once it stops.)
   let boundsTimer = 0

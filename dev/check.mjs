@@ -319,6 +319,28 @@ const CHECKS = {
     is('a click that wakes the buttons does not move the song', [await jumps() - before, await page.locator('#lyr.idle').count()], [0, 0])
     await page.mouse.down(); await page.mouse.up(); await sleep(300)
     is('the next click does', await jumps() - before, 1)
+    // Space, right after a click on a button and held a little too long: it only pauses.
+    const saved = () => page.evaluate(() => [...window.fake.st.saved].sort().join())
+    await page.getByRole('button', { name: 'Like' }).click(); await sleep(900) // (saving takes a moment)
+    const was = await saved()
+    await page.keyboard.down(' '); await page.keyboard.down(' '); await page.keyboard.down(' '); await page.keyboard.up(' '); await sleep(900)
+    is('holding the space bar only pauses', [await paused(), await saved() === was], [true, true])
+    await page.keyboard.press(' '); await sleep(700)
+    // A button reached with Tab is let go when it fades.
+    await page.keyboard.press('Tab'); await until(page, () => document.querySelector('#lyr.idle')); await page.keyboard.press(' '); await sleep(700)
+    is('once the buttons have faded the space bar pauses again', [await paused(), await panel()], [true, 0])
+    await page.keyboard.press(' '); await sleep(700)
+    // A finger wakes the buttons without pressing the one that was under it.
+    const cdp = await page.context().newCDPSession(page)
+    const tap = async (sel) => { const b = await page.locator(sel).boundingBox(); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] }); await sleep(60); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(700) }
+    for (const sel of ['.lybar .pp', '.lybar .prog input', '.lytop .x']) {
+      await until(page, () => document.querySelector('#lyr.idle'))
+      const n = await jumps(); await tap(sel)
+      is(`a tap on the hidden ${sel} only wakes the buttons`, [await paused(), await jumps() - n, await page.locator('#lyr:not(.idle)').count()], [false, 0, 1])
+    }
+    await tap('.lybar .pp')
+    is('and the next tap presses it', await paused())
+    await tap('.lybar .pp')
     // The title of the next song stays put while its lyrics come in.
     await page.keyboard.press('s'); await page.getByRole('button', { name: 'Edit', exact: true }).click(); await page.keyboard.press('s')
     await page.evaluate(() => { window.fake.sdk.length = 0; const seen = new Set(); window.titles = seen; const t = setInterval(() => { const e = document.querySelector('.intro'); if (e?.innerText.includes('Night Swim')) seen.add(e); if (document.querySelector('.ls-edit .wd.on') && seen.size) clearInterval(t) }, 8) })
@@ -351,6 +373,34 @@ const CHECKS = {
       if (gap < 0) over.push([width, Math.round(gap)])
     }
     is('the buttons never cover the clock', over, [])
+    const calm = await open({ width: 800, height: 560, settings: { video: false } })
+    await ready(calm.page); await calm.page.evaluate(() => document.fonts.ready); await until(calm.page, () => !document.querySelector('.conn'))
+    is('and stay on one row in the smallest window', await calm.page.evaluate(() => document.querySelector('.tools').offsetHeight), (x) => x < 60)
+    await calm.close()
+    // Lines in two directions, as in plain text: the English part from left to right, the Hebrew one from right to left.
+    const two = await open({ lines: ['אני אומר I love you baby היום', 'Oh yes שלום לכם yes'], paused: true, position: 3800, settings: { mode: 'lyr', video: false } })
+    await two.page.waitForSelector('#lyr .ls .wd')
+    const mixed = []
+    const order = (sel, pairs) => two.page.evaluate(([sel, pairs]) => {
+      const at = new Map([...document.querySelectorAll(sel)].map((w) => [w.textContent.trim(), w.getBoundingClientRect()]))
+      return pairs.filter(([a, b]) => { const x = at.get(a), y = at.get(b); return !x || !y || (Math.abs(x.bottom - y.bottom) < x.height * 0.6 && x.left > y.left) }).map((p) => p.join(' '))
+    }, [sel, pairs])
+    // [left one, right one]
+    const A = [['אומר', 'אני'], ['I', 'love'], ['love', 'you'], ['you', 'baby']], B = [['Oh', 'yes'], ['לכם', 'שלום']]
+    for (const id of ['edit', 'poster', 'sing', 'chat', 'type', 'hand', 'cut', 'neon', 'film']) {
+      const st = STYLES.find((x) => x.id === id)
+      await two.page.keyboard.press('s'); await two.page.getByRole('button', { name: st.name, exact: true }).click(); await two.page.keyboard.press('s')
+      for (const [ms, pairs] of [[3150, A], [5400, B]]) {
+        await two.page.evaluate((x) => { window.fake.setPos(x); window.fake.emit() }, ms); await sleep(500)
+        const bad = await order(id === 'chat' ? '.lystage .bub:last-child .wd' : ['type', 'hand'].includes(id) ? `.lystage .page .lr:nth-child(${ms > 4000 ? 2 : 1}) .wd` : '.lystage .line:not(.out) .wd', pairs)
+        if (bad.length) mixed.push([id, ms, bad])
+      }
+    }
+    await two.page.keyboard.press('k'); await two.page.waitForSelector('.sung'); await two.page.evaluate(() => { window.fake.setPos(3150); window.fake.emit() }); await sleep(600)
+    const aes = await order('.sung .w', A)
+    if (aes.length) mixed.push(['aesthetic', aes])
+    is('Hebrew and English in one line both read the right way', mixed, [])
+    await two.close()
     await close()
   },
   // Words light up when they're sung, in a style that waits for the first word
@@ -413,12 +463,21 @@ const CHECKS = {
     const jp = buildSong([{ time: 1000, end: 5000, at: [0], text: '夢ならばどれほどよかったでしょう' }, { time: 9000, text: 'x', at: [0] }])[0]
     is('and its words share the time of their line', [jp.words[0].t, jp.words.every((w, k) => !k || w.t > jp.words[k - 1].t + 200), jp.words.at(-1).t < 4800, jp.timed], [1000, true, true, false])
     const two = splitLines(buildSong([{ time: 0, end: 6000, at: Array.from({ length: 12 }, (_, k) => k * 500), text: 'a b c d e f g h i j k l' }, { time: 2000, end: 4000, at: [0, 400], text: 'ooh yeah' }]), 9)
+    const same = buildSong([{ time: 1000, end: 1000, at: [0, 0, 0, 0, 0, 0, 0], text: "It's levels to it, you and I" }, { time: 2600, end: 2600, at: [0, 0], text: 'know be' }, { time: 6000, text: '' }])
+    is('words that all have the same moment still get their turn before the next line', same[0].words.map((w) => w.t), (t) => t.every((x, k) => !k || x > t[k - 1]) && t.at(-1) + 100 < same[1].show)
     is('two voices at once stay in order', two.map((l) => l.time), (t) => t.every((x, k) => !k || x >= t[k - 1]))
     const gone = []
     for (const lyText of ['#ffffff', '#14120e', '#ffe45c', '#ff9f43', '#ff4d4d', '#ff7ac6', '#b18cff', '#5b9bff', '#4be3c1', '#c6ff3a']) for (let h = 0; h < 360; h += 20) for (const st of STYLES) for (const lyBg of [null, 'colour']) {
       const l = lookFor(st, { lyText, lyBg }, { colors: [{ h, s: 0.7, l: 0.5 }, { h: h + 60, s: 0.7, l: 0.5 }] })
       if (st.id !== 'cut' && contrast(lyText, l.colour || '#1b1c22') < 3) gone.push([st.id, lyText, h, lyBg])
     }
+    const own = ['#ffffff', '#14120e', '#ffe45c', '#ff9f43', '#ff4d4d', '#ff7ac6', '#b18cff', '#5b9bff', '#4be3c1', '#c6ff3a'], clash = []
+    for (const lyText of own) for (const lyKey of own) for (let h = 0; h < 360; h += 40) for (const st of STYLES) {
+      if (lyText === lyKey || st.id === 'cut') continue
+      const l = lookFor(st, { lyText, lyKey }, { colors: [{ h, s: 0.7, l: 0.5 }, { h: h + 60, s: 0.7, l: 0.5 }] }), on = l.colour || '#1b1c22'
+      if (contrast(lyText, on) < 2 || contrast(lyKey, on) < 1.9) clash.push([st.id, lyText, lyKey, h])
+    }
+    is('nor do your two colours together', clash, [])
     is('your own word colour never vanishes in an automatic background', gone, [])
     const dull = []
     for (let h = 0; h < 360; h += 15) for (const s of [0.1, 0.5, 1]) for (const st of STYLES) for (const lyBg of [null, 'black', 'colour']) {

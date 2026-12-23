@@ -88,8 +88,10 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
   const now = useCallback(() => pRef.current.positionNow() + offset, [offset])
   const wake = `${p.at}${p.paused}`
   const song = useMemo(() => (ly?.lines.length ? buildSong(ly.lines) : NO_LINES), [ly])
-  // A click or tap that only wakes the buttons doesn't also jump to that line.
+  // A click or tap that only wakes the buttons does nothing else: no jump to
+  // that line, and no press on a button that was hidden under the finger.
   const asleep = useRef(false)
+  const [waking, setWaking] = useState(false)
   const onSeek = useCallback((ms) => { if (!asleep.current) pRef.current.seek(Math.max(0, ms - offset)) }, [offset])
 
   const art = useArt(t?.thumb || t?.image)
@@ -102,6 +104,18 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
   const title = useMemo(() => (t ? { name: t.name, artists: t.artists } : null), [t?.uri])
 
   const idle = useIdle(2600) && !panel && Boolean(t) && !p.paused
+  const onPress = () => {
+    asleep.current = idle
+    if (!idle) return
+    setWaking(true)
+    const over = () => {
+      window.removeEventListener('pointerup', over); window.removeEventListener('pointercancel', over)
+      setTimeout(() => setWaking(false), 350) // (the click comes after the finger is up)
+    }
+    window.addEventListener('pointerup', over); window.addEventListener('pointercancel', over)
+  }
+  // The keyboard shouldn't work a button that can't be seen.
+  useEffect(() => { if (idle && document.activeElement?.closest('.lyui')) document.activeElement.blur() }, [idle])
   const [full, flipFull] = useFullscreen()
   useScreenOn(set.lyAwake && !p.paused && windowShown)
 
@@ -111,7 +125,7 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
   else if (ly && !song.length) note = ly.plain ? null : 'No lyrics found for this song'
 
   return (
-    <main id="lyr" className={`${idle ? 'idle' : ''}${panel ? ' withpanel' : ''}`} aria-label="Lyrics" onPointerDownCapture={() => { asleep.current = idle }}>
+    <main id="lyr" className={`${idle ? 'idle' : waking ? 'waking' : ''}${panel ? ' withpanel' : ''}`} aria-label="Lyrics" onPointerDownCapture={onPress}>
       <div className={`lybg b-${look.bg}`} style={look.colour ? { background: look.colour, '--t': look.text } : undefined}>
         {!look.colour && <BgArt src={t?.thumb || t?.image} />}
         {video && <VideoBg p={p} offsetSec={set.videoOffset} sharp={set.videoSharp} />}

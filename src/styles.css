@@ -27,7 +27,7 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .clock small{display:block;font-weight:600;font-size:14px;color:#d8e4ff}
 .clock b{font:200 clamp(64px,11vw,150px)/.85 "Big Shoulders Display",sans-serif;font-variant-numeric:tabular-nums}
 .tools{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
-#aes .tools{max-width:calc(50% - clamp(64px,11vw,150px)*1.05 - 12px)} /* never over the clock */
+#aes .tools{max-width:calc(50% - clamp(64px,11vw,150px)*.65 - 8px)} /* never over the clock */
 .chip{background:rgba(20,22,30,.45);border:1px solid var(--edge);padding:8px 14px;border-radius:999px;font-weight:600;font-size:14px;white-space:nowrap}
 .chip:hover{background:rgba(255,255,255,.18)}
 .chip.sp{background:#1db954;border-color:#1db954;color:#04120a;font-size:16px;padding:12px 22px}
@@ -443,7 +443,7 @@ kbd{font:600 12px Manrope,sans-serif;background:rgba(255,255,255,.1);border:1px 
 .lytop{position:absolute;inset:0 0 auto;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:18px max(2vw,16px);pointer-events:none}
 .lytop nav{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
 .lytop button,.lybar{pointer-events:auto}
-.idle .lytop button{pointer-events:none}
+.idle .lytop button,.waking .lytop button,.waking .lybar{pointer-events:none}
 #lyr .chip,.lybar{background:rgba(14,15,20,.82);color:#eef1f7}
 #lyr .chip:hover{background:rgba(48,51,62,.92)}
 .lysong{align-self:center;font-size:14px;color:#eef1f7;background:rgba(14,15,20,.82);padding:9px 16px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40vw}

@@ -91,6 +91,13 @@ function bright(h, s, l) {
   return c
 }
 
+// Halfway between black and white to the eye, so both can be read on it.
+function dimmed(h, s) {
+  let l = 0.2, c = hsl(h, s, l)
+  for (; luminance(c) < 0.165 && l < 0.6; l += 0.01) c = hsl(h, s, l)
+  return c
+}
+
 const INK = '#14120e'
 const PAPER = '#f3ecdc'
 
@@ -113,14 +120,15 @@ export function lookFor(style, set, art) {
   // it then becomes a dark or a bright one of the same cover. (The cut-outs
   // bring their own paper.)
   if ((set.lyText || set.lyKey) && (!set.lyBg || (bg === 'colour' && !set.lyBgColour)) && style.id !== 'cut') {
-    const ways = [colour || DIM, own.deep, own.flat, PAPER]
-    const text = (c) => !set.lyText || contrast(set.lyText, c) >= 3
-    const best = ways.find((c) => text(c) && (!set.lyKey || contrast(set.lyKey, c) >= 2.4)) || ways.find(text)
-    if (best && best !== ways[0]) { colour = best; if (bg !== 'paper') bg = 'flat' }
+    const ways = [colour || DIM, own.deep, own.flat, dimmed(a.h, clamp(a.s, 0, 0.6)), PAPER]
+    const score = (c) => Math.min(set.lyText ? contrast(set.lyText, c) / 3 : 9, set.lyKey ? contrast(set.lyKey, c) / 2.4 : 9)
+    const best = ways.find((c) => score(c) >= 1) || ways.reduce((x, c) => (score(c) > score(x) ? c : x))
+    if (best !== ways[0]) { colour = best; if (bg !== 'paper') bg = 'flat' }
   }
   const on = colour || DIM
   const light = luminance(on) > 0.2 // where black text starts to read better than white
-  const text = set.lyText || (light ? INK : style.id === 'film' ? '#ffe45c' : '#ffffff')
+  // (Before and between the lines, the cut-outs style writes on the background too.)
+  const text = (style.id === 'cut' && set.lyText && contrast(set.lyText, on) < 3 ? null : set.lyText) || (light ? INK : style.id === 'film' ? '#ffe45c' : '#ffffff')
   const key = set.lyKey || (style.plain ? text : readable(b.h, clamp(b.s + 0.2, 0.7, 1), light ? 0.42 : 0.62, on, light ? 3.2 : 4.5))
   return {
     bg,

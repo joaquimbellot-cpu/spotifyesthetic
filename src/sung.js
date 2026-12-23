@@ -10,18 +10,21 @@ const weight = (w) => 170 + 48 * Math.min(letters(w.text), 12)
 
 // When each word starts. `at` has the known moments; words that have the same
 // one (or none at all) were timed together and get a part of that time each.
-function spread(words, at, start, end, next) {
+// `gone` is when the next line comes up, at most a moment before `next`.
+function spread(words, at, start, end, next, gone) {
   const times = []
   for (let a = 0, b; a < words.length; a = b) {
     const t = at ? at[a] : start
     for (b = a + 1; b < words.length && (!at || at[b] <= t); b++);
     const sum = words.slice(a, b).reduce((n, w) => n + weight(w), 0)
     const till = b < words.length ? at[b] : at && end > t ? end : null
-    const use = till === null ? Math.min(Math.max(300, next - t) * 0.88, sum * 1.15) : till - t
+    const use = till === null ? Math.min(Math.max(300, (at ? gone : next) - t) * 0.88, sum * 1.15) : till - t
     let x = t
     for (let k = a; k < b; k++) { times.push(x); x += (weight(words[k]) / sum) * use }
     if (b === words.length) times.end = x
   }
+  // Every word gets its turn before the next line takes over.
+  for (let k = words.length - 1, by = gone - 150; at && k >= 0 && times[k] > by; k--, by -= 70) times[k] = Math.max(start, by)
   return times
 }
 
@@ -40,7 +43,7 @@ export function buildSong(lines) {
     const ws = sungWords(text)
     const at = l.bits?.length === ws.length ? l.bits : l.at && ws.map((w) => l.at[w.tok])
     const known = at?.length && at.every(Number.isFinite) ? at.map((x) => l.time + x) : null
-    const times = spread(ws, known, l.time, l.end, next)
+    const times = spread(ws, known, l.time, l.end, next, all[i + 1]?.show ?? next)
     const words = ws.map((w, k) => ({ text: w.text, glue: w.glue, t: times[k], d: Math.min(1400, Math.max(90, (times[k + 1] ?? Math.max(l.at && l.end ? l.end : known ? next : times.end, times[k] + 200)) - times[k])) }))
     const show = l.show ?? (ws.length ? Math.min(l.time, Math.max(l.time - 400, over + 60)) : l.time)
     over = Math.max(over, ws.length ? Math.max(times.at(-1), Math.min(times.end, next)) : l.time)
