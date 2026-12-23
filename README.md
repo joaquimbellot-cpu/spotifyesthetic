@@ -1,13 +1,23 @@
 # Aesthetic Player
 
-A Spotify music player for your computer (Linux, Windows or Mac) with two modes:
+A Spotify music player for your computer (Linux, Windows or Mac) with three screens:
 
 - **Aesthetic**: a big clock, your playlists, a floating album card, synced lyrics where each word lights up as it's sung, a frosted playback bar, and the song's music video playing behind everything.
 - **Focus**: a calm screen with a focus timer (25/5, 50/10 or 90/15 minutes, a long break every 4 sessions, **T** to start or pause), a line for what you're working on, and a quiet music strip. "Quiet breaks" pauses the music during breaks.
+- **Lyrics**: nothing but the words, full screen, lit one by one as they're sung. Press **K** to open it and **K** or **Esc** to go back. The buttons fade away when the mouse rests.
 
 Press **L** (or **/**) to open your library: search songs, artists, albums and playlists, see what you played recently, and browse your playlists by cover. Press **F** to switch between Aesthetic and Focus. **Space** plays or pauses, and the **arrow keys** skip. Your keyboard's media keys work too.
 
 **Up next** (on the left, next to **Playlist**) shows which songs are coming. To line a song up without stopping the music, point at it and press **+**, in a playlist, your library or the search results (**Shift + Enter** adds the top result). The bar at the bottom has shuffle and repeat.
+
+### The lyrics screen
+
+Press **S** there (or **Lyric style**) to choose how the words are shown, with the song still playing next to it. Point at a style to see it move.
+
+- **Style**: Edit, One by one, Poster, Karaoke, Wall, Messages, Typewriter, Notebook, Cut-out, Neon, Constellation, Wheel, Tunnel and Subtitles. **Match each song** picks the one that suits the song's mood.
+- **Text**: size, font and capitals.
+- **Colours**: the words, the highlighted word and the background (the album cover, a colour, black, or the music video if you've added a YouTube key). On **Auto** they come from the album cover.
+- **Timing**: move the words earlier or later, for this song or for all of them, and keep the computer's screen on while music plays.
 
 Playing music needs **Spotify Premium**.
 

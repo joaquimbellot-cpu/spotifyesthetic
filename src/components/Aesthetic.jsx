@@ -8,7 +8,7 @@ import { Queue } from './Queue.jsx'
 import { VideoBg } from './VideoBg.jsx'
 import { hasYoutubeKey } from '../youtube.js'
 
-export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, queueProps, windowShown }) {
+export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, toLyrics, queueProps, windowShown }) {
   // Video layout on/off. While the next song's video is being found or loaded,
   // keep the layout as it is, so it doesn't jump back and forth between songs.
   const [mvOn, setMvOn] = useState(false)
@@ -47,6 +47,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
           <Clock />
           <div className="tools">
             <ConnBadge p={p} output={set.output} />
+            <button className="chip" onClick={toLyrics}>Lyrics · K</button>
             <button className="chip" onClick={toFocus}>Focus mode · F</button>
             <button className="chip" onClick={openSettings}>Style</button>
           </div>

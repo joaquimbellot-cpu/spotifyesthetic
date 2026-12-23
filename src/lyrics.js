@@ -142,6 +142,18 @@ export function lineAt(lines, ms, early) {
   return i
 }
 
+// When a line should be on screen. With word timing it comes up a little before
+// it is sung, as soon as the line before it is over, to give time to read it.
+const EARLY = 700
+export function showTimes(lines) {
+  return lines.map((l, i) => {
+    if (!l.at) return l
+    const prev = lines[i - 1]
+    const free = prev?.at ? Math.max(prev.end ?? 0, prev.time + prev.at.at(-1) + 350) : l.time
+    return { ...l, show: Math.min(l.time, Math.max(l.time - EARLY, free)) }
+  })
+}
+
 // How much earlier (ms) you've set a song's lyrics to come, or later (below 0).
 // About one song in ten was timed carelessly by whoever sent it in.
 const NUDGE = 'lyrics-nudge'

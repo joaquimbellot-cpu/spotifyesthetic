@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { getLyrics, getNudge, lineAt, setNudge } from '../lyrics.js'
-import { LEAD, STAGGER, VIBES, getGenres, getPick, lyricSignals, readArt, scoreVibe, setPick, vibeColors } from '../vibe.js'
+import { lineAt, showTimes } from '../lyrics.js'
+import { LEAD, STAGGER, VIBES, getPick, setPick, vibeColors } from '../vibe.js'
+import { useLyrics, useVibe } from '../useLyrics.js'
 
 const wordClass = (k, n) => `w${n > 2 && k % 3 === 1 ? ' s' : ''}${n > 1 && k === n - 1 ? ' k' : ''}`
 
@@ -51,36 +52,6 @@ const SungLine = memo(function SungLine({ line, now, wake, ghost, lead }) {
 // How far back (ms) the song must go before a word or line is taken away again.
 const BACK = 400
 
-// When a line should be on screen. With word timing it comes up a little before
-// it is sung, as soon as the line before it is over, to give time to read it.
-const EARLY = 700
-function showTimes(lines) {
-  return lines.map((l, i) => {
-    if (!l.at) return l
-    const prev = lines[i - 1]
-    const free = prev?.at ? Math.max(prev.end ?? 0, prev.time + prev.at.at(-1) + 350) : l.time
-    return { ...l, show: Math.min(l.time, Math.max(l.time - EARLY, free)) }
-  })
-}
-
-// Works out the song's vibe once its lyrics are in: lyrics + cover colours +
-// artist genres. Keeps the last song's look until the new one is known, so
-// the style doesn't flash back to the default between songs.
-function useVibe(track, ly, on) {
-  const [v, setV] = useState(null)
-  useEffect(() => {
-    if (!on || !track || !ly) return
-    let live = true
-    Promise.all([readArt(track.thumb || track.image), getGenres(track)]).then(([art, genres]) => {
-      if (!live) return
-      const r = scoreVibe({ lyr: lyricSignals(ly), art, genres, title: track.name })
-      setV({ uri: track.uri, ...r, art })
-    })
-    return () => { live = false }
-  }, [on, track?.uri, ly])
-  return on ? v : null
-}
-
 // Small tag that says which vibe the lyrics are showing; click it to pick
 // another one for this song (remembered), go back to the automatic guess, or
 // move this song's lyrics a bit earlier or later when they don't fit the singing.
@@ -120,30 +91,14 @@ function VibeTag({ uri, auto, pick, onPick, nudge, onNudge, vibes }) {
 // Big synced lyrics. It checks the song position ten times a second but only
 // re-renders when the line changes, so it stays light.
 export function Lyrics({ p, edit, offsetMs = 0, vibeOn = true }) {
-  const [ly, setLy] = useState(null)
+  const { ly, nudge, changeNudge } = useLyrics(p)
   const [state, setState] = useState({ lines: null, i: -1, prev: -1, at: 0 })
   const [pick, setPickState] = useState(null)
-  const [nudge, setNudgeState] = useState(0)
   const pRef = useRef(p)
   pRef.current = p
   const auto = useVibe(p.track, ly, vibeOn)
 
-  useEffect(() => {
-    let live = true
-    setLy(null)
-    setPickState(p.track ? getPick(p.track.uri) : null)
-    setNudgeState(p.track ? getNudge(p.track.uri) : 0)
-    getLyrics(p.track).then((r) => live && setLy(r))
-    return () => { live = false }
-  }, [p.track?.uri])
-
-  // Fetch the next song's lyrics while this one plays, so they're there from its
-  // first word. (Not right away: while you're skipping, it isn't the next one.)
-  useEffect(() => {
-    if (!p.upcoming?.duration) return
-    const id = setTimeout(() => getLyrics(p.upcoming), 5000)
-    return () => clearTimeout(id)
-  }, [p.upcoming?.uri])
+  useEffect(() => { setPickState(p.track ? getPick(p.track.uri) : null) }, [p.track?.uri])
 
   // While the words pop in one by one there is nothing to read ahead, so lines
   // only change on time; with the faint line behind, they come a little early.
@@ -178,7 +133,7 @@ export function Lyrics({ p, edit, offsetMs = 0, vibeOn = true }) {
   const tag = p.track && (
     <VibeTag uri={p.track.uri} auto={autoNow} pick={pick} vibes={vibeOn} nudge={nudge}
       onPick={(k) => { setPick(p.track.uri, k); setPickState(k) }}
-      onNudge={ly?.lines.length ? (ms) => { setNudge(p.track.uri, ms); setNudgeState(ms) } : null} />
+      onNudge={ly?.lines.length ? changeNudge : null} />
   )
 
   if (!p.track) return <section className="lyrics" />

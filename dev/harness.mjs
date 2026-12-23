@@ -6,7 +6,8 @@
 //   const { page, close } = await open({ settings: { mode: 'foc' }, songMs: 20000 })
 //
 // Options go to fake-spotify.js (songMs, position, index, playing, paused, words,
-// lyrics, liked, playlists, settings…), plus: dist, width, height, scale.
+// lyrics, lines, liked, playlists, settings…), plus: dist, width, height,
+// scale, record (a folder to save a video of the run in).
 import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
 import { readFileSync, existsSync, statSync } from 'node:fs'
@@ -37,10 +38,10 @@ function cover(n, size) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="hsl(${h} 75% ${l}%)"/><stop offset="1" stop-color="hsl(${h2} 80% ${l - 14}%)"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><circle cx="${30 + (n * 13) % 40}" cy="${35 + (n * 7) % 30}" r="${16 + (n % 4) * 5}" fill="hsl(${h2} 90% 72%)" opacity=".85"/><path d="M0 ${70 + n % 12} Q 30 ${52 + n % 20} 60 ${72 - n % 9} T 100 66 V100 H0Z" fill="hsl(${h} 60% 14%)" opacity=".8"/></svg>`
 }
 
-export async function open({ dist = path.join(HERE, '..', 'dist'), width = 1440, height = 900, scale = 1, ...fake } = {}) {
+export async function open({ dist = path.join(HERE, '..', 'dist'), width = 1440, height = 900, scale = 1, record, ...fake } = {}) {
   const web = await serve(path.resolve(dist))
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] })
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale })
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, ...(record ? { recordVideo: { dir: record, size: { width, height } } } : null) })
   const cors = { 'access-control-allow-origin': '*' }
   let sdkDown = Boolean(fake.sdkDown)
   await ctx.route((u) => u.origin !== web.url, async (route) => {
@@ -57,7 +58,7 @@ export async function open({ dist = path.join(HERE, '..', 'dist'), width = 1440,
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED/.test(m.text())) errors.push(m.text()) })
   await page.addInitScript({ content: `window.__fakeOptions=${JSON.stringify(fake)};\n${readFileSync(path.join(HERE, 'fake-spotify.js'), 'utf8')}` })
   await page.goto(web.url)
-  return { page, ctx, browser, errors, url: web.url, setSdkDown: (v) => { sdkDown = v }, close: async () => { await browser.close(); web.stop() } }
+  return { page, ctx, browser, errors, url: web.url, setSdkDown: (v) => { sdkDown = v }, close: async () => { await ctx.close(); await browser.close(); web.stop() } }
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

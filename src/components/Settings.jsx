@@ -4,12 +4,12 @@ import { getOwnYoutubeKey, setOwnYoutubeKey } from '../config.js'
 
 const CLK = ['#5b9bff', '#c6ff3a', '#ff6b9a', '#f2f2f2', '#b18cff', '#ffb84d']
 
-function Toggle({ label, on, onClick }) {
+export function Toggle({ label, on, onClick }) {
   return <div className="opt"><span>{label}</span><button className={`tog${on ? ' on' : ''}`} onClick={onClick} aria-label={label} aria-pressed={on} /></div>
 }
 
 // Seconds, up or down a step at a time.
-function Step({ label, k, by, set, setSet, earlier, later }) {
+export function Step({ label, k, by, set, setSet, earlier, later }) {
   const v = set[k]
   const move = (d) => setSet((s) => ({ ...s, [k]: +(s[k] + d).toFixed(1) }))
   return (

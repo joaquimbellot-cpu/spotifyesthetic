@@ -6,6 +6,7 @@ import { useAccent, useLoad, useStored, useWindowShown } from './util.js'
 import { Login } from './components/Login.jsx'
 import { Aesthetic } from './components/Aesthetic.jsx'
 import { Focus } from './components/Focus.jsx'
+import { LyricsMode } from './components/LyricsMode.jsx'
 import { Settings } from './components/Settings.jsx'
 import { Library } from './components/Library.jsx'
 import { UpNote } from './components/UpNext.jsx'
@@ -13,11 +14,13 @@ import { useUpNext } from './useUpNext.js'
 import { PlaylistBarEditor, barPlaylists } from './components/PlaylistBar.jsx'
 import { useFocusTimer } from './focusTimer.js'
 import { useTopbar } from './topbar.js'
+import { LYRIC_DEFAULTS } from './lyricStyles.js'
 
 const DEFAULTS = {
   mode: 'aes', clock: '#5b9bff', glow: true, lyrics: true, video: true, videoOffset: 0, videoSharp: false,
   editStyle: false, vibe: true, lyricsDelay: 0, focusClock: true, output: 'app', playlist: null,
   barOrder: null, barHidden: [],
+  ...LYRIC_DEFAULTS,
 }
 
 export default function App() {
@@ -58,6 +61,7 @@ function Player({ onLogout }) {
   const [showSet, setShowSet] = useState(false)
   const [showLib, setShowLib] = useState(false)
   const [showBar, setShowBar] = useState(false)
+  const [lyPanel, setLyPanel] = useState(false)
   const [rec, setRec] = useStored('recent-picks', { list: [] })
   const addRecent = useCallback((r) => setRec((o) => ({ list: [r, ...o.list.filter((x) => x.uri !== r.uri)].slice(0, 10) })), [setRec])
   const [liked, setLiked] = useState(false)
@@ -109,7 +113,11 @@ function Player({ onLogout }) {
     try { await (was ? unsave(p.track.uri) : save(p.track.uri)) } catch { setLiked(was) }
   }, [liked, p.track])
 
-  const flipMode = useCallback(() => setSet((s) => ({ ...s, mode: s.mode === 'foc' ? 'aes' : 'foc' })), [setSet])
+  const goMode = useCallback((mode) => setSet((s) => ({ ...s, mode, ...(mode === 'lyr' && s.mode !== 'lyr' ? { lyBack: s.mode } : null) })), [setSet])
+  const flipMode = () => goMode(set.mode === 'foc' ? 'aes' : 'foc')
+  // The lyrics screen: the same key takes you there and back to where you were.
+  const inLyrics = set.mode === 'lyr'
+  const leaveLyrics = () => { setLyPanel(false); goMode(set.lyBack === 'foc' ? 'foc' : 'aes') }
 
   useEffect(() => {
     const onKey = (e) => {
@@ -120,8 +128,10 @@ function Player({ onLogout }) {
       else if (e.key === 'ArrowLeft') p.prev()
       else if (e.key === 'f' || e.key === 'F') flipMode()
       else if ((e.key === 't' || e.key === 'T') && set.mode === 'foc') timer.toggle()
+      else if (e.key === 'k' || e.key === 'K') inLyrics ? leaveLyrics() : goMode('lyr')
+      else if (inLyrics && (e.key === 's' || e.key === 'S')) setLyPanel((o) => !o)
       else if (e.key === 'l' || e.key === 'L' || e.key === '/') { e.preventDefault(); setShowLib(true) }
-      else if (e.key === 'Escape') { if (showSet) setShowSet(false) }
+      else if (e.key === 'Escape') { if (showSet) setShowSet(false); else if (lyPanel) setLyPanel(false); else if (inLyrics) leaveLyrics() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -144,9 +154,12 @@ function Player({ onLogout }) {
   return (
     <>
       <div className="view" hidden={!windowShown}>
-        {set.mode === 'foc'
+        {inLyrics ? (
+          <LyricsMode p={p} set={set} setSet={setSet} panel={lyPanel} setPanel={setLyPanel} leave={leaveLyrics} toFocus={() => goMode('foc')} toAes={() => goMode('aes')}
+            liked={liked} toggleLike={toggleLike} windowShown={windowShown} />
+        ) : set.mode === 'foc'
           ? <Focus p={p} set={set} setSet={setSet} timer={timer} toAes={flipMode} queueProps={queueProps} />
-          : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} queueProps={queueProps} windowShown={windowShown} />}
+          : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} toLyrics={() => goMode('lyr')} queueProps={queueProps} windowShown={windowShown} />}
       </div>
       {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} up={up} />}
       <UpNote note={up.note} quiet={!showLib} close={up.clearNote} />

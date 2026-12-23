@@ -130,7 +130,9 @@
     const mk = (ms) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${((ms % 60000) / 1000).toFixed(2).padStart(5, '0')}`
     const lines = []
     for (let t = 1000, k = 0; t < SONG_MS - 3000; t += 3000, k++) {
-      const text = LINES[k % LINES.length], w = text.split(' ')
+      const all = opt.lines || LINES // your own lines; '' = nobody sings for 3 s
+      const text = all[k % all.length], w = text.split(' ')
+      if (!text) continue
       // Uneven on purpose: real singing isn't evenly spaced.
       let at = t
       const words = w.map((x, j) => { const d = 120 + ((j * 7 + k * 3) % 5) * 90; const o = { text: x + ' ', start_ms: at, end_ms: at + d }; at += d + 20; return o })

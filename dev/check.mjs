@@ -4,6 +4,8 @@
 import { open, sleep } from './harness.mjs'
 import { arrange } from '../src/upnext.js'
 import { readLyricsfile, wordLines } from '../src/lyrics.js'
+import { buildSong, placeAt, splitLines } from '../src/sung.js'
+import { STYLES, contrast, lookFor } from '../src/lyricStyles.js'
 
 const results = []
 const is = (name, got, want = true) => {
@@ -153,7 +155,133 @@ const CHECKS = {
     is('no errors in Up next', errors, [])
     await close()
   },
+  // The lyrics-only screen: getting there and back, and its settings.
+  async lyricsScreen() {
+    const { page, errors, close } = await open({ position: 33300, settings: { mode: 'foc' } })
+    await ready(page)
+    await page.keyboard.press('k'); await page.waitForSelector('#lyr .ls .wd.on')
+    is('K opens a screen with only the lyrics', await page.evaluate(() => ['.queue', '.clock', '.card', '.ring', '.task'].filter((x) => document.querySelector(x))), [])
+    is('the buttons fade when the mouse rests', await until(page, () => document.querySelector('#lyr.idle') && getComputedStyle(document.querySelector('.lybar')).opacity === '0'))
+    await page.mouse.move(400, 300); await page.mouse.move(420, 320)
+    is('and come back when it moves', await until(page, () => !document.querySelector('#lyr.idle') && getComputedStyle(document.querySelector('.lybar')).opacity === '1'))
+    await page.keyboard.press('s')
+    is('S opens the settings, with a preview of every style', await page.locator('.lytile').count(), STYLES.length)
+    await page.getByRole('button', { name: 'Poster' }).click()
+    is('picking a style shows it at once', await until(page, () => document.querySelector('.lystage .ls-poster')))
+    await page.getByRole('tab', { name: 'Text' }).click()
+    const wide = () => page.evaluate(() => Math.round(document.querySelector('.lystage .ls .line').offsetHeight))
+    await page.keyboard.press('ArrowRight')
+    is('the arrow keys move between the tabs, not between songs', [await page.getByRole('tab', { selected: true }).innerText(), await page.evaluate(() => window.fake.st.i)], ['Colours', 0])
+    await page.getByRole('button', { name: 'Highlight colour #ff4d4d' }).click(); await page.getByRole('button', { name: 'Black', exact: true }).click()
+    is('colours change', await page.evaluate(() => [document.querySelector('.lystage .ls').style.getPropertyValue('--k'), document.querySelector('.lybg').className]), ['#ff4d4d', 'lybg b-black'])
+    await page.getByRole('tab', { name: 'Text' }).click(); await page.getByLabel('Lyrics size').fill('60'); await page.getByRole('button', { name: 'Handwriting' }).click()
+    is('size and font change', await until(page, () => { const l = document.querySelector('.lystage .ls'); return l.style.getPropertyValue('--size') === '0.6' && getComputedStyle(l.querySelector('.line')).fontFamily.startsWith('Caveat') }))
+    is('the text still has a size', await wide(), (x) => x > 40)
+    await page.getByRole('tab', { name: 'Timing' }).click(); await page.getByRole('button', { name: 'Earlier', exact: true }).click()
+    is('timing can be moved here too', await page.evaluate(() => localStorage.getItem('lyrics-nudge')), '{"spotify:track:t0":100}')
+    await page.reload(); await page.waitForSelector('#lyr .ls')
+    is('all of it is remembered', await page.evaluate(() => { const l = document.querySelector('.ls'); return [l.className.includes('ls-poster'), l.style.getPropertyValue('--size'), l.style.getPropertyValue('--k')] }), [true, '0.6', '#ff4d4d'])
+    await page.keyboard.press('s'); await page.keyboard.press('Escape')
+    is('Esc closes the settings first', await page.evaluate(() => [Boolean(document.querySelector('.lypanel')), Boolean(document.querySelector('#lyr'))]), [false, true])
+    await page.keyboard.press('Escape')
+    is('and then goes back to where you were', await until(page, () => document.querySelector('#foc')))
+    await page.keyboard.press('k'); await page.keyboard.press('s'); await page.getByRole('button', { name: 'Match each song' }).click()
+    is('a style can be picked by the song', await until(page, () => /song, so: /.test(document.querySelector('.lyauto.on')?.innerText)))
+    await page.keyboard.press('Escape'); await page.keyboard.press('ArrowRight')
+    is('the next song shows its own name first', await until(page, () => document.querySelector('.intro b')?.innerText.toLowerCase().includes('night swim')))
+    is('no errors on the lyrics screen', errors, [])
+    await close()
+  },
+  // Every style, with an ordinary line and with awkward ones: all the words that
+  // are being sung can be seen, whole, inside the window.
+  async lyricStyles() {
+    const LINES = ['The lamps along the river start to glow', 'Supercalifragilisticexpialidocious', 'I keep on driving through the night until the city lights are nothing but a memory in the mirror and I think of you again', 'Oh', '', '', '', 'Hey']
+    // Moments: the end of line 1, line 2, the middle of 3, and 4.
+    const looks = async (width, height, extra) => {
+      const { page, errors, close } = await open({ width, height, lines: LINES, paused: true, position: 3100, settings: { mode: 'lyr', video: false, ...extra } })
+      await page.waitForSelector('#lyr .ls .wd'); await page.evaluate(() => document.fonts.ready)
+      const bad = []
+      for (const st of STYLES) {
+        await page.keyboard.press('s'); await page.getByRole('button', { name: st.name, exact: true }).click(); await page.keyboard.press('s')
+        for (const at of [3100, 5500, 9900, 10150]) {
+          await page.evaluate((ms) => { window.fake.setPos(ms); window.fake.emit() }, at)
+          await sleep(at === 3100 ? 700 : 480)
+          const r = await page.evaluate(() => {
+            const box = document.querySelector('.lystage .ls').getBoundingClientRect()
+            let now = [...document.querySelectorAll('.ls .wd.on, .ls-wheel .wd.now, .ls-deep .wd:last-child')].filter((w) => !w.closest('.out') && (!w.closest('.ls-wall') || w.closest('.now')))
+            if (document.querySelector('.lystage .ls-wall, .lystage .ls-chat')) now = now.slice(-1) // these scroll: only the word being sung has to be there
+            const cut = now.filter((w) => { const b = (w.querySelector('span') || w).getBoundingClientRect(); return b.width < 1 || b.left < box.left - 2 || b.right > box.right + 2 || b.top < box.top - 2 || b.bottom > box.bottom + 2 })
+            return [now.length, cut.map((w) => w.textContent)]
+          })
+          if (!r[0] || r[1].length) bad.push([st.id, at, ...r])
+        }
+      }
+      is(`${STYLES.length} styles, ${width}×${height}${extra ? ', large text in a wide font' : ''}: nothing is missing or cut off`, bad, [])
+      is('and no errors', errors, [])
+      await close()
+    }
+    await Promise.all([looks(1440, 900), looks(700, 900), looks(1440, 900, { lySize: 150, lyFont: 'Unbounded', lyCase: 'uppercase' })])
+  },
+  // Words light up when they're sung, in a style that waits for the first word
+  // and in one that shows the line early.
+  async lyricTiming() {
+    await Promise.all([['edit', 80], ['sing', 0]].map(async ([id, lead]) => {
+      const { page, close } = await open({ position: 500, settings: { mode: 'lyr', lyStyle: id, video: false } })
+      await page.waitForSelector('.ls')
+      const seen = await page.evaluate(async () => {
+        const out = [], had = new Map(), end = performance.now() + 9000
+        while (performance.now() < end) {
+          const words = [...document.querySelectorAll('.ls .line:not(.out) .wd')]
+          const id = words.map((w) => w.textContent).join(' '), on = words.filter((w) => w.classList.contains('on')).length
+          for (let k = had.get(id) || 0; k < on; k++) out.push([id, k, window.fake.position()])
+          had.set(id, on)
+          await new Promise((r) => setTimeout(r, 8))
+        }
+        return out
+      })
+      const L = ['The lamps along the river start to glow', 'I count the windows on the way back home', 'Your coat is still hanging by the door', 'And every road is quiet in the rain']
+      const off = []
+      for (const [text, k, at] of seen) {
+        const l = L.indexOf(text)
+        if (l < 1) continue
+        let t = 1000 + l * 3000
+        for (let j = 0; j < k; j++) t += 140 + ((j * 7 + l * 3) % 5) * 90
+        off.push(at - (t - lead))
+      }
+      off.sort((a, b) => a - b)
+      is(`${id}: ${off.length} words lit on time (middle ${Math.round(off[off.length >> 1])} ms, worst ${Math.round(off.at(-1))} ms)`, off, (x) => x.length > 15 && x[0] > -60 && x[x.length >> 1] < 60 && x.at(-1) < 200)
+      await page.keyboard.press(' '); await sleep(300)
+      const count = () => page.evaluate(() => document.querySelectorAll('.ls .wd.on').length)
+      const a = await count(); await sleep(900)
+      is(`${id}: words wait while the music is paused`, await count(), a)
+      await close()
+    }))
+  },
+  async lyricsScreenEmpty() {
+    const none = await open({ lyrics: 'none', settings: { mode: 'lyr' } })
+    is('a song without lyrics says so', await until(none.page, () => document.querySelector('.lynote')?.innerText.includes('No lyrics found')))
+    is('no errors without lyrics', none.errors, [])
+    await none.close()
+    const idle = await open({ playing: false, settings: { mode: 'lyr' } })
+    is('with nothing playing it says how to start', await until(idle.page, () => document.querySelector('.lynote')?.innerText.includes('Press L')))
+    await idle.close()
+  },
   async pieces() {
+    const lrc = buildSong([{ time: 0, text: 'one two three' }, { time: 3000, text: '' }, { time: 9000, text: '♪' }, { time: 12000, text: 'four' }])
+    is('no word timing: words are spread over their line', lrc[0].words.map((w) => w.t), (t) => t[0] === 0 && t[1] > 100 && t[2] > t[1] && t[2] < 2700)
+    is('♪ and empty lines count as a break', lrc.map((l) => l.rest), [false, true, true, false])
+    const long = buildSong([{ time: 0, text: Array.from({ length: 23 }, (_, k) => `w${k}`).join(' ') }, { time: 9000, text: 'end' }])
+    const parts = splitLines(long, 9)
+    is('long lines are split without losing a word', [parts.map((l) => l.words.length), parts.flatMap((l) => l.words.map((w) => w.text)).length, parts.map((l) => l.from)], [[8, 7, 8, 1], 24, [0, 8, 15, 23]])
+    let wrong = 0
+    for (let t = 0; t < 10000; t += 37) { const a = placeAt(long, t), b = placeAt(parts, t); if (long[a.i].from + a.k !== parts[b.i].from + b.k) wrong++ }
+    is('and stay on time', wrong, 0)
+    const dull = []
+    for (let h = 0; h < 360; h += 15) for (const s of [0.1, 0.5, 1]) for (const st of STYLES) for (const lyBg of [null, 'black', 'colour']) {
+      const l = lookFor(st, { lyBg, lyBgColour: null }, { colors: [{ h, s, l: 0.5 }, { h: h + 60, s, l: 0.5 }] }), on = l.colour || '#1b1c22'
+      if (contrast(l.text, on) < 4.5 || contrast(l.key, on) < 3 || contrast(l.onKey, l.key) < 4) dull.push([st.id, h, s, lyBg])
+    }
+    is('words can be read on every cover’s colours', dull, [])
     const t = (n) => ({ uri: n, name: n, artists: [{ name: 'x' }] })
     const order = [...'abcdefgh'].map(t)
     is('Up next: added songs, then the playlist, no second round', (({ mine, rest, end }) => [mine.map((x) => x.uri).join(''), rest.map((x) => x.uri).join(''), end])(arrange({ queue: [...'zcdefghabc'].map(t), added: [t('z')], base: [t('b')], order })), ['z', 'cdefgh', true])

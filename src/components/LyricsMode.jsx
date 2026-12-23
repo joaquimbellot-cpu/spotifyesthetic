@@ -1,0 +1,141 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { BgArt } from './BgArt.jsx'
+import { Buttons, ConnBadge, Progress } from './Controls.jsx'
+import { Icon } from './Icons.jsx'
+import { LyricStage } from './LyricStage.jsx'
+import { LyricStylePanel } from './LyricStylePanel.jsx'
+import { VideoBg } from './VideoBg.jsx'
+import { AUTO, FONTS, lookFor, styleOf } from '../lyricStyles.js'
+import { buildSong } from '../sung.js'
+import { useLyrics, useVibe } from '../useLyrics.js'
+import { getPick, readArt, VIBES } from '../vibe.js'
+import { hasYoutubeKey } from '../youtube.js'
+
+const NO_LINES = []
+
+// True once the mouse and keyboard have been still for a while.
+function useIdle(ms) {
+  const [idle, setIdle] = useState(false)
+  useEffect(() => {
+    let id
+    const wake = () => { setIdle(false); clearTimeout(id); id = setTimeout(() => setIdle(true), ms) }
+    const on = ['pointermove', 'pointerdown', 'keydown', 'focusin']
+    wake()
+    for (const e of on) window.addEventListener(e, wake)
+    return () => { clearTimeout(id); for (const e of on) window.removeEventListener(e, wake) }
+  }, [ms])
+  return idle
+}
+
+// Keeps the computer from turning the screen off while you're reading along.
+function useScreenOn(on) {
+  useEffect(() => {
+    if (!on || !navigator.wakeLock) return
+    let lock = null, live = true
+    // The browser drops it whenever the window is hidden, so ask again after.
+    const get = () => {
+      if (document.visibilityState !== 'visible') return
+      navigator.wakeLock.request('screen').then((l) => { if (live) { lock?.release(); lock = l } else l.release() }).catch(() => {})
+    }
+    get()
+    document.addEventListener('visibilitychange', get)
+    return () => { live = false; document.removeEventListener('visibilitychange', get); lock?.release().catch(() => {}) }
+  }, [on])
+}
+
+function useFullscreen() {
+  const [full, setFull] = useState(Boolean(document.fullscreenElement))
+  useEffect(() => {
+    const f = () => setFull(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', f)
+    return () => document.removeEventListener('fullscreenchange', f)
+  }, [])
+  const flip = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())?.catch?.(() => {}) }
+  return [full, flip]
+}
+
+function useArt(url) {
+  const [art, setArt] = useState(null)
+  useEffect(() => {
+    let live = true
+    readArt(url).then((a) => live && setArt(a))
+    return () => { live = false }
+  }, [url])
+  return art
+}
+
+// Only the lyrics, full screen. Everything else fades away when the mouse
+// rests; the panel on the right changes how the words are shown.
+export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, toAes, liked, toggleLike, windowShown }) {
+  const t = p.track
+  const { ly, nudge, changeNudge } = useLyrics(p)
+  const pRef = useRef(p)
+  pRef.current = p
+  const offset = nudge - set.lyricsDelay * 1000
+  const now = useCallback(() => pRef.current.positionNow() + offset, [offset])
+  const wake = `${p.at}${p.paused}`
+  const song = useMemo(() => (ly?.lines.length ? buildSong(ly.lines) : NO_LINES), [ly])
+  const onSeek = useCallback((ms) => pRef.current.seek(Math.max(0, ms - offset)), [offset])
+
+  const art = useArt(t?.thumb || t?.image)
+  const auto = set.lyStyle === 'auto'
+  const guess = useVibe(t, ly, auto)
+  const vibe = auto ? (t && getPick(t.uri)) || guess?.vibe : null
+  const style = styleOf(auto ? AUTO[vibe] : set.lyStyle)
+  const look = useMemo(() => lookFor(style, set, art), [style, set.lyText, set.lyKey, set.lyBg, set.lyBgColour, art])
+  const font = useMemo(() => FONTS.find((f) => f.id === set.lyFont), [set.lyFont])
+  const title = useMemo(() => (t ? { name: t.name, artists: t.artists } : null), [t?.uri])
+
+  const idle = useIdle(2600) && !panel && Boolean(t) && !p.paused
+  const [full, flipFull] = useFullscreen()
+  useScreenOn(set.lyAwake && !p.paused && windowShown)
+
+  const video = look.bg === 'video' && hasYoutubeKey() && windowShown
+  let note = null
+  if (!t) note = 'Nothing is playing. Press L to pick music.'
+  else if (ly && !song.length) note = ly.plain ? null : 'No lyrics found for this song'
+
+  return (
+    <main id="lyr" className={`${idle ? 'idle' : ''}${panel ? ' withpanel' : ''}`} aria-label="Lyrics">
+      <div className={`lybg b-${look.bg}`} style={look.colour ? { background: look.colour, '--t': look.text } : undefined}>
+        {!look.colour && <BgArt src={t?.thumb || t?.image} />}
+        {video && <VideoBg p={p} offsetSec={set.videoOffset} sharp={set.videoSharp} />}
+        {!look.colour && <div className="lyshade" />}
+      </div>
+
+      <div className="lystage">
+        {song.length > 0 && <LyricStage style={style} song={song} now={now} wake={wake} look={look} size={set.lySize} font={font} textCase={set.lyCase} title={title} onSeek={onSeek} />}
+        {t && !ly && <LyricStage key="wait" style={style} song={NO_LINES} now={now} wake={wake} look={look} size={set.lySize} font={font} textCase={set.lyCase} title={title} />}
+        {ly?.plain && !song.length && (
+          <div className="lyplain" style={{ color: look.text }}><p className="muted">These lyrics have no timing, so they can't follow the song.</p>{ly.plain}</div>
+        )}
+        {note && <p className="lynote" style={{ color: look.text }}>{note}</p>}
+      </div>
+
+      <div className="lytop">
+        {(set.lyTitle || !idle) && t && <span className="lysong" style={idle ? { color: look.text } : undefined}><b>{t.name}</b> {t.artists}</span>}
+        <nav className="lyui">
+          <ConnBadge p={p} output={set.output} />
+          <button className="chip" onClick={() => setPanel(!panel)} aria-expanded={panel}>Lyric style · S</button>
+          <button className="chip" onClick={flipFull}>{full ? 'Leave full screen' : 'Full screen'}</button>
+          <button className="chip" onClick={toAes}>Aesthetic</button>
+          <button className="chip" onClick={toFocus}>Focus · F</button>
+          <button className="chip x" onClick={leave} aria-label="Close the lyrics screen" title="Close (Esc)">✕</button>
+        </nav>
+      </div>
+
+      <div className="lybar lyui">
+        <Buttons p={p} modes />
+        <Progress p={p} />
+        <button className={`like${liked ? ' on' : ''}`} onClick={toggleLike} aria-label="Like" disabled={!t}><Icon name="heart" /></button>
+      </div>
+
+      {panel && (
+        <LyricStylePanel set={set} setSet={setSet} close={() => setPanel(false)} art={art} style={style} look={look}
+          vibe={vibe && VIBES[vibe]?.label} timed={song.length ? song.some((l) => l.timed) : null}
+          nudge={nudge} onNudge={song.length ? changeNudge : null} />
+      )}
+      <p className="sr" aria-live="off">{t ? `Lyrics of ${t.name}` : ''}</p>
+    </main>
+  )
+}
