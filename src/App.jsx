@@ -2,20 +2,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getToken, handleCallback, isLoggedIn, logout } from './spotify/auth.js'
 import { getMe, getMyPlaylists, isSaved, save, unsave } from './spotify/api.js'
 import { usePlayer } from './spotify/usePlayer.js'
-import { useAccent, useStored, useWindowShown } from './util.js'
+import { useAccent, useLoad, useStored, useWindowShown } from './util.js'
 import { Login } from './components/Login.jsx'
 import { Aesthetic } from './components/Aesthetic.jsx'
 import { Focus } from './components/Focus.jsx'
+import { LyricsMode } from './components/LyricsMode.jsx'
 import { Settings } from './components/Settings.jsx'
 import { Library } from './components/Library.jsx'
+import { UpNote } from './components/UpNext.jsx'
+import { useUpNext } from './useUpNext.js'
 import { PlaylistBarEditor, barPlaylists } from './components/PlaylistBar.jsx'
 import { useFocusTimer } from './focusTimer.js'
 import { useTopbar } from './topbar.js'
+import { LYRIC_DEFAULTS } from './lyricStyles.js'
 
 const DEFAULTS = {
   mode: 'aes', clock: '#5b9bff', glow: true, lyrics: true, video: true, videoOffset: 0, videoSharp: false,
-  editStyle: false, vibe: true, focusClock: true, output: 'app', playlist: null,
+  editStyle: false, vibe: true, lyricsDelay: 0, focusClock: true, output: 'app', playlist: null,
   barOrder: null, barHidden: [],
+  ...LYRIC_DEFAULTS,
 }
 
 export default function App() {
@@ -56,6 +61,7 @@ function Player({ onLogout }) {
   const [showSet, setShowSet] = useState(false)
   const [showLib, setShowLib] = useState(false)
   const [showBar, setShowBar] = useState(false)
+  const [lyPanel, setLyPanel] = useState(false)
   const [rec, setRec] = useStored('recent-picks', { list: [] })
   const addRecent = useCallback((r) => setRec((o) => ({ list: [r, ...o.list.filter((x) => x.uri !== r.uri)].slice(0, 10) })), [setRec])
   const [liked, setLiked] = useState(false)
@@ -74,19 +80,31 @@ function Player({ onLogout }) {
   // Minimized or hidden for a while: stop drawing the screen (the music, the
   // timer and the mini player carry on), which frees what it takes to draw it.
   const windowShown = useWindowShown()
+  const up = useUpNext(p, windowShown && !showLib)
 
-  useEffect(() => {
-    getMe().then(setMe).catch(() => {})
-    getMyPlaylists().then((pls) => {
-      setPlaylists(pls)
-      setSet((s) => (s.playlist && pls.some((x) => x.id === s.playlist) ? s : { ...s, playlist: barPlaylists(pls, s.barOrder, s.barHidden)[0]?.id || pls[0]?.id || null }))
-    }).catch((e) => console.error(e))
-  }, [])
+  useLoad(async (live) => { const x = await getMe(); if (live()) setMe(x) })
+  useLoad(async (live) => {
+    const pls = await getMyPlaylists()
+    if (!live()) return
+    setPlaylists(pls)
+    setSet((s) => (s.playlist && pls.some((x) => x.id === s.playlist) ? s : { ...s, playlist: barPlaylists(pls, s.barOrder, s.barHidden)[0]?.id || pls[0]?.id || null }))
+  })
 
   useEffect(() => {
     setLiked(false)
-    if (p.track?.uri) isSaved(p.track.uri).then(setLiked).catch(() => {})
+    if (!p.track?.uri) return
+    let live = true // skipping quickly: an answer about an earlier song doesn't count
+    isSaved(p.track.uri).then((v) => live && setLiked(v)).catch(() => {})
+    return () => { live = false }
   }, [p.track?.uri])
+
+  // Notes like "Lost the connection for a moment" go away by themselves; the
+  // one that says the app can't play here stays until you've dealt with it.
+  useEffect(() => {
+    if (!p.sdkError || p.inAppFailed) return
+    const id = setTimeout(p.clearError, 8000)
+    return () => clearTimeout(id)
+  }, [p.sdkError, p.inAppFailed])
 
   const toggleLike = useCallback(async () => {
     if (!p.track) return
@@ -95,18 +113,43 @@ function Player({ onLogout }) {
     try { await (was ? unsave(p.track.uri) : save(p.track.uri)) } catch { setLiked(was) }
   }, [liked, p.track])
 
-  const flipMode = useCallback(() => setSet((s) => ({ ...s, mode: s.mode === 'foc' ? 'aes' : 'foc' })), [setSet])
+  const goMode = useCallback((mode) => setSet((s) => ({ ...s, mode, ...(mode === 'lyr' && s.mode !== 'lyr' ? { lyBack: s.mode } : null) })), [setSet])
+  const flipMode = () => goMode(set.mode === 'foc' ? 'aes' : 'foc')
+  // The lyrics screen: the same key takes you there and back to where you were.
+  const inLyrics = set.mode === 'lyr'
+  const leaveLyrics = () => { setLyPanel(false); goMode(set.lyBack === 'foc' ? 'foc' : 'aes') }
+
+  // Going from button to button with Tab, or using the mouse?
+  const tabbing = useRef(false)
+  useEffect(() => {
+    const mouse = () => { tabbing.current = false }
+    window.addEventListener('pointerdown', mouse, true)
+    return () => window.removeEventListener('pointerdown', mouse, true)
+  }, [])
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target?.closest?.('input,select,textarea') || e.metaKey || e.ctrlKey || showLib || showBar) return
-      if (e.key === ' ') { e.preventDefault(); p.toggle() }
+      if (e.key === 'Tab') tabbing.current = true
+      if (e.metaKey || e.ctrlKey || e.altKey || showLib || showBar) return
+      const at = (sel) => e.target?.closest?.(sel)
+      // While you type, or choose from a list, letters are just letters. Sliders
+      // and the colour picker keep only the keys they use themselves.
+      if (at('select,textarea,input:not([type=range],[type=color],[type=checkbox])')) return
+      if (e.key.startsWith('Arrow') && at('input[type=range]')) return
+      // Reached with Tab: the space bar presses that button, as everywhere else.
+      if (tabbing.current && (e.key === ' ' ? at('button,a,input:not([type=range])') : e.key.startsWith('Arrow') && at('.lypanel'))) return
+      if (e.key === ' ') e.preventDefault() // or it also presses the button you clicked last
+      if (e.repeat) return // a key held down shouldn't skip ten songs
+      if (e.key === ' ') p.toggle()
       else if (e.key === 'ArrowRight') p.next()
       else if (e.key === 'ArrowLeft') p.prev()
       else if (e.key === 'f' || e.key === 'F') flipMode()
       else if ((e.key === 't' || e.key === 'T') && set.mode === 'foc') timer.toggle()
+      else if (e.key === 'k' || e.key === 'K') inLyrics ? leaveLyrics() : goMode('lyr')
+      else if (inLyrics && (e.key === 's' || e.key === 'S')) setLyPanel((o) => !o)
       else if (e.key === 'l' || e.key === 'L' || e.key === '/') { e.preventDefault(); setShowLib(true) }
-      else if (e.key === 'Escape') { if (showSet) setShowSet(false) }
+      else if (e.key === 'Escape' && document.fullscreenElement) { e.preventDefault(); document.exitFullscreen().catch(() => {}) }
+      else if (e.key === 'Escape') { if (showSet) setShowSet(false); else if (lyPanel) setLyPanel(false); else if (inLyrics) leaveLyrics() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -120,7 +163,7 @@ function Player({ onLogout }) {
   }, [set.clock, accent])
 
   const queueProps = {
-    playlists, shown, selected: set.playlist, me,
+    playlists, shown, selected: set.playlist, up,
     onSelect: (id) => setSet((s) => ({ ...s, playlist: id })),
     onEditBar: () => setShowBar(true),
     openLib: () => setShowLib(true),
@@ -129,11 +172,15 @@ function Player({ onLogout }) {
   return (
     <>
       <div className="view" hidden={!windowShown}>
-        {set.mode === 'foc'
+        {inLyrics ? (
+          <LyricsMode p={p} set={set} setSet={setSet} panel={lyPanel} setPanel={setLyPanel} leave={leaveLyrics} toFocus={() => goMode('foc')} toAes={() => goMode('aes')}
+            liked={liked} toggleLike={toggleLike} windowShown={windowShown} />
+        ) : set.mode === 'foc'
           ? <Focus p={p} set={set} setSet={setSet} timer={timer} toAes={flipMode} queueProps={queueProps} />
-          : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} queueProps={queueProps} />}
+          : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} toLyrics={() => goMode('lyr')} queueProps={queueProps} windowShown={windowShown} />}
       </div>
-      {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} />}
+      {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} up={up} />}
+      <UpNote note={up.note} quiet={!showLib} close={up.clearNote} />
       {showBar && (
         <PlaylistBarEditor playlists={playlists} order={set.barOrder} hidden={set.barHidden} onClose={() => setShowBar(false)}
           onSave={(order, hidden) => setSet((s) => ({ ...s, barOrder: order, barHidden: hidden }))} />

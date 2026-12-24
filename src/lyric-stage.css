@@ -1,0 +1,216 @@
+/* The lyrics-only screen's styles (components/LyricStage.jsx). Sizes are in
+   --u, a step that follows the size of the box, so each style looks the same
+   on a big screen and in its little preview. Words get .on when they're sung.
+   Only opacity, transform and clip-path animate. */
+.ls{position:absolute;inset:0;overflow:hidden;container-type:size;color:var(--t);contain:strict}
+.lsi{--u:calc(min(1cqw,1.7cqh) * var(--size,1));position:absolute;inset:0;font-size:calc(var(--u) * 7)}
+.lsi p{margin:0}
+@container (max-aspect-ratio:1/1){.lsi{--u:calc(min(1.6cqw,1.7cqh) * var(--size,1))}}
+.ls .frame{position:absolute;inset:11cqh 7cqw;display:grid;place-items:center;align-content:center}
+.ls .frame>*{grid-area:1/1;max-width:100%}
+.ls .wd{display:inline-block;opacity:0;will-change:auto}
+.ls .wd.on{opacity:1}
+/* .g: written against the word before it */
+.ls .wd.g{margin-inline-start:0!important}
+.ls .wd:has(+.g){margin-inline-end:0!important}
+.ls .line{width:100%;text-align:center;text-wrap:balance;font-size:calc(var(--u) * var(--fs,7) * var(--fit,1))}
+.ls .line.out{animation:lsOut .22s ease-out both;pointer-events:none}
+.ls .out .wd.on{animation:none}
+@keyframes lsOut{to{opacity:0;transform:translate3d(0,-.12em,0) scale(.985)}}
+@keyframes lsIn{from{opacity:0}}
+
+/* before the first line, and while nobody sings */
+.intro{animation:lsIn .8s ease-out both}
+.intro p{text-align:center;font-family:var(--font,var(--own));font-weight:var(--fw,var(--ownw,700));font-style:var(--fst,normal);line-height:1.1;text-wrap:balance}
+.intro b{display:block;font-weight:inherit;font-size:calc(var(--u) * 5.4);text-transform:var(--case,none)}
+.intro span{display:block;margin-top:.5em;font:600 max(calc(var(--u) * 1.5),12px)/1.3 Manrope,sans-serif;opacity:.7}
+.hush{display:flex;gap:calc(var(--u) * 1.1);animation:lsIn 1s .3s ease-out both}
+.hush i{width:calc(var(--u) * .9);height:calc(var(--u) * .9);border-radius:50%;background:var(--t);opacity:.2;animation:lsBreathe 2.4s ease-in-out infinite}
+.hush i:nth-child(2){animation-delay:.3s}.hush i:nth-child(3){animation-delay:.6s}
+@keyframes lsBreathe{50%{opacity:.75;transform:scale(1.25)}}
+
+/* Edit */
+.ls-edit{--own:Manrope;--ownw:800}
+.ls-edit .line{font-family:var(--font,Manrope),sans-serif;font-weight:var(--fw,800);font-style:var(--fst,normal);text-transform:var(--case,none);line-height:1.02;letter-spacing:-.035em}
+.ls-edit .a1{text-align:left}.ls-edit .a2{text-align:right}
+.ls-edit .wd{margin:0 .11em;transform-origin:50% 80%}
+.ls-edit .wd.on{animation:lsPop .42s cubic-bezier(.2,1.35,.4,1) both}
+.ls-edit .wd.s{font-size:.52em;font-weight:var(--fw,600);letter-spacing:-.01em;margin:0 .18em}
+.ls-edit .wd.k{font-family:var(--font,"Instrument Serif"),Georgia,serif;font-weight:var(--fw,400);font-style:var(--fst,italic);font-size:1.62em;line-height:.86;color:var(--k);letter-spacing:-.02em;padding:0 .04em}
+.on-cover .line,.on-video .line,.on-cover .roll,.on-video .roll{text-shadow:0 .04em .35em rgba(0,0,0,.35)}
+@keyframes lsPop{from{opacity:0;transform:translate3d(0,.22em,0) scale(.72)}45%{opacity:1}}
+
+/* One by one */
+.ls-one{--own:"Inter Tight";--ownw:800}
+.ls-one .line{white-space:nowrap;font-family:var(--font,"Inter Tight"),Arial,sans-serif;font-weight:var(--fw,800);font-style:var(--fst,normal);text-transform:var(--case,lowercase);letter-spacing:-.055em;line-height:1}
+.ls-one .wd.k{color:var(--k)}
+.ls-one .wd.on{animation:lsSnap .16s cubic-bezier(.2,.9,.3,1) both}
+@keyframes lsSnap{from{opacity:.2;transform:scale(1.14)}}
+
+/* Poster */
+.ls-poster{--own:Anton;--ownw:400}
+.ls-poster .frame{inset:5cqh calc(50cqw - 46cqw * min(1,var(--size)))}
+.ls-poster .line{height:auto;font-size:0;font-family:var(--font,Anton),Impact,sans-serif;font-weight:var(--fw,400);font-style:var(--fst,normal);text-transform:var(--case,uppercase);line-height:1.04}
+.ls-poster .lr{display:block;width:max-content;margin:0 auto;white-space:nowrap}
+.ls-poster .wd+.wd,.ls-poster [dir]+.wd{margin-inline-start:.2em}
+.ls-poster .wd+[dir],.ls-poster [dir]+[dir]{margin-inline-end:.2em}
+.ls-poster .wd.on{animation:lsSlam .24s cubic-bezier(.16,1.1,.3,1) both}
+.ls-poster .wd.k{color:var(--k)}
+.ls-poster .line.out{animation-duration:.12s}
+@keyframes lsSlam{from{opacity:0;transform:scale(1.5)}40%{opacity:1}}
+
+/* Karaoke */
+.ls-sing{--own:Manrope;--ownw:800}
+.ls-sing .line{--fs:6.6;font-family:var(--font,Manrope),sans-serif;font-weight:var(--fw,800);font-style:var(--fst,normal);text-transform:var(--case,none);line-height:1.18;letter-spacing:-.025em;animation:lsRise .35s ease-out both}
+.ls-sing .line.out{animation:lsOut .22s ease-out both}
+.ls-sing .wd{position:relative;opacity:1;white-space:nowrap;margin:0 .13em;color:color-mix(in srgb,var(--t) 38%,transparent);text-shadow:none}
+.ls-sing .wd::after{content:attr(data-w);position:absolute;left:-.1em;top:-.2em;padding:.2em .1em;color:var(--k);white-space:nowrap;clip-path:inset(0 100% 0 0)}
+.ls-sing [dir=rtl] .wd::after{clip-path:inset(0 0 0 100%)}
+.ls-sing [dir=ltr] .wd::after{clip-path:inset(0 100% 0 0)}
+.ls-sing .wd.on::after{animation:lsWipe var(--d,.3s) linear forwards}
+.ls-sing .out .wd.on::after{animation:none;clip-path:none}
+.ls-sing .then{margin-top:1.1em;font-size:.46em;letter-spacing:-.01em;opacity:.42}
+@keyframes lsWipe{to{clip-path:inset(0 0 0 0)}}
+@keyframes lsRise{from{opacity:0;transform:translate3d(0,.25em,0)}}
+
+/* Wall */
+.ls-wall{--own:Manrope;--ownw:800}
+.ls-wall .frame{display:block;inset:0 7cqw;-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)}
+.ls-wall .roll{position:absolute;top:50%;left:0;right:0;transition:transform .6s cubic-bezier(.25,.9,.3,1);font-family:var(--font,Manrope),sans-serif;font-weight:var(--fw,800);font-style:var(--fst,normal);font-size:calc(var(--u) * 5.2);letter-spacing:-.03em;line-height:1.14;text-transform:var(--case,none)}
+.ls-wall .lr{position:relative;overflow-wrap:anywhere;padding:.24em 0;opacity:.24;transform:scale(.94);transform-origin:0 50%;transition:opacity .4s,transform .5s cubic-bezier(.25,.9,.3,1);text-wrap:balance}
+.ls-wall .lr[dir=rtl]{transform-origin:100% 50%}
+.ls-wall .lr.now{opacity:1;transform:none}
+.ls-wall .lr.past{opacity:.13}
+.ls-wall .lr[class*=next]:hover,.ls-wall .lr.past:hover{opacity:.6}
+.ls-wall .wd{display:inline;opacity:1;color:color-mix(in srgb,var(--t) 34%,transparent);transition:color .16s}
+.ls-wall .wd.on{color:var(--t)}
+.ls-wall .wd.on.c{color:var(--k)}
+.ls-wall .rest{letter-spacing:.1em}
+
+/* Messages */
+.ls-chat{--own:Manrope;--ownw:700}
+.ls-chat .frame{inset:0 calc(50cqw - min(43cqw,58cqh));display:block;overflow:hidden;-webkit-mask-image:linear-gradient(transparent 4%,#000 30%);mask-image:linear-gradient(transparent 4%,#000 30%)}
+.ls-chat .thread{position:absolute;left:0;right:0;bottom:15cqh;display:flex;flex-direction:column;gap:calc(var(--u) * .4)}
+.ls-chat .bub{position:relative;max-width:78%;width:fit-content;padding:.42em .82em .46em;border-radius:1.15em;font-family:var(--font,Manrope),sans-serif;font-weight:var(--fw,600);font-style:var(--fst,normal);font-size:calc(var(--u) * 2.75);line-height:1.24;letter-spacing:-.01em;text-transform:var(--case,none);animation:lsBub .3s cubic-bezier(.2,1.25,.4,1) both;overflow-wrap:anywhere}
+.ls-chat .you{align-self:flex-start;background:color-mix(in srgb,var(--t) 15%,var(--b));color:var(--t);transform-origin:0 100%}
+.ls-chat .me{align-self:flex-end;background:var(--k);color:var(--ok);transform-origin:100% 100%}
+.ls-chat .you.tail{border-bottom-left-radius:.3em}
+.ls-chat .me.tail{border-bottom-right-radius:.3em}
+.ls-chat .tail:not(:last-child){margin-bottom:calc(var(--u) * .9)}
+.ls-chat .wd.on{animation:lsIn .16s ease-out both}
+.ls-chat .typing{display:inline-flex;gap:.26em;align-items:center;height:1.24em;vertical-align:top}
+.ls-chat .typing i{width:.42em;height:.42em;border-radius:50%;background:currentColor;opacity:.35;animation:lsBreathe 1s ease-in-out infinite}
+.ls-chat .typing i:nth-child(2){animation-delay:.15s}.ls-chat .typing i:nth-child(3){animation-delay:.3s}
+@keyframes lsBub{from{opacity:0;transform:translate3d(0,.5em,0) scale(.8)}}
+
+/* Typewriter and Notebook */
+.ls .page{width:100%;font-size:calc(var(--u) * var(--fs,4) * var(--fit,1))}
+.ls-type{--own:"Special Elite";--ownw:400}
+.ls-type .page{--fs:4.3;max-width:min(100%,calc(var(--u) * 74));font-family:var(--font,"Special Elite"),"Courier New",monospace;font-weight:var(--fw,400);font-style:var(--fst,normal);text-transform:var(--case,none);line-height:1.42}
+.ls-type .wd{opacity:1}
+.ls-type .wd i{font-style:inherit;opacity:0}
+.ls-type .wd.on i{animation:lsKey 1ms var(--at,0ms) linear forwards}
+@keyframes lsKey{to{opacity:1}}
+.ls-type .cursor{display:inline-block;width:.52em;height:.95em;margin:0 -.52em 0 .06em;vertical-align:-.14em;background:var(--k);animation:lsBlink 1s steps(1,end) infinite}
+@keyframes lsBlink{50%{opacity:0}}
+/* the cursor runs along with the letters */
+.ls-type .cursor.run{animation:lsBlink 1s .5s steps(1,end) infinite,lsRun var(--run) steps(var(--n)) both}
+.ls-type [dir=rtl] .cursor{margin:0 .06em 0 -.52em}
+.ls-type [dir=ltr] .cursor{margin:0 -.52em 0 .06em}
+.ls-type [dir=rtl] .cursor.run{animation:lsBlink 1s .5s steps(1,end) infinite}
+@keyframes lsRun{from{transform:translateX(calc(var(--n) * -.54em))}}
+.ls-hand{--own:Caveat;--ownw:700}
+.ls-hand .page{--fs:7.4;max-width:min(100%,calc(var(--u) * 82));font-family:var(--font,Caveat),cursive;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,none);line-height:1.12;background:linear-gradient(transparent calc(1lh - 2px),color-mix(in srgb,var(--t) 22%,transparent) 0) 0 -.17em/100% 1lh}
+.ls-hand .lr{transform:rotate(var(--r,0deg));transform-origin:0 100%}
+.ls-hand .wd{padding:.1em .12em;margin:-.1em -.12em;clip-path:inset(-10% 100% -10% 0)}
+.ls-hand [dir=rtl] .wd{clip-path:inset(-10% 0 -10% 100%)}
+.ls-hand [dir=ltr] .wd{clip-path:inset(-10% 100% -10% 0)}
+.ls-hand .wd.k{color:var(--k)}
+.ls-hand .wd.on{animation:lsWrite var(--d,.3s) cubic-bezier(.4,.1,.6,1) forwards}
+@keyframes lsWrite{to{clip-path:inset(-10% -5%)}}
+
+/* Cut-out */
+.ls-cut{--own:"Alfa Slab One";--ownw:400}
+.ls-cut .line{line-height:1.42}
+.ls-cut .scrap{margin:0 .09em;filter:drop-shadow(0 .05em .04em rgba(0,0,0,.45));translate:0 var(--y,0);rotate:var(--r,0deg)}
+.ls-cut .scrap>span{display:block;padding:.16em .3em .18em;line-height:1.02;text-transform:var(--case,none)}
+.ls-cut .scrap.on{animation:lsStick .22s cubic-bezier(.2,1.2,.4,1) both}
+@keyframes lsStick{from{opacity:0;transform:scale(1.55) rotate(9deg)}50%{opacity:1}}
+.ls-cut .p0>span{background:var(--sc-paper,#f6f2e8);color:var(--sc-ink,#16130f);font-family:var(--font,"Abril Fatface"),Georgia,serif}
+.ls-cut .p1>span{background:var(--sc-key,#d7261e);color:var(--sc-on,#fff6e9);font-family:var(--font,Anton),Impact,sans-serif;text-transform:var(--case,uppercase);letter-spacing:.02em}
+.ls-cut .p2>span{background:var(--sc-ink,#15130f);color:var(--sc-paper,#f6f2e8);font-family:var(--font,"Alfa Slab One"),Georgia,serif;font-size:.86em}
+.ls-cut .p3>span{background:var(--sc-key,#f7d23b);color:var(--sc-on,#16130f);font-family:var(--font,"Special Elite"),monospace;font-size:.94em}
+.ls-cut .p4>span{background:var(--sc-paper,#dcd6c6);color:var(--sc-ink,#16130f);font-family:var(--font,"Playfair Display"),Georgia,serif;font-style:italic;font-weight:600}
+.ls-cut .p5>span{background:var(--sc-key,#2456c9);color:var(--sc-on,#fff);font-family:var(--font,Unbounded),sans-serif;font-weight:700;font-size:.74em}
+.ls-cut .e0>span{clip-path:polygon(0 6%,22% 0,58% 5%,100% 1%,97% 48%,100% 95%,64% 100%,31% 95%,2% 100%,3% 52%)}
+.ls-cut .e1>span{clip-path:polygon(3% 0,46% 4%,97% 0,100% 40%,98% 100%,52% 96%,0 100%,2% 44%)}
+.ls-cut .e2>span{clip-path:polygon(0 0,38% 3%,74% 0,99% 7%,100% 92%,70% 98%,28% 94%,1% 100%,0 60%)}
+.ls-cut .e3>span{clip-path:polygon(1% 9%,50% 0,100% 6%,98% 62%,100% 100%,44% 95%,3% 98%,0 40%)}
+
+/* Neon */
+.ls-neon{--own:"Tilt Neon";--ownw:400}
+.ls-neon .line{font-family:var(--font,"Tilt Neon"),"Quicksand",sans-serif;font-weight:var(--fw,400);font-style:var(--fst,normal);text-transform:var(--case,none);line-height:1.14;--g:var(--a)}
+.ls-neon .wd{position:relative;opacity:1;white-space:nowrap;margin:0 .13em;color:color-mix(in srgb,var(--g) 20%,#15161c)}
+.ls-neon .wd.k{--g:var(--k)}
+.ls-neon .wd::after{content:attr(data-w);position:absolute;inset:0;white-space:nowrap;opacity:0;color:color-mix(in srgb,var(--g) 22%,#fff);text-shadow:0 0 .03em #fff,0 0 .1em var(--g),0 0 .26em var(--g),0 0 .7em color-mix(in srgb,var(--g) 65%,transparent)}
+/* on a light wall: full colour when lit, faded when not */
+.ls-neon.light .wd{color:color-mix(in srgb,var(--g) 32%,var(--b))}
+.ls-neon.light .wd::after{color:var(--g);text-shadow:0 0 .16em color-mix(in srgb,var(--g) 45%,transparent),0 0 .5em color-mix(in srgb,var(--g) 35%,transparent)}
+.ls-neon .wd.on::after{animation:lsFlick .3s linear forwards}
+.ls-neon .f1.on::after{animation-name:lsFlick2;animation-duration:.42s}
+.ls-neon .out .wd.on::after{animation:none;opacity:1}
+.ls-neon .line{animation:lsIn .3s ease-out both}
+@keyframes lsFlick{0%{opacity:0}12%{opacity:.9}26%{opacity:.25}46%,100%{opacity:1}}
+@keyframes lsFlick2{0%{opacity:0}10%{opacity:.8}22%{opacity:.15}40%{opacity:.95}54%{opacity:.45}70%,100%{opacity:1}}
+
+/* Constellation */
+.ls-stars{--own:"Josefin Sans";--ownw:300}
+.ls-stars .sky{display:block;inset:9cqh 9cqw 12cqh;font-family:var(--font,"Josefin Sans"),sans-serif;font-weight:var(--fw,300);font-style:var(--fst,normal);text-transform:var(--case,lowercase);letter-spacing:.05em;font-size:calc(var(--fs) * var(--fit,1))}
+.ls-stars svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.ls-stars line{stroke:color-mix(in srgb,var(--t) 55%,transparent);stroke-width:1.2;vector-effect:non-scaling-stroke;opacity:0;transition:opacity .45s ease-out}
+.ls-stars line.on{opacity:1}
+.ls-stars line.back.on{opacity:.28}
+.ls-stars .wd{position:absolute;width:0;height:0;overflow:visible}
+.ls-stars .wd b{position:absolute;left:-.09em;top:-.09em;width:.18em;height:.18em;border-radius:50%;background:#fff;box-shadow:0 0 .2em .06em var(--k),0 0 .7em .16em color-mix(in srgb,var(--k) 50%,transparent)}
+.ls-stars .wd span{position:absolute;top:.36em;left:0;transform:translateX(-50%);white-space:nowrap;line-height:1}
+.ls-stars .wd.on{animation:lsIn .5s ease-out both}
+.ls-stars .wd.on b{animation:lsStar .5s cubic-bezier(.2,1.6,.4,1) both}
+.ls-stars .sky.out{animation:lsFar .9s ease-out both}
+/* the old words go at once, so they don't sit behind the new ones; their stars linger */
+.ls-stars .sky.out .wd span{animation:lsIn .16s ease-in reverse both}
+@keyframes lsStar{from{transform:scale(0)}}
+@keyframes lsFar{to{opacity:0;transform:scale(.9)}}
+
+/* Wheel */
+.ls-wheel{--own:Unbounded;--ownw:700}
+.ls-wheel .frame:has(.wd){display:block;perspective:calc(var(--u) * 90)}
+.ls-wheel .wd{position:absolute;left:50%;top:50%;white-space:nowrap;font-family:var(--font,Unbounded),sans-serif;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,none);line-height:1.1;letter-spacing:-.04em;font-size:min(calc(var(--u) * 9),calc(80cqw / var(--n) / var(--wide,.74)));backface-visibility:hidden;transition:transform .26s cubic-bezier(.2,.9,.3,1.15),opacity .26s ease-out}
+.ls-wheel .now{color:var(--k)}
+.ls-wheel.quiet .wd,.ls-deep.quiet .wd{opacity:0!important}
+
+/* Tunnel */
+.ls-deep{--own:"Big Shoulders Display";--ownw:700}
+.ls-deep .frame:has(.wd){display:block;perspective:calc(var(--u) * 60);inset:0}
+.ls-deep .wd{position:absolute;left:50%;top:50%;white-space:nowrap;font-family:var(--font,"Big Shoulders Display"),Impact,sans-serif;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,uppercase);line-height:1;font-size:min(calc(var(--u) * 16),calc(74cqw / var(--n) / var(--wide,.5)));transition:transform .55s cubic-bezier(.2,.8,.2,1),opacity .55s ease-out}
+.ls-deep .wd span{display:block;animation:lsFly .34s cubic-bezier(.15,.8,.25,1) both}
+.ls-deep .k{color:var(--k)}
+@keyframes lsFly{from{opacity:0;transform:scale(2.3)}}
+
+/* Subtitles */
+.ls-film{--own:"Inter Tight";--ownw:600}
+.ls-film::before,.ls-film::after{content:"";position:absolute;left:0;right:0;height:12%;background:#000}
+.ls-film::before{top:0}.ls-film::after{bottom:0}
+.ls-film .frame{align-content:end;inset:14cqh 12cqw 17cqh}
+.ls-film .frame.intro{align-content:center}
+.ls-film .line{--fs:3.3;font-family:var(--font,"Inter Tight"),Arial,sans-serif;font-weight:var(--fw,600);font-style:var(--fst,normal);text-transform:var(--case,none);line-height:1.3;text-shadow:0 0 .12em rgba(0,0,0,.9),0 .06em .1em rgba(0,0,0,.8)}
+.ls-film.light .line{text-shadow:none}
+.ls-film .wd{transition:color .16s}
+.ls-film .wd.c{color:var(--k)}
+.ls-film .wd.on{animation:lsIn .2s ease-out both}
+
+@media(prefers-reduced-motion:reduce){
+  .ls *,.ls *::before,.ls *::after{animation:none!important;transition:none!important}
+  .ls-sing .wd.on::after,.ls-hand .wd.on{clip-path:none}
+  .ls-neon .wd.on::after,.ls-type .wd.on i{opacity:1}
+  .ls .line.out,.ls .sky.out{display:none}
+}

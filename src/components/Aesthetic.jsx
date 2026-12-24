@@ -7,9 +7,8 @@ import { Lyrics } from './Lyrics.jsx'
 import { Queue } from './Queue.jsx'
 import { VideoBg } from './VideoBg.jsx'
 import { hasYoutubeKey } from '../youtube.js'
-import { useWindowShown } from '../util.js'
 
-export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, queueProps }) {
+export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, toLyrics, queueProps, windowShown }) {
   // Video layout on/off. While the next song's video is being found or loaded,
   // keep the layout as it is, so it doesn't jump back and forth between songs.
   const [mvOn, setMvOn] = useState(false)
@@ -21,7 +20,6 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
   const raf = useRef(0)
   // While the window is minimized or hidden, nobody sees the video: let the
   // YouTube player go (it is the biggest memory user) and bring it back on return.
-  const windowShown = useWindowShown()
   const useVideo = set.video && hasYoutubeKey() && windowShown
   const mv = useVideo && mvOn
   const t = p.track
@@ -49,6 +47,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
           <Clock />
           <div className="tools">
             <ConnBadge p={p} output={set.output} />
+            <button className="chip" onClick={toLyrics}>Lyrics · K</button>
             <button className="chip" onClick={toFocus}>Focus mode · F</button>
             <button className="chip" onClick={openSettings}>Style</button>
           </div>
@@ -64,9 +63,9 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
             <div className="card empty"><b>Nothing playing</b><span>Pick a playlist on the left</span></div>
           )}
         </section>
-        {set.lyrics ? <Lyrics p={p} edit={mv || set.editStyle} vibeOn={set.vibe} /> : <section className="lyrics" />}
+        {set.lyrics ? <Lyrics p={p} edit={mv || set.editStyle} vibeOn={set.vibe} offsetMs={-set.lyricsDelay * 1000} /> : <section className="lyrics" />}
         <div className="bar">
-          <Buttons p={p} />
+          <Buttons p={p} modes />
           <div className="mid">
             {t?.image ? <img src={t.small || t.image} alt="" /> : <i />}
             <div><b>{t ? `${t.name} · ${t.artists}` : 'Not playing'}</b><Progress p={p} /></div>

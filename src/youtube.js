@@ -57,6 +57,8 @@ export function loadYouTubeApi() {
       window.onYouTubeIframeAPIReady = resolve
       const s = document.createElement('script')
       s.src = 'https://www.youtube.com/iframe_api'
+      // No network right now: try again until it works.
+      s.onerror = () => { s.remove(); setTimeout(() => { ytReady = null; loadYouTubeApi().then(resolve) }, 10000) }
       document.body.appendChild(s)
     })
   }

@@ -1,8 +1,8 @@
 {
   "name": "aesthetic-player",
   "productName": "Aesthetic Player",
-  "version": "1.5.0",
-  "description": "Aesthetic Player: a Spotify player with Aesthetic and Focus modes",
+  "version": "1.7.0",
+  "description": "Aesthetic Player: a Spotify player with Aesthetic, Focus and Lyrics screens",
   "author": {
     "name": "joaquimbellot-cpu",
     "email": "joaquimbellot-cpu@users.noreply.github.com"

@@ -4,8 +4,23 @@ import { getOwnYoutubeKey, setOwnYoutubeKey } from '../config.js'
 
 const CLK = ['#5b9bff', '#c6ff3a', '#ff6b9a', '#f2f2f2', '#b18cff', '#ffb84d']
 
-function Toggle({ label, on, onClick }) {
+export function Toggle({ label, on, onClick }) {
   return <div className="opt"><span>{label}</span><button className={`tog${on ? ' on' : ''}`} onClick={onClick} aria-label={label} aria-pressed={on} /></div>
+}
+
+// Seconds, up or down a step at a time.
+export function Step({ label, k, by, set, setSet, earlier, later }) {
+  const v = set[k]
+  const move = (d) => setSet((s) => ({ ...s, [k]: +(s[k] + d).toFixed(1) }))
+  return (
+    <div className="opt"><span>{label}</span>
+      <span className="step">
+        <button onClick={() => move(-by)} aria-label={earlier}>−</button>
+        <b>{v > 0 ? '+' : ''}{v}s</b>
+        <button onClick={() => move(by)} aria-label={later}>+</button>
+      </span>
+    </div>
+  )
 }
 
 export function Settings({ set, setSet, onClose, p, me, onLogout }) {
@@ -30,19 +45,16 @@ export function Settings({ set, setSet, onClose, p, me, onLogout }) {
           </div>
         )}
         {set.video && hasYoutubeKey() && (
-          <div className="opt"><span>Video timing</span>
-            <span className="step">
-              <button onClick={() => setSet((s) => ({ ...s, videoOffset: +(s.videoOffset - 0.5).toFixed(1) }))} aria-label="Video earlier">−</button>
-              <b>{set.videoOffset > 0 ? '+' : ''}{set.videoOffset}s</b>
-              <button onClick={() => setSet((s) => ({ ...s, videoOffset: +(s.videoOffset + 0.5).toFixed(1) }))} aria-label="Video later">+</button>
-            </span>
-          </div>
+          <Step label="Video timing" k="videoOffset" by={0.5} set={set} setSet={setSet} earlier="Video earlier" later="Video later" />
         )}
         {set.video && hasYoutubeKey() && (
           <Toggle label="Sharper video (uses more memory)" on={set.videoSharp} onClick={flip('videoSharp')} />
         )}
         <Toggle label="Pop-in lyrics without a video" on={set.editStyle} onClick={flip('editStyle')} />
         <Toggle label="Lyrics" on={set.lyrics} onClick={flip('lyrics')} />
+        {set.lyrics && (
+          <Step label="Lyrics delay, for wireless headphones" k="lyricsDelay" by={0.1} set={set} setSet={setSet} earlier="Lyrics earlier" later="Lyrics later" />
+        )}
         <Toggle label="Lyrics match each song's vibe" on={set.vibe} onClick={flip('vibe')} />
         <Toggle label="Edge glow" on={set.glow} onClick={flip('glow')} />
         <Toggle label="Clock in Focus mode" on={set.focusClock} onClick={flip('focusClock')} />

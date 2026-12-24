@@ -1,12 +1,24 @@
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from './Icons.jsx'
 import { fmt, useTick } from '../util.js'
 
-export function Buttons({ p }) {
+const REPEAT = { off: 'Repeat is off', context: 'Repeating the playlist or album', track: 'Repeating this song' }
+
+// `modes` adds shuffle and repeat.
+export function Buttons({ p, modes }) {
   return (
     <div className="ctl">
+      {modes && (
+        <button onClick={p.toggleShuffle} className={`mode${p.shuffle ? ' on' : ''}`} aria-label="Shuffle" aria-pressed={p.shuffle} title={p.shuffle ? 'Shuffle is on' : 'Shuffle is off'} disabled={!p.track}><Icon name="shuffle" /></button>
+      )}
       <button onClick={p.prev} aria-label="Previous"><Icon name="prev" /></button>
       <button onClick={p.toggle} className="pp" aria-label={p.paused ? 'Play' : 'Pause'}><Icon name={p.paused ? 'play' : 'pause'} /></button>
-      <button onClick={p.next} aria-label="Next"><Icon name="next" /></button>
+      <button onClick={p.next} aria-label="Next" title={p.upcoming?.name ? `Next: ${p.upcoming.name}` : undefined}><Icon name="next" /></button>
+      {modes && (
+        <button onClick={p.cycleRepeat} className={`mode${p.repeat !== 'off' ? ' on' : ''}`} aria-label={REPEAT[p.repeat]} title={REPEAT[p.repeat]} disabled={!p.track}>
+          <Icon name="repeat" />{p.repeat === 'track' && <i aria-hidden="true">1</i>}
+        </button>
+      )}
     </div>
   )
 }
@@ -14,13 +26,25 @@ export function Buttons({ p }) {
 export function Progress({ p }) {
   useTick(250)
   const d = p.track?.duration || 1
-  const pos = p.positionNow()
+  // While you drag, only the slider moves; the music jumps once, where you let go.
+  const [drag, setDrag] = useState(null)
+  const bar = useRef(null)
+  const seek = useRef(null)
+  seek.current = (v) => { setDrag(null); if (p.track) p.seek((v / 1000) * d) }
+  useEffect(() => {
+    const el = bar.current
+    const done = () => seek.current(+el.value) // the browser's own "change": when the slider is let go
+    el.addEventListener('change', done)
+    return () => el.removeEventListener('change', done)
+  }, [])
+  useEffect(() => { setDrag(null) }, [p.track?.uri])
+  const pos = drag === null ? p.positionNow() : (drag / 1000) * d
   const pct = (pos / d) * 100
   return (
     <div className="prog">
       <span>{fmt(pos)}</span>
-      <input type="range" min="0" max="1000" value={Math.round(pct * 10)} style={{ '--p': `${pct}%` }}
-        aria-label="Seek" onChange={(e) => p.seek((e.target.value / 1000) * d)} />
+      <input ref={bar} type="range" min="0" max="1000" value={Math.round(pct * 10)} style={{ '--p': `${pct}%` }}
+        aria-label="Seek" onChange={(e) => setDrag(+e.target.value)} />
       <span>{fmt(d)}</span>
     </div>
   )

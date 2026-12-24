@@ -27,13 +27,46 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .clock small{display:block;font-weight:600;font-size:14px;color:#d8e4ff}
 .clock b{font:200 clamp(64px,11vw,150px)/.85 "Big Shoulders Display",sans-serif;font-variant-numeric:tabular-nums}
 .tools{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+#aes .tools{max-width:calc(50% - clamp(64px,11vw,150px)*.65 - 8px)} /* never over the clock */
 .chip{background:rgba(20,22,30,.45);border:1px solid var(--edge);padding:8px 14px;border-radius:999px;font-weight:600;font-size:14px;white-space:nowrap}
 .chip:hover{background:rgba(255,255,255,.18)}
 .chip.sp{background:#1db954;border-color:#1db954;color:#04120a;font-size:16px;padding:12px 22px}
 
 /* queue */
-.queue{position:relative;z-index:1;align-self:center;max-height:100%;display:flex;flex-direction:column;gap:8px;max-width:340px;overflow:hidden}
+.queue{position:relative;z-index:1;align-self:center;height:min(100%,620px);display:flex;flex-direction:column;gap:8px;max-width:340px;overflow:hidden}
 .queue h2{margin:0;font-size:18px}
+.qtabs{display:flex;gap:14px}
+.qtabs button{position:relative;min-width:0;min-height:36px;padding:0;font-size:18px;font-weight:700;color:var(--dim);border-radius:6px;transition:color .2s}
+.qtabs button:hover,.qtabs button[aria-selected=true]{color:var(--ink)}
+.qtabs i{display:inline-block;margin-left:6px;min-width:20px;padding:0 5px;border-radius:999px;font:800 12px/20px Manrope,sans-serif;text-align:center;color:#08090d;background:var(--acc);vertical-align:2px;animation:addpop .35s cubic-bezier(.34,1.56,.64,1)}
+.fqueue .qtabs button{font-size:15px;color:#6c7282}
+.fqueue .qtabs button:hover,.fqueue .qtabs button[aria-selected=true]{color:#cfd3dc}
+.fqueue .qtabs i{background:var(--calm)}
+/* the + on every song */
+.rowwrap{position:relative;flex:none}
+.rowwrap .row,.rowwrap .song{width:100%;padding-right:46px}
+.add{position:absolute;right:4px;top:50%;width:34px;height:34px;min-height:34px;min-width:34px;margin-top:-17px;padding:0;border-radius:50%;font-size:20px;line-height:1;color:#fff;opacity:0;transition:opacity .15s}
+.add:hover{background:rgba(255,255,255,.18)}
+.rowwrap:hover .add,.rowwrap:focus-within .add,.add:focus-visible{opacity:1}
+.add.on{opacity:1;color:var(--acc);font-size:15px;font-weight:800;cursor:default;background:none}
+/* (only the ✓ pops: an animation on every + would cost a layer of memory per song) */
+.add span{display:block}
+.add.on span{animation:addpop .35s cubic-bezier(.34,1.56,.64,1)}
+@keyframes addpop{from{transform:scale(.3)}}
+@media(hover:none){.add{opacity:.7}}
+.fqueue .add.on{color:var(--calm)}
+/* up next */
+.queue .upn h3{margin:10px 6px 4px;font-size:12px;font-weight:700;color:var(--dim)}
+.queue .upn h3:first-child{margin-top:2px}
+.upn>.muted{margin:6px;font-size:13px}
+.row.still:hover{background:none}
+.row.wait{opacity:.5}
+.upnote{position:fixed;left:50%;bottom:112px;transform:translateX(-50%);z-index:10;display:flex;align-items:center;gap:10px;max-width:calc(100% - 32px);padding:6px 16px 6px 8px;min-height:44px;border-radius:999px;background:#1b1e27;border:1px solid var(--edge);font-size:14px;font-weight:600;animation:libin2 .2s ease-out}
+.upnote.bad{padding-left:18px;padding-right:8px}
+.upnote img{width:32px;height:32px;border-radius:6px;object-fit:cover}
+.upnote .x{min-width:32px;min-height:32px;width:32px;height:32px}
+@keyframes libin2{from{opacity:0;transform:translate(-50%,8px)}}
+@media(prefers-reduced-motion:reduce){.add.on span,.qtabs i,.upnote{animation:none}}
 /* playlist bar: scrolls sideways (wheel, drag, arrows); pencil opens the editor */
 .plbar{display:flex;align-items:flex-start;gap:6px;flex:none;min-width:0}
 .plscroll{position:relative;flex:1;min-width:0}
@@ -98,7 +131,7 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 
 /* album card */
 .stage{position:relative;z-index:1;display:grid;place-items:center;perspective:900px}
-.card{width:min(300px,80%);padding:14px 14px 16px;border-radius:20px;background:linear-gradient(160deg,rgba(255,255,255,.28),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.35);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 30px 60px rgba(0,0,0,.55);transform:rotateY(-14deg) rotateX(4deg);transition:transform .35s cubic-bezier(.2,.8,.3,1);will-change:transform;text-align:center}
+.card{width:min(300px,80%);padding:14px 14px 16px;border-radius:20px;background:linear-gradient(160deg,rgba(255,255,255,.28),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.35);box-shadow:0 30px 60px rgba(0,0,0,.55);transform:rotateY(-14deg) rotateX(4deg);transition:transform .35s cubic-bezier(.2,.8,.3,1);will-change:transform;text-align:center}
 .card img{width:100%;aspect-ratio:1;border-radius:12px;object-fit:cover;display:block}
 .card b{display:block;margin-top:12px;font-size:17px}
 .card span{color:#d6dbe6;font-size:14px}
@@ -121,6 +154,13 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 @keyframes lOut{to{opacity:0;transform:translate3d(0,-.4em,0) scale(.97)}}
 .w.s{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-size:1.3em}
 .w.k{color:var(--acc)}
+/* words with their real timing: hidden until sung, over a faint copy of the line */
+.sung .w.wait{animation:none!important;opacity:0}
+.cur.ghost{opacity:.24;text-shadow:none!important;animation:ghostIn .4s .14s ease-out both}
+.lyrics .timed .cur.out{animation-duration:.26s;animation-timing-function:ease-out}
+.cur.ghost .w{animation:none!important;transition:opacity .16s}
+.cur.ghost .w.gone{opacity:0}
+@keyframes ghostIn{from{opacity:0}to{opacity:.24}}
 .mvon .stage{display:none}
 .mvon .lyrics{grid-column:2/4;justify-self:center;text-align:center;max-width:900px}
 .mvon .lyrics .prev{display:none}
@@ -178,16 +218,28 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .vtpick button:hover{background:rgba(255,255,255,.14)}
 .vtpick button.on{background:rgba(255,255,255,.9);color:#08090d}
 .vtpick button.on small{color:#4a4f5c}
-.mvon .vibetag{justify-content:center}
+.vtnudge{display:flex;align-items:center;gap:6px;width:100%}
+.vtnudge .by{min-width:84px;text-align:center}
+.vtnudge span{font-size:12px;font-weight:700;color:#cfd4df;font-variant-numeric:tabular-nums}
+.vibetag.plain .vt{opacity:0}
+.lyrics:hover .vibetag.plain .vt,.vibetag.plain.open .vt,.vibetag.plain .vt:focus-visible{opacity:.8}
+.mvon .vibetag,.mvon .vtnudge{justify-content:center}
 @media(prefers-reduced-motion:reduce){.w,.edit .w,.cur.out,.lyrics .prev,.lyrics .next{animation:none}.cur.out{display:none}.card{transition:none}}
-@media(prefers-reduced-motion:reduce){.lyrics.vb .w,.lyrics.vb .cur.out,.v-chill .curwrap,.v-dreamy .curwrap{animation:none}}
+@media(prefers-reduced-motion:reduce){.lyrics.vb .w,.lyrics.vb .cur.out,.v-chill .curwrap,.v-dreamy .curwrap,.cur.ghost{animation:none}}
 
 /* bar */
-.bar{grid-column:1/-1;position:relative;z-index:1;justify-self:center;width:min(880px,100%);display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:10px 16px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid var(--edge);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
-.mvon .bar{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(12,13,18,.62)}
+.bar{grid-column:1/-1;position:relative;z-index:1;justify-self:center;width:min(880px,100%);display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:10px 16px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid var(--edge)}
+.mvon .bar{background:rgba(12,13,18,.62)}
 .ctl{display:flex;gap:2px;align-items:center}
 .ctl svg,.right svg{width:20px;height:20px;fill:currentColor}
 .ctl .pp{background:#fff;color:#000;border-radius:50%}
+.ctl .mode{position:relative;opacity:.55}
+.ctl .mode:hover{opacity:1}
+.ctl button{display:grid;place-items:center;padding:0}
+.ctl .mode svg{width:18px;height:18px}
+.ctl .mode.on{opacity:1;color:var(--acc)}
+.ctl .mode.on::after{content:"";position:absolute;left:50%;bottom:3px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:currentColor}
+.ctl .mode i{position:absolute;right:6px;top:5px;font:800 9px/1 Manrope,sans-serif}
 .mid{display:grid;grid-template-columns:40px minmax(0,1fr);gap:10px;align-items:center}
 .mid img,.mid>i{width:40px;height:40px;border-radius:8px;object-fit:cover;background:#222}
 .mid b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
@@ -196,6 +248,7 @@ input[type=range]{-webkit-appearance:none;appearance:none;flex:1;height:22px;bac
 input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,#fff var(--p,0%),rgba(255,255,255,.22) var(--p,0%))}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:#fff;margin-top:-4px}
 .right{display:flex;align-items:center;gap:4px}
+.right button{display:grid;place-items:center;padding:0}
 .right input{width:90px;flex:none}
 .like.on{color:var(--acc)}
 
@@ -291,7 +344,7 @@ body{overflow:auto}
 #aes{position:relative;min-height:100%;grid-template-columns:minmax(0,1fr);grid-template-rows:auto;padding-bottom:140px}
 .top{flex-direction:column;align-items:center;gap:10px}
 .clock{position:static;transform:none}
-.tools{margin:0;justify-content:center}
+.tools,#aes .tools{margin:0;max-width:none;justify-content:center}
 .stage{order:1}.lyrics{order:2;text-align:center}.queue{order:3;max-width:none}
 .mvon .lyrics{grid-column:auto;min-height:40vh;display:grid;align-content:center}
 .bar{position:fixed;left:10px;right:10px;bottom:16px;width:auto;justify-self:stretch;border-radius:22px;grid-template-columns:minmax(0,1fr);padding:8px 12px;background:rgba(18,20,28,.92);z-index:4}
@@ -369,3 +422,98 @@ kbd{font:600 12px Manrope,sans-serif;background:rgba(255,255,255,.1);border:1px 
 .field{background:rgba(255,255,255,.06);border:1px solid #2a2e38;border-radius:10px;color:#fff;font:600 13px Manrope,sans-serif;padding:9px 12px;min-width:0;flex:1}
 .field::placeholder{color:#8e95a6;font-weight:400}
 .ownid .field{flex:0 1 280px}
+
+/* the lyrics-only screen (the lyrics themselves: lyric-stage.css) */
+#lyr{position:fixed;inset:0;overflow:hidden;background:#050507}
+#lyr.idle{cursor:none}
+.lybg{position:absolute;inset:0;transition:background-color .8s}
+.lyshade{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,.18),rgba(0,0,0,.62) 90%)}
+.lybg.b-video .lyshade{background:rgba(0,0,0,.45)}
+/* night: a few stars, drawn once */
+.b-night::before{content:"";position:absolute;inset:0;background:radial-gradient(90% 70% at 70% 110%,rgba(86,72,170,.35),transparent 70%),radial-gradient(circle at 12% 22%,#fffb 0 1px,transparent 1.6px),radial-gradient(circle at 82% 14%,#fff9 0 1.2px,transparent 1.8px),radial-gradient(circle at 66% 68%,#fff8 0 1px,transparent 1.6px),radial-gradient(circle at 31% 81%,#fffa 0 1.3px,transparent 1.9px),radial-gradient(circle at 47% 9%,#fff7 0 1px,transparent 1.6px),radial-gradient(circle at 92% 47%,#fff9 0 1px,transparent 1.6px),radial-gradient(circle at 6% 61%,#fff8 0 1.2px,transparent 1.8px),radial-gradient(circle at 57% 91%,#fff7 0 1px,transparent 1.6px)}
+/* paper: the red margin line of a school notebook */
+.b-paper::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 4.6%,rgba(214,72,72,.4) 4.6% calc(4.6% + 2px),transparent calc(4.6% + 2px)),radial-gradient(120% 100% at 50% 40%,transparent 55%,rgba(120,90,40,.16))}
+.lystage{position:absolute;inset:0;transition:right .3s cubic-bezier(.2,.8,.2,1)}
+.withpanel .lystage{right:min(420px,100vw)}
+.lynote{position:absolute;inset:0;margin:0;display:grid;place-items:center;text-align:center;padding:24px;font-size:18px;opacity:.7}
+.lyplain{position:absolute;inset:0;overflow-y:auto;padding:14vh max(8vw,24px) 18vh;white-space:pre-wrap;text-align:center;font-weight:600;font-size:clamp(18px,2vw,26px);line-height:1.6}
+.lyplain .muted{margin:0 0 28px;color:inherit;opacity:.6}
+.lyui{transition:opacity .35s}
+.idle .lyui,.idle .lybar{opacity:0;pointer-events:none}
+.lytop{position:absolute;inset:0 0 auto;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:18px max(2vw,16px);pointer-events:none}
+.lytop nav{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.lytop button,.lybar{pointer-events:auto}
+.idle .lytop button,.waking .lytop button,.waking .lybar{pointer-events:none}
+#lyr .chip,.lybar{background:rgba(14,15,20,.82);color:#eef1f7}
+#lyr .chip:hover{background:rgba(48,51,62,.92)}
+.lysong{align-self:center;font-size:14px;color:#eef1f7;background:rgba(14,15,20,.82);padding:9px 16px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40vw}
+.idle .lysong{background:none;opacity:.55}
+.withpanel .lytop{right:min(420px,100vw)}
+.withpanel .lytop nav{display:none}
+.lybar{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);width:min(620px,calc(100% - 32px));display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.14)}
+.withpanel .lybar{left:calc((100% - min(420px,100vw))/2);width:min(620px,calc(100% - min(420px,100vw) - 32px))}
+.lybar .like{display:grid;place-items:center;padding:0}
+.lybar .like svg{width:20px;height:20px;fill:currentColor}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
+
+/* its settings, on the right, with the lyrics still playing next to them */
+.lypanel{position:absolute;inset:0 0 0 auto;width:min(420px,100vw);display:flex;flex-direction:column;background:#101218;border-left:1px solid #22252d;animation:lyslide .3s cubic-bezier(.2,.8,.2,1)}
+@keyframes lyslide{from{transform:translate3d(100%,0,0)}}
+.lypanel header{display:flex;align-items:center;gap:8px;padding:14px 12px 10px 18px;border-bottom:1px solid #22252d}
+.lytabs{display:flex;flex:1;gap:2px}
+.lytabs button{position:relative;padding:0 13px;min-height:44px;font-size:15px;font-weight:700;color:#9aa1b2;border-radius:8px}
+.lytabs button:first-child{margin-left:-13px}
+.lytabs button:hover,.lytabs button[aria-selected=true]{color:#fff}
+.lytabs button[aria-selected=true]::after{content:"";position:absolute;left:13px;right:13px;bottom:-11px;height:2px;background:#fff}
+.lybody{flex:1;overflow-y:auto;padding:16px 18px 28px}
+.lybody h4{margin:22px 0 10px;font-size:14px;font-weight:700;color:#c3c8d4}
+.lybody h4:first-child{margin-top:2px}
+.lyauto{display:block;width:100%;text-align:left;padding:11px 14px;border-radius:12px;border:1.5px solid #2a2e38;margin-bottom:14px}
+.lyauto b{display:block;font-size:14px}
+.lyauto span{font-size:13px;color:#9aa1b2}
+.lyauto:hover{border-color:#4a5060}
+.lyauto.on{border-color:#fff}
+.lytiles{display:grid;grid-template-columns:1fr 1fr;gap:14px 12px}
+.lytile{padding:0;text-align:left;border-radius:12px}
+.lytile b{display:block;padding:7px 2px 0;font-size:14px;color:#c3c8d4}
+.lytile.on b{color:#fff}
+.lythumb{position:relative;display:block;aspect-ratio:16/10;border-radius:10px;overflow:hidden;background:linear-gradient(135deg,color-mix(in srgb,var(--c1) 34%,#0c0d12),color-mix(in srgb,var(--c2) 20%,#0c0d12))}
+.lythumb::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+.lytile:hover .lythumb::after{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.45)}
+.lytile.on .lythumb::after{box-shadow:inset 0 0 0 2.5px #fff}
+.lysize{display:flex;align-items:center;gap:14px}
+.lysize b{min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
+.lyfonts{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.lyfonts button{padding:10px 2px 8px;font-size:25px;line-height:1.1;border:1.5px solid #2a2e38;border-radius:12px}
+.lyfonts span{display:block;margin-top:7px;font:600 11px/1.2 Manrope,sans-serif;color:#9aa1b2}
+.lyfonts button:hover{border-color:#4a5060}
+.lyfonts button.on{border-color:#fff}.lyfonts .on span{color:#fff}
+.seg.wide button{flex:1;padding:0 4px}
+.lybgs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.lybgs button{padding:0 14px;min-height:40px;font-size:14px;font-weight:600;color:#c3c8d4;border:1.5px solid #2a2e38;border-radius:10px}
+.lybgs button:hover{border-color:#4a5060}
+.lybgs button.on{color:#fff;border-color:#fff}
+.lysw{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lysw button,.lysw .pick{position:relative;width:36px;height:36px;min-width:36px;min-height:36px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);cursor:pointer}
+.lysw .auto{display:flex;align-items:center;gap:8px;width:auto;padding:0 14px 0 10px;border-radius:999px;background:none;font-size:14px;font-weight:600}
+.lysw .auto::before{content:"";width:18px;height:18px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+.lysw .on{outline:2px solid #fff;outline-offset:2px}
+.lysw .pick{overflow:hidden;background:var(--c,conic-gradient(#ff4d4d,#ffe45c,#4be37a,#4bd0ff,#7a5bff,#ff5bd0,#ff4d4d))}
+.lysw .pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.lysw .pick:focus-within{outline:2px solid var(--clock);outline-offset:2px}
+.lybody .opt{border-top:0;border-bottom:1px solid #22252d;padding:12px 0}
+.lybody .step button{padding:0 10px;font-size:13px;font-weight:600}
+.lybody .by{min-width:78px;text-align:center;font-size:13px}
+@media(max-width:820px){
+  .lypanel{inset:auto 0 0;width:auto;height:56vh;border-left:0;border-top:1px solid #22252d;border-radius:18px 18px 0 0}
+  @keyframes lyslide{from{transform:translate3d(0,100%,0)}}
+  .withpanel .lystage{right:0;bottom:56vh}
+  .withpanel .lytop{right:0}
+  .withpanel .lybar{display:none}
+}
+@media(max-width:560px){
+  .lybar{grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 14px;border-radius:22px}
+  .lybar .prog{grid-row:1;grid-column:1/-1}
+  .lybar .ctl{justify-content:center}
+}
+@media(prefers-reduced-motion:reduce){.lypanel{animation:none}.lybg,.lystage,.lyui{transition:none}}

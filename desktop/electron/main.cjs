@@ -114,9 +114,13 @@ function loadBounds() {
   }
   return b
 }
+// Full screen that a button in the page asked for ends with the app; only the
+// window's own (F11) is remembered. The page's makes the window full screen in
+// the same moment, so a window that already was, was so by itself.
+let pageFull = false, fullSince = 0
 function saveBounds() {
   if (!win) return
-  try { fs.writeFileSync(boundsFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized(), fullscreen: win.isFullScreen() })) } catch { /* ignore */ }
+  try { fs.writeFileSync(boundsFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized(), fullscreen: win.isFullScreen() && !pageFull })) } catch { /* ignore */ }
 }
 
 // Waits (at most 30 s) for the Widevine module. On the very first launch it is
@@ -132,6 +136,8 @@ async function widevineReady() {
 
 const SPLASH = 'data:text/html;charset=utf-8,' + encodeURIComponent(`<!doctype html>
 <body style="margin:0;height:100vh;display:grid;place-items:center;background:#06070b;color:#8e95a6;font:15px system-ui,sans-serif">Getting ready…`)
+
+const sameOrigin = (url) => { try { return new URL(url).origin === origin } catch { return false } }
 
 function createWindow() {
   const b = loadBounds()
@@ -157,7 +163,7 @@ function createWindow() {
 
   // The Spotify login opens in the person's normal browser.
   win.webContents.on('will-navigate', (e, url) => {
-    if (url.startsWith(origin)) return
+    if (sameOrigin(url)) return
     e.preventDefault()
     if (url.startsWith('https://accounts.spotify.com/')) loginPending = true
     if (/^https?:\/\//.test(url)) shell.openExternal(url)
@@ -167,7 +173,16 @@ function createWindow() {
     if (/^https?:\/\//.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
-  for (const ev of ['resize', 'move', 'close']) win.on(ev, saveBounds)
+  pageFull = false
+  fullSince = b.fullscreen ? 1 : 0
+  win.on('enter-full-screen', () => { fullSince ||= Date.now() })
+  win.on('leave-full-screen', () => { fullSince = 0 })
+  win.on('enter-html-full-screen', () => { pageFull = !fullSince || Date.now() - fullSince < 1000 })
+  win.on('leave-html-full-screen', () => { pageFull = false })
+  // (Moving or resizing fires many times a second: write the file once it stops.)
+  let boundsTimer = 0
+  for (const ev of ['resize', 'move']) win.on(ev, () => { clearTimeout(boundsTimer); boundsTimer = setTimeout(saveBounds, 400) })
+  win.on('close', () => { clearTimeout(boundsTimer); saveBounds() })
   // Tell the page when nobody can see it (minimized or hidden), so it can let go
   // of the music video until the window is back. (backgroundThrottling is off,
   // so the page's own visibility events never fire.)
