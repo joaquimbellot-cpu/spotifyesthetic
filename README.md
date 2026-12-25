@@ -14,7 +14,10 @@ Press **L** (or **/**) to open your library: search songs, artists, albums and p
 
 Press **S** there (or **Lyric style**) to choose how the words are shown, with the song still playing next to it. Point at a style to see it move.
 
-- **Style**: Edit, One by one, Poster, Karaoke, Wall, Messages, Typewriter, Notebook, Cut-out, Neon, Constellation, Wheel, Tunnel and Subtitles. **Match each song** picks the one that suits the song's mood.
+- **Style**: Edit, Poster, Karaoke, Wall, Messages, Typewriter, Neon, Constellation and Tunnel. **Match each song** picks the one that suits the song's mood.
+  - In **Messages** some words set something off: money makes it rain dollars, fire heats the message up, a phone call makes it buzz. It knows words in English, Spanish, French, Portuguese, Italian and German.
+  - In **Neon** a light in the song's colours runs around the screen, and swells on the strong words.
+  - In **Tunnel** strong words, and the last word of a verse, hit harder than the others.
 - **Text**: size, font and capitals.
 - **Colours**: the words, the highlighted word and the background (the album cover, a colour, black, or the music video if you've added a YouTube key). On **Auto** they come from the album cover.
 - **Timing**: move the words earlier or later, for this song or for all of them, and keep the computer's screen on while music plays.

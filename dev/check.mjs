@@ -5,7 +5,9 @@ import { open, sleep } from './harness.mjs'
 import { arrange } from '../src/upnext.js'
 import { readLyricsfile, wordLines } from '../src/lyrics.js'
 import { buildSong, placeAt, splitLines } from '../src/sung.js'
-import { STYLES, contrast, lookFor } from '../src/lyricStyles.js'
+import { STYLES, contrast, lookFor, luminance } from '../src/lyricStyles.js'
+import { effectsFor, languageOf } from '../src/effects.js'
+import { strengths } from '../src/strong.js'
 import { sungWords } from '../src/words.js'
 
 const results = []
@@ -202,15 +204,14 @@ const CHECKS = {
     const look = (many) => {
       const box = document.querySelector('.lystage .ls').getBoundingClientRect(), css = getComputedStyle
       const is = (w, id) => w.closest(`.ls-${id}`)
-      const now = [...document.querySelectorAll('.lystage .ls .wd.on, .lystage .ls-wheel .wd.now, .lystage .ls-deep .wd:last-child')].filter((w) => !w.closest('.out') && (!is(w, 'wall') || w.closest('.now'))).slice(-many)
+      const now = [...document.querySelectorAll('.lystage .ls .wd.on, .lystage .ls-deep .wd:last-child')].filter((w) => !w.closest('.out') && (!is(w, 'wall') || w.closest('.now'))).slice(-many)
       const seen = (w, j) => {
         let o = 1
         for (let e = w; !e.classList.contains('ls'); e = e.parentElement) o *= +css(e).opacity
         if (is(w, 'neon')) o *= +css(w, '::after').opacity
         if (is(w, 'type')) o *= Math.min(...[...w.children].map((x) => +css(x).opacity))
-        // These two uncover a word from one side; the last one may still be on its way.
+        // A word is uncovered from one side; the last one may still be on its way.
         if (j < now.length - 1 && is(w, 'sing') && !/^inset\(0[^1-9]*\)$/.test(css(w, '::after').clipPath)) o = 0
-        if (j < now.length - 1 && is(w, 'hand') && css(w).clipPath.includes('100%')) o = 0
         return o > 0.6
       }
       const fits = (w) => { const b = (w.querySelector('span') || w).getBoundingClientRect(); return b.width > 1 && b.left > box.left - 2 && b.right < box.right + 2 && b.top > box.top - 2 && b.bottom < box.bottom + 2 }
@@ -235,7 +236,7 @@ const CHECKS = {
           const at = Math.round(Math.min(song[l].words.at(-1).t + 60, (song[l + 1]?.time ?? Infinity) - 500))
           const { i, k } = placeAt(parts, at + st.lead, st.early)
           let want = parts[i].words.slice(0, k).map((w) => w.text)
-          if (['one', 'wheel', 'deep'].includes(st.id)) want = want.slice(-1)
+          if (st.id === 'deep') want = want.slice(-1)
           await page.evaluate((ms) => { window.fake.setPos(ms); window.fake.emit() }, at)
           // Words need a moment to come in. Give them more only when it isn't right yet.
           let got, cut, faint, order
@@ -252,7 +253,7 @@ const CHECKS = {
       is('and no errors', errors, [])
       await close()
     }
-    const jobs = [[1440, 900], [700, 900], [1440, 900, { lySize: 150, lyFont: 'Unbounded', lyCase: 'uppercase' }]].flatMap((x) => [0, 5, 10].map((n) => () => looks(STYLES.slice(n, n + 5), ...x)))
+    const jobs = [[1440, 900], [700, 900], [1440, 900, { lySize: 150, lyFont: 'Unbounded', lyCase: 'uppercase' }]].flatMap((x) => [0, 5].map((n) => () => looks(STYLES.slice(n, n + 5), ...x)))
     await few(3, jobs)
   },
   // Every choice of colour and size does something in every style.
@@ -265,6 +266,8 @@ const CHECKS = {
     const dead = []
     for (const st of STYLES) {
       await tab('Style'); await page.getByRole('button', { name: st.name, exact: true }).click(); await tab('Colours')
+      // Tunnel shows the highlight on its strong words, like the last one of a line.
+      await page.evaluate((ms) => { window.fake.setPos(ms); window.fake.emit() }, st.id === 'deep' ? 6700 : 8600); await sleep(300)
       const plain = await shot()
       if (await shot() !== plain) dead.push([st.id, 'is never still'])
       for (const what of ['Words', 'Highlight']) {
@@ -356,7 +359,7 @@ const CHECKS = {
   },
   // Windows of awkward sizes.
   async layout() {
-    const small = await open({ width: 800, height: 560, position: 33300, settings: { mode: 'lyr', lyStyle: 'film', video: false } })
+    const small = await open({ width: 800, height: 560, position: 33300, settings: { mode: 'lyr', lyStyle: 'neon', video: false } })
     await small.page.waitForSelector('#lyr .ls .wd'); await small.page.keyboard.press('s'); await sleep(400)
     const top = []
     for (const name of ['Text', 'Style', 'Colours', 'Style', 'Timing']) { await small.page.getByRole('tab', { name }).click(); await sleep(80); if (name !== 'Style') top.push(await small.page.evaluate(() => document.querySelector('.lybody').scrollTop)) }
@@ -387,12 +390,12 @@ const CHECKS = {
     }, [sel, pairs])
     // [left one, right one]
     const A = [['אומר', 'אני'], ['I', 'love'], ['love', 'you'], ['you', 'baby']], B = [['Oh', 'yes'], ['לכם', 'שלום']]
-    for (const id of ['edit', 'poster', 'sing', 'chat', 'type', 'hand', 'cut', 'neon', 'film']) {
+    for (const id of ['edit', 'poster', 'sing', 'chat', 'type', 'neon']) {
       const st = STYLES.find((x) => x.id === id)
       await two.page.keyboard.press('s'); await two.page.getByRole('button', { name: st.name, exact: true }).click(); await two.page.keyboard.press('s')
       for (const [ms, pairs] of [[3150, A], [5400, B]]) {
         await two.page.evaluate((x) => { window.fake.setPos(x); window.fake.emit() }, ms); await sleep(500)
-        const bad = await order(id === 'chat' ? '.lystage .bub:last-child .wd' : ['type', 'hand'].includes(id) ? `.lystage .page .lr:nth-child(${ms > 4000 ? 2 : 1}) .wd` : '.lystage .line:not(.out) .wd', pairs)
+        const bad = await order(id === 'chat' ? '.lystage .bub:last-child .wd' : id === 'type' ? `.lystage .page .lr:nth-child(${ms > 4000 ? 2 : 1}) .wd` : '.lystage .line:not(.out) .wd', pairs)
         if (bad.length) mixed.push([id, ms, bad])
       }
     }
@@ -438,6 +441,89 @@ const CHECKS = {
       await close()
     }))
   },
+  // What some words set off in Messages, the light in Neon, the hits in Tunnel.
+  async lyricEffects() {
+    const song = (...lines) => buildSong(lines.map((text, i) => ({ time: i * 3000, text })))
+    const ids = (...lines) => effectsFor(song(...lines)).map((e) => e && `${e.id} ${e.at}`)
+    is('words set off the effect they stand for', ids('I got money on my mind', 'The table and the chair', 'She was burnin’ up', 'Call me in the morning', 'Ice, ice'), ['money 2', null, 'fire 2', 'phone 0', 'cold 0'])
+    is('but not words that only look like them', ids('He leaves at eight', 'She is a starter', 'In a minor key', 'He’ll be there', 'She was here'), Array(5).fill(null))
+    is('the rest of the line counts too', ids('You broke my heart', 'My heart is yours', 'You drive me crazy', 'I drive all day').map((x) => x.split(' ')[0]), ['broken', 'love', 'crazy', 'car'])
+    const spanish = ['Que te quiero ver una vez', 'Lo que sea por la calle', 'Yo no se si te quiero', 'Me gusta el dinero']
+    is('everyday words of other languages are left alone', [effectsFor(song(...spanish)).map((e) => e?.id || null), effectsFor(song('J’ai été dans la rue', 'Sous le pont', 'C’est pas grave pour toi', 'L’été est là')).map((e) => e?.id || null), strengths(song('Ich seh die Leute und die Welt'), 'de')[0]], [[null, null, 'love', 'money'], [null, null, null, 'sun'], [0, 0, 0, 0, 0, 0, 3]])
+    const french = ['Je veux de l’argent pour toi et moi', 'Tu es dans mon cœur', 'Il pleut sur la ville', 'On va danser']
+    is('it knows them in the song’s own language', [languageOf(song(...french)), ids(...french).map((x) => x?.split(' ')[0])], ['fr', ['money', 'love', 'rain', 'dance']])
+    is('things never fly around twice in a row', effectsFor(song('money', 'fire', 'party', 'love', 'rain', 'stars')).map((e) => e.big), [true, false, true, false, true, false])
+    const power = strengths(buildSong([{ time: 0, text: 'I will never go back home' }, { time: 3000, text: 'and that is what I said' }, { time: 6000, text: '' }, { time: 12000, text: 'so here we are' }]))
+    is('Tunnel knows strong words, ends of lines and ends of verses', power, [[0, 0, 1, 0, 0, 2], [0, 0, 0, 0, 0, 3], [], [0, 0, 0, 3]])
+    is('Constellation has a nearly black sky', luminance(lookFor(STYLES.find((x) => x.id === 'stars'), {}, null).colour), (x) => x < 0.002)
+
+    const lines = ['I got money on my mind', 'The table and the chair', 'Nothing on the wall', 'We walk along', '', 'Under the lamp']
+    const go = (page, ms) => page.evaluate((x) => { window.fake.setPos(x); window.fake.emit() }, ms)
+    const chat = async () => {
+      const { page, errors, close } = await open({ lines, paused: true, position: 1150, settings: { mode: 'lyr', lyStyle: 'chat', video: false } })
+      await page.waitForSelector('#lyr .bub')
+      const n = () => page.evaluate(() => [document.querySelectorAll('.lystage .stick').length, document.querySelectorAll('.lystage .bits i').length])
+      is('Messages: nothing happens before the word', await n(), [0, 0])
+      await go(page, 3000)
+      is('dollars fall when money is sung', await until(page, () => document.querySelector('.lystage .stick')?.textContent === '🤑' && document.querySelectorAll('.lystage .bits i').length > 10))
+      is('all over the screen', await page.evaluate(() => { const x = [...document.querySelectorAll('.lystage .bits i')].map((e) => e.getBoundingClientRect().left / innerWidth); return Math.max(...x) - Math.min(...x) }), (x) => x > 0.8)
+      is('until the last one is down', await until(page, () => [...document.querySelectorAll('.lystage .bits i')].every((e) => getComputedStyle(e).opacity === '0')))
+      is('words without a colour of their own leave the text as it was', await page.evaluate(() => [...document.querySelectorAll('.lystage .bub')].filter((b) => {
+        b.className = b.className.replace(/ t-\w+/, ''); const was = getComputedStyle(b).color
+        b.classList.add('t-home'); return getComputedStyle(b).color !== was
+      }).length), 0)
+      is('no errors in Messages', errors, [])
+      await close()
+    }
+    const neon = async () => {
+      const { page, errors, close } = await open({ position: 4000, settings: { mode: 'lyr', lyStyle: 'neon', video: false } })
+      await page.waitForSelector('#lyr .edge canvas')
+      const at = () => page.evaluate(() => [...document.querySelectorAll('.lystage .edge canvas')].map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top)] }).join(' '))
+      const a = await at(); await sleep(300)
+      is('Neon: the light moves around the screen', await at(), (x) => x !== a)
+      // All the way around, some of it is on screen at every moment.
+      const dark = await page.evaluate(async () => {
+        let off = 0
+        for (let k = 0; k < 40; k++) {
+          const on = [...document.querySelectorAll('.lystage .edge canvas')].filter((e) => { const b = e.getBoundingClientRect(); return b.right > 0 && b.left < innerWidth && b.bottom > 0 && b.top < innerHeight })
+          if (on.length < 2) off++
+          await new Promise((r) => setTimeout(r, 100))
+        }
+        return off
+      })
+      is('and never leaves it', dark, 0)
+      is('its colours come from the song', await page.evaluate(() => {
+        const l = document.querySelector('.lystage .ls'), [one, two] = document.querySelectorAll('.lystage .edge canvas')
+        // the glow right below its brightest point, without the white line
+        const at = (cv) => [...cv.getContext('2d').getImageData(cv.width * 0.9, 14, 1, 1).data].slice(0, 3)
+        const want = (v) => { const n = parseInt(l.style.getPropertyValue(v).slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255] }
+        const far = (a, b) => Math.max(...a.map((x, k) => Math.abs(x - b[k])))
+        return [far(at(one), want('--k')) < 40, far(at(two), want('--a')) < 40]
+      }), [true, true])
+      await page.keyboard.press(' '); await until(page, () => document.querySelector('.lystage .edge.still')); await sleep(1000)
+      const b = await at(); await sleep(400)
+      is('it waits while the music is paused', await at(), b)
+      is('no errors in Neon', errors, [])
+      await close()
+    }
+    const deep = async () => {
+      const { page, errors, close } = await open({ lines, paused: true, position: 4300, settings: { mode: 'lyr', lyStyle: 'deep', video: false } })
+      const size = async (ms) => { await go(page, ms); await sleep(500); return page.evaluate(() => { const w = document.querySelector('.lystage .wd:last-child'); return [w.textContent, w.className, Math.round(parseFloat(getComputedStyle(w).fontSize)), getComputedStyle(w).color] }) }
+      await page.waitForSelector('#lyr .wd')
+      const plain = await size(4000), verse = await size(12700)
+      is('Tunnel: the last word of a verse is far bigger, in the highlight colour', [plain, verse], ([a, b]) => a[0] === 'table' && a[1] === 'wd' && b[0] === 'along' && b[1] === 'wd hit h3' && b[2] > a[2] * 1.7 && a[3] !== b[3])
+      is('no errors in Tunnel', errors, [])
+      await close()
+    }
+    const gone = async () => {
+      const { page, errors, close } = await open({ position: 8600, settings: { mode: 'lyr', lyStyle: 'wheel', video: false } })
+      await page.waitForSelector('#lyr .ls-edit .wd.on'); await page.keyboard.press('s')
+      is('a style that was removed becomes Edit', await page.evaluate(() => [...document.querySelectorAll('.lytile.on b')].map((x) => x.textContent)), ['Edit'])
+      is('and nothing breaks', errors, [])
+      await close()
+    }
+    await few(2, [chat, neon, deep, gone])
+  },
   async lyricsScreenEmpty() {
     const none = await open({ lyrics: 'none', settings: { mode: 'lyr' } })
     is('a song without lyrics says so', await until(none.page, () => document.querySelector('.lynote')?.innerText.includes('No lyrics found')))
@@ -469,11 +555,11 @@ const CHECKS = {
     const gone = []
     for (const lyText of ['#ffffff', '#14120e', '#ffe45c', '#ff9f43', '#ff4d4d', '#ff7ac6', '#b18cff', '#5b9bff', '#4be3c1', '#c6ff3a']) for (let h = 0; h < 360; h += 20) for (const st of STYLES) for (const lyBg of [null, 'colour']) {
       const l = lookFor(st, { lyText, lyBg }, { colors: [{ h, s: 0.7, l: 0.5 }, { h: h + 60, s: 0.7, l: 0.5 }] })
-      if (st.id !== 'cut' && contrast(lyText, l.colour || '#1b1c22') < 3) gone.push([st.id, lyText, h, lyBg])
+      if (contrast(lyText, l.colour || '#1b1c22') < 3) gone.push([st.id, lyText, h, lyBg])
     }
     const own = ['#ffffff', '#14120e', '#ffe45c', '#ff9f43', '#ff4d4d', '#ff7ac6', '#b18cff', '#5b9bff', '#4be3c1', '#c6ff3a'], clash = []
     for (const lyText of own) for (const lyKey of own) for (let h = 0; h < 360; h += 40) for (const st of STYLES) {
-      if (lyText === lyKey || st.id === 'cut') continue
+      if (lyText === lyKey) continue
       const l = lookFor(st, { lyText, lyKey }, { colors: [{ h, s: 0.7, l: 0.5 }, { h: h + 60, s: 0.7, l: 0.5 }] }), on = l.colour || '#1b1c22'
       if (contrast(lyText, on) < 2 || contrast(lyKey, on) < 1.9) clash.push([st.id, lyText, lyKey, h])
     }

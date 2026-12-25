@@ -40,13 +40,6 @@
 .on-cover .line,.on-video .line,.on-cover .roll,.on-video .roll{text-shadow:0 .04em .35em rgba(0,0,0,.35)}
 @keyframes lsPop{from{opacity:0;transform:translate3d(0,.22em,0) scale(.72)}45%{opacity:1}}
 
-/* One by one */
-.ls-one{--own:"Inter Tight";--ownw:800}
-.ls-one .line{white-space:nowrap;font-family:var(--font,"Inter Tight"),Arial,sans-serif;font-weight:var(--fw,800);font-style:var(--fst,normal);text-transform:var(--case,lowercase);letter-spacing:-.055em;line-height:1}
-.ls-one .wd.k{color:var(--k)}
-.ls-one .wd.on{animation:lsSnap .16s cubic-bezier(.2,.9,.3,1) both}
-@keyframes lsSnap{from{opacity:.2;transform:scale(1.14)}}
-
 /* Poster */
 .ls-poster{--own:Anton;--ownw:400}
 .ls-poster .frame{inset:5cqh calc(50cqw - 46cqw * min(1,var(--size)))}
@@ -89,8 +82,8 @@
 
 /* Messages */
 .ls-chat{--own:Manrope;--ownw:700}
-.ls-chat .frame{inset:0 calc(50cqw - min(43cqw,58cqh));display:block;overflow:hidden;-webkit-mask-image:linear-gradient(transparent 4%,#000 30%);mask-image:linear-gradient(transparent 4%,#000 30%)}
-.ls-chat .thread{position:absolute;left:0;right:0;bottom:15cqh;display:flex;flex-direction:column;gap:calc(var(--u) * .4)}
+.ls-chat .frame{inset:0;display:block;overflow:hidden;-webkit-mask-image:linear-gradient(transparent 4%,#000 30%);mask-image:linear-gradient(transparent 4%,#000 30%)}
+.ls-chat .thread{position:absolute;left:calc(50cqw - min(43cqw,58cqh));right:calc(50cqw - min(43cqw,58cqh));max-width:none;bottom:15cqh;display:flex;flex-direction:column;gap:calc(var(--u) * .4)}
 .ls-chat .bub{position:relative;max-width:78%;width:fit-content;padding:.42em .82em .46em;border-radius:1.15em;font-family:var(--font,Manrope),sans-serif;font-weight:var(--fw,600);font-style:var(--fst,normal);font-size:calc(var(--u) * 2.75);line-height:1.24;letter-spacing:-.01em;text-transform:var(--case,none);animation:lsBub .3s cubic-bezier(.2,1.25,.4,1) both;overflow-wrap:anywhere}
 .ls-chat .you{align-self:flex-start;background:color-mix(in srgb,var(--t) 15%,var(--b));color:var(--t);transform-origin:0 100%}
 .ls-chat .me{align-self:flex-end;background:var(--k);color:var(--ok);transform-origin:100% 100%}
@@ -102,11 +95,64 @@
 .ls-chat .typing i{width:.42em;height:.42em;border-radius:50%;background:currentColor;opacity:.35;animation:lsBreathe 1s ease-in-out infinite}
 .ls-chat .typing i:nth-child(2){animation-delay:.15s}.ls-chat .typing i:nth-child(3){animation-delay:.3s}
 @keyframes lsBub{from{opacity:0;transform:translate3d(0,.5em,0) scale(.8)}}
+/* what some words set off (effects.js): the message takes a colour (t-…), does
+   something (fx-…), gets a sticker, and things fly around (bits) */
+.ls-chat .bub{isolation:isolate}
+.ls-chat .stick,.ls-chat .bits{font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;font-style:normal;font-weight:400;letter-spacing:0;line-height:1;pointer-events:none}
+.ls-chat .stick{position:absolute;top:-.3em;font-size:1.5em;rotate:12deg;animation:lsStick .5s cubic-bezier(.2,1.7,.4,1) both}
+.ls-chat .me .stick{left:-.98em;rotate:-12deg}.ls-chat .you .stick{right:-.98em}
+@keyframes lsStick{from{opacity:0;transform:scale(0) rotate(-50deg)}40%{opacity:1}}
+.ls:not(.own) .me[class*=" t-"]{color:var(--bub-ink,var(--ok))}
+.ls:not(.own) .you[class*=" t-"]{color:var(--bub-ink,var(--t))}
+.ls:not(.own) .bub[class*=" t-"]::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--bub);animation:lsIn .3s ease-out both}
+.t-money,.t-win{--bub:linear-gradient(120deg,#0f9d4e,#0a7038);--bub-ink:#fff}
+.t-love,.t-kiss,.t-broken{--bub:linear-gradient(120deg,#d81e56,#f0427a);--bub-ink:#fff}
+.t-fire,.t-devil,.t-angry,.t-boom{--bub:linear-gradient(120deg,#c42a06,#ee5a10);--bub-ink:#fff}
+.t-cold{--bub:linear-gradient(120deg,#d6f1ff,#9ed3f5);--bub-ink:#062a3f}
+.t-rain,.t-cry,.t-sea,.t-plane,.t-bird{--bub:linear-gradient(120deg,#1672b8,#0d4f8a);--bub-ink:#fff}
+.t-sun,.t-gold,.t-king,.t-shine,.t-thunder,.t-sweet{--bub:linear-gradient(120deg,#ffd84a,#f7a62b);--bub-ink:#2a1700}
+.t-star,.t-moon,.t-dream,.t-sleep,.t-angel{--bub:linear-gradient(120deg,#3a349c,#1d1a5c);--bub-ink:#fff}
+.t-party,.t-dance,.t-music{--bub:linear-gradient(120deg,#8b2fd6,#d02f9b);--bub-ink:#fff}
+.t-flower{--bub:linear-gradient(120deg,#ffd3e2,#ff9fc0);--bub-ink:#430a20}
+.ls-chat .fx-shake{animation:lsBub .3s cubic-bezier(.2,1.25,.4,1) both,lsShake .5s linear}
+.ls-chat .fx-buzz{animation:lsBub .3s cubic-bezier(.2,1.25,.4,1) both,lsBuzz .32s linear 3}
+.ls-chat .fx-loud{z-index:1;animation:lsBub .3s cubic-bezier(.2,1.25,.4,1) both,lsLoud .95s cubic-bezier(.3,.6,.3,1)}
+.ls-chat .fx-bounce{animation:lsBub .3s cubic-bezier(.2,1.25,.4,1) both,lsBounce .95s ease-out}
+.ls-chat .fx-sway{animation:lsBub .3s cubic-bezier(.2,1.25,.4,1) both,lsSway 1.5s ease-in-out}
+.ls-chat .fx-hot{animation:lsBub .3s cubic-bezier(.2,1.25,.4,1) both,lsHot 1.1s ease-in-out}
+.ls-chat .fx-quiet{opacity:.62;scale:.86;transition:opacity .4s,scale .4s cubic-bezier(.2,.8,.2,1)}
+.ls-chat .fx-flash::after{content:"";position:absolute;inset:0;border-radius:inherit;background:#fff;opacity:0;animation:lsFlash .55s ease-out both}
+@keyframes lsShake{12%{transform:translate3d(-.22em,0,0) rotate(-1.2deg)}30%{transform:translate3d(.2em,0,0) rotate(1.1deg)}48%{transform:translate3d(-.15em,0,0) rotate(-.8deg)}66%{transform:translate3d(.1em,0,0) rotate(.5deg)}84%{transform:translate3d(-.05em,0,0)}}
+@keyframes lsBuzz{10%,50%{transform:translate3d(-.07em,0,0) rotate(-.9deg)}30%,70%{transform:translate3d(.07em,0,0) rotate(.9deg)}80%,to{transform:none}}
+@keyframes lsLoud{16%{transform:scale(1.34) rotate(-1deg)}24%{transform:scale(1.3) rotate(1.2deg)}32%{transform:scale(1.34) rotate(-1.2deg)}40%{transform:scale(1.3) rotate(1deg)}62%{transform:scale(1.3)}}
+@keyframes lsBounce{16%{transform:translate3d(0,-.85em,0) scale(.97,1.05)}34%{transform:scale(1.05,.92)}50%{transform:translate3d(0,-.4em,0)}66%{transform:scale(1.025,.96)}80%{transform:translate3d(0,-.12em,0)}}
+@keyframes lsSway{20%{transform:rotate(-3.2deg)}42%{transform:rotate(2.8deg)}64%{transform:rotate(-1.8deg)}84%{transform:rotate(1deg)}}
+@keyframes lsHot{30%{transform:scale(1.07)}55%{transform:scale(1.02)}75%{transform:scale(1.045)}}
+@keyframes lsFlash{0%{opacity:.95}to{opacity:0}}
+/* --x a place from 0 to 100, --dx/--dy a direction, --s a size, --w a wait, --r a turn */
+.ls-chat .bits{position:absolute;inset:0;font-size:1.25em}
+.lsi>.bits{font-size:calc(var(--u) * 5)}
+.bits i{position:absolute;font-style:normal;opacity:0}
+.m-float i{left:calc(var(--x) * 1% - .5em);top:0;animation:lsFloat calc(1.5s + var(--w) * .8s) calc(var(--j) * .1s) cubic-bezier(.2,.5,.5,1) both}
+@keyframes lsFloat{0%{opacity:0;transform:scale(.2)}18%{opacity:1}65%{opacity:1}to{opacity:0;transform:translate3d(calc(var(--dx) * 1.6em),calc(-3.4em - var(--w) * 3em),0) scale(var(--s)) rotate(var(--r))}}
+.m-burst i{left:calc(50% - .5em);top:calc(50% - .5em);animation:lsBurst 1.3s calc(var(--w) * .08s) cubic-bezier(.12,.75,.3,1) both}
+@keyframes lsBurst{0%{opacity:0;transform:scale(.2)}8%{opacity:1}60%{opacity:1;transform:translate3d(calc(var(--dx) * 7.5em),calc(var(--dy) * 4em - 1em),0) scale(var(--s)) rotate(var(--r))}to{opacity:0;transform:translate3d(calc(var(--dx) * 8em),calc(var(--dy) * 4em + 1.4em),0) scale(var(--s)) rotate(calc(var(--r) * 2))}}
+.m-drip i{left:calc(var(--x) * .86% + 3%);top:70%;font-size:.8em;animation:lsDrip calc(1s + var(--w) * .5s) calc(var(--j) * .16s) cubic-bezier(.5,0,.8,.6) both}
+@keyframes lsDrip{0%{opacity:0;transform:scale(.3)}25%{opacity:1;transform:translate3d(0,.3em,0) scale(var(--s))}70%{opacity:1}to{opacity:0;transform:translate3d(0,6em,0) scale(var(--s))}}
+.m-spark i{left:calc(50% - .5em + var(--dx) * 58%);top:calc(50% - .5em + var(--dy) * 100%);animation:lsSpark .85s calc(var(--w) * 1.3s) ease-in-out both}
+@keyframes lsSpark{0%{opacity:0;transform:scale(0) rotate(-40deg)}45%{opacity:1;transform:scale(var(--s))}to{opacity:0;transform:scale(0) rotate(50deg)}}
+.m-rain i{left:calc(var(--x) * 1% - .4em);top:-1.4em;animation:lsRain calc(1.7s + var(--w) * 1.3s) calc(var(--w) * .9s) cubic-bezier(.35,.1,.8,.9) both}
+@keyframes lsRain{0%{opacity:0;transform:scale(var(--s)) rotate(calc(var(--r) * -1))}6%{opacity:1}86%{opacity:1}to{opacity:0;transform:translate3d(calc(var(--dx) * 1.5em),calc(100cqh + 1.4em),0) scale(var(--s)) rotate(calc(var(--r) * 2))}}
+/* most of these pictures look to the left, so that is where they go */
+.m-cross i{right:-1.6em;bottom:3cqh;font-size:1.5em;animation:lsCross 2.1s calc(var(--j) * .13s) cubic-bezier(.35,.2,.6,.8) both}
+.m-cross i+i{font-size:1.1em}
+@keyframes lsCross{0%,to{opacity:1}to{transform:translate3d(calc(-100cqw - 4em),0,0)}}
+.m-cross.up i{right:auto;left:-1.6em;animation-name:lsUp}
+@keyframes lsUp{0%,to{opacity:1}to{transform:translate3d(calc(100cqw + 4em),-62cqh,0)}}
 
-/* Typewriter and Notebook */
-.ls .page{width:100%;font-size:calc(var(--u) * var(--fs,4) * var(--fit,1))}
+/* Typewriter */
 .ls-type{--own:"Special Elite";--ownw:400}
-.ls-type .page{--fs:4.3;max-width:min(100%,calc(var(--u) * 74));font-family:var(--font,"Special Elite"),"Courier New",monospace;font-weight:var(--fw,400);font-style:var(--fst,normal);text-transform:var(--case,none);line-height:1.42}
+.ls-type .page{width:100%;font-size:calc(var(--u) * 4.3 * var(--fit,1));max-width:min(100%,calc(var(--u) * 74));font-family:var(--font,"Special Elite"),"Courier New",monospace;font-weight:var(--fw,400);font-style:var(--fst,normal);text-transform:var(--case,none);line-height:1.42}
 .ls-type .wd{opacity:1}
 .ls-type .wd i{font-style:inherit;opacity:0}
 .ls-type .wd.on i{animation:lsKey 1ms var(--at,0ms) linear forwards}
@@ -119,34 +165,6 @@
 .ls-type [dir=ltr] .cursor{margin:0 -.52em 0 .06em}
 .ls-type [dir=rtl] .cursor.run{animation:lsBlink 1s .5s steps(1,end) infinite}
 @keyframes lsRun{from{transform:translateX(calc(var(--n) * -.54em))}}
-.ls-hand{--own:Caveat;--ownw:700}
-.ls-hand .page{--fs:7.4;max-width:min(100%,calc(var(--u) * 82));font-family:var(--font,Caveat),cursive;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,none);line-height:1.12;background:linear-gradient(transparent calc(1lh - 2px),color-mix(in srgb,var(--t) 22%,transparent) 0) 0 -.17em/100% 1lh}
-.ls-hand .lr{transform:rotate(var(--r,0deg));transform-origin:0 100%}
-.ls-hand .wd{padding:.1em .12em;margin:-.1em -.12em;clip-path:inset(-10% 100% -10% 0)}
-.ls-hand [dir=rtl] .wd{clip-path:inset(-10% 0 -10% 100%)}
-.ls-hand [dir=ltr] .wd{clip-path:inset(-10% 100% -10% 0)}
-.ls-hand .wd.k{color:var(--k)}
-.ls-hand .wd.on{animation:lsWrite var(--d,.3s) cubic-bezier(.4,.1,.6,1) forwards}
-@keyframes lsWrite{to{clip-path:inset(-10% -5%)}}
-
-/* Cut-out */
-.ls-cut{--own:"Alfa Slab One";--ownw:400}
-.ls-cut .line{line-height:1.42}
-.ls-cut .scrap{margin:0 .09em;filter:drop-shadow(0 .05em .04em rgba(0,0,0,.45));translate:0 var(--y,0);rotate:var(--r,0deg)}
-.ls-cut .scrap>span{display:block;padding:.16em .3em .18em;line-height:1.02;text-transform:var(--case,none)}
-.ls-cut .scrap.on{animation:lsStick .22s cubic-bezier(.2,1.2,.4,1) both}
-@keyframes lsStick{from{opacity:0;transform:scale(1.55) rotate(9deg)}50%{opacity:1}}
-.ls-cut .p0>span{background:var(--sc-paper,#f6f2e8);color:var(--sc-ink,#16130f);font-family:var(--font,"Abril Fatface"),Georgia,serif}
-.ls-cut .p1>span{background:var(--sc-key,#d7261e);color:var(--sc-on,#fff6e9);font-family:var(--font,Anton),Impact,sans-serif;text-transform:var(--case,uppercase);letter-spacing:.02em}
-.ls-cut .p2>span{background:var(--sc-ink,#15130f);color:var(--sc-paper,#f6f2e8);font-family:var(--font,"Alfa Slab One"),Georgia,serif;font-size:.86em}
-.ls-cut .p3>span{background:var(--sc-key,#f7d23b);color:var(--sc-on,#16130f);font-family:var(--font,"Special Elite"),monospace;font-size:.94em}
-.ls-cut .p4>span{background:var(--sc-paper,#dcd6c6);color:var(--sc-ink,#16130f);font-family:var(--font,"Playfair Display"),Georgia,serif;font-style:italic;font-weight:600}
-.ls-cut .p5>span{background:var(--sc-key,#2456c9);color:var(--sc-on,#fff);font-family:var(--font,Unbounded),sans-serif;font-weight:700;font-size:.74em}
-.ls-cut .e0>span{clip-path:polygon(0 6%,22% 0,58% 5%,100% 1%,97% 48%,100% 95%,64% 100%,31% 95%,2% 100%,3% 52%)}
-.ls-cut .e1>span{clip-path:polygon(3% 0,46% 4%,97% 0,100% 40%,98% 100%,52% 96%,0 100%,2% 44%)}
-.ls-cut .e2>span{clip-path:polygon(0 0,38% 3%,74% 0,99% 7%,100% 92%,70% 98%,28% 94%,1% 100%,0 60%)}
-.ls-cut .e3>span{clip-path:polygon(1% 9%,50% 0,100% 6%,98% 62%,100% 100%,44% 95%,3% 98%,0 40%)}
-
 /* Neon */
 .ls-neon{--own:"Tilt Neon";--ownw:400}
 .ls-neon .line{font-family:var(--font,"Tilt Neon"),"Quicksand",sans-serif;font-weight:var(--fw,400);font-style:var(--fst,normal);text-transform:var(--case,none);line-height:1.14;--g:var(--a)}
@@ -163,54 +181,72 @@
 @keyframes lsFlick{0%{opacity:0}12%{opacity:.9}26%{opacity:.25}46%,100%{opacity:1}}
 @keyframes lsFlick2{0%{opacity:0}10%{opacity:.8}22%{opacity:.15}40%{opacity:.95}54%{opacity:.45}70%,100%{opacity:1}}
 
+/* the light around the edge (EdgeLight.jsx). --at: which part of the way around
+   lies before this side, so the light gets there on time */
+.edge{position:absolute;inset:0;--T:8s;--way:calc(200cqw + 200cqh);--len:calc(var(--way) * .3);--deep:calc(min(1cqw,1.7cqh) * 13)}
+.edge::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 calc(var(--deep) * .42) color-mix(in srgb,var(--a) 26%,transparent),inset 0 0 0 1.5px color-mix(in srgb,var(--a) 32%,transparent)}
+.edge b{position:absolute;left:0;top:0;width:0;height:var(--deep);transform-origin:0 0;transform:rotate(calc(var(--side) * 90deg));--at:0}
+.edge b:nth-child(2){left:100%;--at:var(--top)}
+.edge b:nth-child(3){left:100%;top:100%;--at:.5}
+.edge b:nth-child(4){top:100%;--at:calc(.5 + var(--top))}
+.edge i{position:absolute;inset:0;will-change:transform;animation:lsRound var(--T) calc(var(--T) * (var(--at) - 1)) linear infinite}
+.edge canvas{position:absolute;top:0;left:calc(var(--len) * -1);width:var(--len);height:100%}
+/* the other light is half the way behind */
+.edge canvas+canvas{left:calc(var(--len) * -1 - var(--way) / 2)}
+.edge.still i{animation-play-state:paused}
+@keyframes lsRound{to{transform:translate3d(var(--way),0,0)}}
+
 /* Constellation */
 .ls-stars{--own:"Josefin Sans";--ownw:300}
-.ls-stars .sky{display:block;inset:9cqh 9cqw 12cqh;font-family:var(--font,"Josefin Sans"),sans-serif;font-weight:var(--fw,300);font-style:var(--fst,normal);text-transform:var(--case,lowercase);letter-spacing:.05em;font-size:calc(var(--fs) * var(--fit,1))}
-.ls-stars svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.ls-stars line{stroke:color-mix(in srgb,var(--t) 55%,transparent);stroke-width:1.2;vector-effect:non-scaling-stroke;opacity:0;transition:opacity .45s ease-out}
-.ls-stars line.on{opacity:1}
-.ls-stars line.back.on{opacity:.28}
-.ls-stars .wd{position:absolute;width:0;height:0;overflow:visible}
-.ls-stars .wd b{position:absolute;left:-.09em;top:-.09em;width:.18em;height:.18em;border-radius:50%;background:#fff;box-shadow:0 0 .2em .06em var(--k),0 0 .7em .16em color-mix(in srgb,var(--k) 50%,transparent)}
-.ls-stars .wd span{position:absolute;top:.36em;left:0;transform:translateX(-50%);white-space:nowrap;line-height:1}
-.ls-stars .wd.on{animation:lsIn .5s ease-out both}
-.ls-stars .wd.on b{animation:lsStar .5s cubic-bezier(.2,1.6,.4,1) both}
-.ls-stars .sky.out{animation:lsFar .9s ease-out both}
+.ls-stars .sky{display:block;inset:9cqh 9cqw 13cqh}
+.ls-stars .push{position:absolute;inset:0;max-width:none;font-family:var(--font,"Josefin Sans"),sans-serif;font-weight:var(--fw,300);font-style:var(--fst,normal);text-transform:var(--case,lowercase);letter-spacing:.09em;font-size:calc(var(--fs) * var(--fit,1));animation:lsPush 12s linear both}
+.ls-stars .ln{position:absolute;height:1px;transform-origin:0 50%;transform:rotate(var(--turn)) translateX(var(--g)) scaleX(0);background:linear-gradient(90deg,color-mix(in srgb,var(--t) 75%,transparent),color-mix(in srgb,var(--t) 28%,transparent) 50%,color-mix(in srgb,var(--t) 75%,transparent))}
+.ls-stars .ln.on{transform:rotate(var(--turn)) translateX(var(--g));animation:lsDraw .4s cubic-bezier(.3,.7,.2,1) both}
+@keyframes lsDraw{from{transform:rotate(var(--turn)) translateX(var(--g)) scaleX(0)}}
+.ls-stars .wd{position:absolute;width:0;height:0;overflow:visible;opacity:1}
+/* before its word is sung a star is one of the many */
+.ls-stars .wd b{position:absolute;left:-.055em;top:-.055em;width:.11em;height:.11em;border-radius:50%;background:var(--t);opacity:.4}
+.ls-stars .wd span{position:absolute;top:.42em;left:0;transform:translateX(-50%);white-space:nowrap;line-height:1;opacity:0;margin-left:.045em}
+.ls-stars .wd.on b{opacity:1;box-shadow:0 0 .14em .03em var(--t),0 0 .5em .1em color-mix(in srgb,var(--k) 60%,transparent);animation:lsStar .6s cubic-bezier(.2,.9,.3,1) both}
+.ls-stars .wd.on span{opacity:1;animation:lsIn .45s ease-out both}
+/* the word that matters is the bright star, with the cross that lenses give it */
+.ls-stars .wd.k b{left:-.085em;top:-.085em;width:.17em;height:.17em}
+.ls-stars .wd.k.on b{background:#fff;box-shadow:0 0 .2em .05em #fff,0 0 .8em .2em color-mix(in srgb,var(--k) 75%,transparent)}
+.ls-stars .wd.k b::before,.ls-stars .wd.k b::after{content:"";position:absolute;left:50%;top:50%;width:1.9em;height:1.5px;margin:-.75px 0 0 -.95em;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--k) 45%,#fff) 50%,transparent);opacity:0}
+.ls-stars .wd.k b::after{transform:rotate(90deg)}
+.ls-stars .wd.k.on b::before,.ls-stars .wd.k.on b::after{opacity:.85}
+.ls-stars .wd.k span{color:color-mix(in srgb,var(--k) 72%,var(--t));font-size:1.16em;top:.44em}
+.ls-stars.own .wd.k span{color:var(--k)}
+.ls-stars .sky.out{animation:lsFar .45s ease-out both}
 /* the old words go at once, so they don't sit behind the new ones; their stars linger */
 .ls-stars .sky.out .wd span{animation:lsIn .16s ease-in reverse both}
-@keyframes lsStar{from{transform:scale(0)}}
-@keyframes lsFar{to{opacity:0;transform:scale(.9)}}
-
-/* Wheel */
-.ls-wheel{--own:Unbounded;--ownw:700}
-.ls-wheel .frame:has(.wd){display:block;perspective:calc(var(--u) * 90)}
-.ls-wheel .wd{position:absolute;left:50%;top:50%;white-space:nowrap;font-family:var(--font,Unbounded),sans-serif;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,none);line-height:1.1;letter-spacing:-.04em;font-size:min(calc(var(--u) * 9),calc(80cqw / var(--n) / var(--wide,.74)));backface-visibility:hidden;transition:transform .26s cubic-bezier(.2,.9,.3,1.15),opacity .26s ease-out}
-.ls-wheel .now{color:var(--k)}
-.ls-wheel.quiet .wd,.ls-deep.quiet .wd{opacity:0!important}
+.ls-stars .sky.out .ln.on,.ls-stars .sky.out b{animation:none}
+@keyframes lsStar{from{transform:scale(3.4);opacity:.2}}
+@keyframes lsFar{to{opacity:0;transform:scale(.86)}}
+@keyframes lsPush{to{transform:scale(1.04)}}
 
 /* Tunnel */
 .ls-deep{--own:"Big Shoulders Display";--ownw:700}
 .ls-deep .frame:has(.wd){display:block;perspective:calc(var(--u) * 60);inset:0}
-.ls-deep .wd{position:absolute;left:50%;top:50%;white-space:nowrap;font-family:var(--font,"Big Shoulders Display"),Impact,sans-serif;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,uppercase);line-height:1;font-size:min(calc(var(--u) * 16),calc(74cqw / var(--n) / var(--wide,.5)));transition:transform .55s cubic-bezier(.2,.8,.2,1),opacity .55s ease-out}
+.ls-deep .wd{position:absolute;left:50%;top:50%;white-space:nowrap;font-family:var(--font,"Big Shoulders Display"),Impact,sans-serif;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,uppercase);line-height:1;font-size:min(calc(var(--u) * 13),calc(74cqw / var(--n) / var(--wide,.5)));transition:transform .55s cubic-bezier(.2,.8,.2,1),opacity .55s ease-out}
 .ls-deep .wd span{display:block;animation:lsFly .34s cubic-bezier(.15,.8,.25,1) both}
-.ls-deep .k{color:var(--k)}
+.ls-deep.quiet .wd{opacity:0!important}
 @keyframes lsFly{from{opacity:0;transform:scale(2.3)}}
-
-/* Subtitles */
-.ls-film{--own:"Inter Tight";--ownw:600}
-.ls-film::before,.ls-film::after{content:"";position:absolute;left:0;right:0;height:12%;background:#000}
-.ls-film::before{top:0}.ls-film::after{bottom:0}
-.ls-film .frame{align-content:end;inset:14cqh 12cqw 17cqh}
-.ls-film .frame.intro{align-content:center}
-.ls-film .line{--fs:3.3;font-family:var(--font,"Inter Tight"),Arial,sans-serif;font-weight:var(--fw,600);font-style:var(--fst,normal);text-transform:var(--case,none);line-height:1.3;text-shadow:0 0 .12em rgba(0,0,0,.9),0 .06em .1em rgba(0,0,0,.8)}
-.ls-film.light .line{text-shadow:none}
-.ls-film .wd{transition:color .16s}
-.ls-film .wd.c{color:var(--k)}
-.ls-film .wd.on{animation:lsIn .2s ease-out both}
+/* h1 a strong word, h2 the last one of a line, h3 the last one of a verse */
+.ls-deep .hit{color:var(--k);font-size:min(calc(var(--u) * var(--big)),calc(84cqw / var(--n) / var(--wide,.5)))}
+.ls-deep .h1{--big:18}.ls-deep .h2{--big:22}.ls-deep .h3{--big:31}
+.ls-deep .hit span{text-shadow:0 0 .22em color-mix(in srgb,var(--k) 42%,transparent);animation:lsHit .36s cubic-bezier(.2,.7,.3,1) both,lsCreep 4s .3s linear both}
+/* its outline shoots past you */
+.ls-deep .hit em{position:absolute;inset:0;font-style:inherit;opacity:0;animation:lsEcho .75s calc(.05s + var(--j) * .11s) cubic-bezier(.1,.6,.4,1) both}
+.ls-deep .hit em::before{content:attr(data-w);color:transparent;-webkit-text-stroke:.018em var(--k)}
+@keyframes lsHit{0%{opacity:0;transform:scale(3.2)}45%{opacity:1;transform:scale(.93)}72%{transform:scale(1.035)}}
+@keyframes lsCreep{to{scale:1.07}}
+@keyframes lsEcho{0%{opacity:0;transform:scale(1)}14%{opacity:.85}to{opacity:0;transform:scale(2.3)}}
 
 @media(prefers-reduced-motion:reduce){
   .ls *,.ls *::before,.ls *::after{animation:none!important;transition:none!important}
-  .ls-sing .wd.on::after,.ls-hand .wd.on{clip-path:none}
+  .ls-sing .wd.on::after{clip-path:none}
   .ls-neon .wd.on::after,.ls-type .wd.on i{opacity:1}
-  .ls .line.out,.ls .sky.out{display:none}
+  .ls .line.out,.ls .sky.out,.edge i{display:none}
+  .edge::before{box-shadow:inset 0 0 var(--deep) color-mix(in srgb,var(--k) 40%,transparent),inset 0 0 0 2px var(--k)}
 }

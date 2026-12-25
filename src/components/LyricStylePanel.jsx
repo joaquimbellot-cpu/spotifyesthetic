@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { LyricStage } from './LyricStage.jsx'
+import { Night } from './Night.jsx'
 import { Step, Toggle } from './Settings.jsx'
 import { BACKGROUNDS, FONTS, LYRIC_DEFAULTS, STYLES, lookFor } from '../lyricStyles.js'
 import { buildSong } from '../sung.js'
@@ -27,7 +28,8 @@ function Tile({ st, set, art, on, pick }) {
     <button className={`lytile${on ? ' on' : ''}`} aria-pressed={on} title={st.about} onClick={pick}
       onPointerEnter={go} onPointerLeave={() => setPlay(false)} onFocus={go} onBlur={() => setPlay(false)}>
       <span className={`lythumb b-${look.bg}`} style={{ '--t': look.text, '--c1': look.alt, '--c2': look.key, ...(look.colour ? { background: look.colour } : null) }}>
-        <LyricStage style={st} song={DEMO} now={now} wake={play} look={look} size={st.tile || 100} font={FONTS.find((f) => f.id === set.lyFont)} textCase={set.lyCase} />
+        {look.bg === 'night' && <Night still />}
+        <LyricStage style={st} song={DEMO} now={now} wake={play} look={look} size={st.tile || 100} font={FONTS.find((f) => f.id === set.lyFont)} textCase={set.lyCase} still={!play} />
       </span>
       <b>{st.name}</b>
     </button>
@@ -84,7 +86,7 @@ export function LyricStylePanel({ set, setSet, close, art, style, look, vibe, ti
               <span>{auto && vibe ? `${vibe} song, so: ${style.name}` : 'Picks the style that suits the song’s mood'}</span>
             </button>
             <div className="lytiles">
-              {STYLES.map((st) => <Tile key={st.id} st={st} set={set} art={art} on={!auto && st.id === set.lyStyle} pick={() => put({ lyStyle: st.id })} />)}
+              {STYLES.map((st) => <Tile key={st.id} st={st} set={set} art={art} on={!auto && st.id === style.id} pick={() => put({ lyStyle: st.id })} />)}
             </div>
           </>
         )}

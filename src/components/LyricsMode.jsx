@@ -4,6 +4,7 @@ import { Buttons, ConnBadge, Progress } from './Controls.jsx'
 import { Icon } from './Icons.jsx'
 import { LyricStage } from './LyricStage.jsx'
 import { LyricStylePanel } from './LyricStylePanel.jsx'
+import { Night } from './Night.jsx'
 import { VideoBg } from './VideoBg.jsx'
 import { AUTO, FONTS, lookFor, styleOf } from '../lyricStyles.js'
 import { buildSong, useSung } from '../sung.js'
@@ -128,12 +129,13 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
     <main id="lyr" className={`${idle ? 'idle' : waking ? 'waking' : ''}${panel ? ' withpanel' : ''}`} aria-label="Lyrics" onPointerDownCapture={onPress}>
       <div className={`lybg b-${look.bg}`} style={look.colour ? { background: look.colour, '--t': look.text } : undefined}>
         {!look.colour && <BgArt src={t?.thumb || t?.image} />}
+        {look.bg === 'night' && <Night still={p.paused || !windowShown} />}
         {video && <VideoBg p={p} offsetSec={set.videoOffset} sharp={set.videoSharp} />}
         {!look.colour && <div className="lyshade" />}
       </div>
 
       <div className="lystage">
-        {(song.length > 0 || (t && !ly)) && <LyricStage style={style} song={song} now={now} wake={wake} look={look} size={set.lySize} font={font} textCase={set.lyCase} title={title} onSeek={onSeek} />}
+        {(song.length > 0 || (t && !ly)) && <LyricStage style={style} song={song} now={now} wake={wake} look={look} size={set.lySize} font={font} textCase={set.lyCase} title={title} still={p.paused || !windowShown} onSeek={onSeek} />}
         {ly?.plain && !song.length && (
           <div className="lyplain" style={{ color: look.text }}><p className="muted">These lyrics have no timing, so they can't follow the song.</p>{ly.plain}</div>
         )}
@@ -141,7 +143,7 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
       </div>
 
       <div className="lytop">
-        {(set.lyTitle || !idle) && t && <span className="lysong" style={idle ? { color: style.id === 'film' ? '#fff' : look.text } : undefined}><b>{t.name}</b> {t.artists}</span>}
+        {(set.lyTitle || !idle) && t && <span className="lysong" style={idle ? { color: look.text } : undefined}><b>{t.name}</b> {t.artists}</span>}
         <nav className="lyui">
           <ConnBadge p={p} output={set.output} />
           <button className="chip" onClick={() => setPanel(!panel)} aria-expanded={panel}>Lyric style · S</button>
