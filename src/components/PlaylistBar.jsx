@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { pickImage } from '../util.js'
 
 // Playlists in the order you chose, without the ones you hid. Playlists you
 // haven't placed yet (new ones) come after, in Spotify's order.
@@ -12,9 +13,13 @@ export function barPlaylists(playlists, order, hidden) {
     .filter((pl) => !off.has(pl.id))
 }
 
+// draggable is off so that dragging a cover scrolls the bar.
+const Cover = ({ src }) => (src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <i aria-hidden="true" />)
+
 // The row of playlist pills. Scrolls with the mouse wheel, a trackpad, by
 // dragging, or with the arrows at its ends; the pencil opens the editor.
-export function PlaylistBar({ shown, selected, onSelect, onEdit }) {
+// `covers` puts each playlist's picture in its pill (Aesthetic mode).
+export function PlaylistBar({ shown, selected, onSelect, onEdit, covers }) {
   const ref = useRef(null)
   const [ends, setEnds] = useState({ l: false, r: false })
   const drag = useRef(null)
@@ -91,7 +96,7 @@ export function PlaylistBar({ shown, selected, onSelect, onEdit }) {
         <div className="pls" ref={ref} role="group" aria-label="Playlists" onScroll={measure}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}>
           {shown.map((x) => (
-            <button key={x.id} className={x.id === selected ? 'on' : ''} aria-pressed={x.id === selected} onClick={() => onSelect(x.id)}>{x.name}</button>
+            <button key={x.id} className={x.id === selected ? 'on' : ''} aria-pressed={x.id === selected} onClick={() => onSelect(x.id)}>{covers && <Cover src={pickImage(x.images, 30)} />}{x.name}</button>
           ))}
           {shown.length === 0 && <span className="muted plnone">No playlists in the bar</span>}
         </div>

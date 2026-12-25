@@ -52,7 +52,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
             <button className="chip" onClick={openSettings}>Style</button>
           </div>
         </div>
-        <Queue p={p} {...queueProps} />
+        <Queue p={p} covers {...queueProps} />
         <section className="stage" onPointerMove={onMove} onPointerLeave={onLeave}>
           {t ? (
             <div className="card" ref={cardRef}>

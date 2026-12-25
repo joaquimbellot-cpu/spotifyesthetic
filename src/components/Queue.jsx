@@ -26,7 +26,7 @@ const Songs = memo(function Songs({ tracks, current, onPlay, compact, waiting, o
   ))
 })
 
-export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, compact, openLib, up, className = '' }) {
+export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, compact, covers, openLib, up, className = '' }) {
   // What's playing from: named above the songs that come after yours.
   const from = playlists.find((x) => x.uri === p.context)?.name || (p.context?.startsWith('spotify:album:') ? 'the album' : '')
   const pl = playlists.find((x) => x.id === selected)
@@ -65,7 +65,7 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
       )}
       {up.open && !compact ? <UpNext p={p} up={up} from={from} /> : (
         <>
-          <PlaylistBar shown={shown || playlists} selected={selected} onSelect={onSelect} onEdit={onEditBar} />
+          <PlaylistBar shown={shown || playlists} selected={selected} onSelect={onSelect} onEdit={onEditBar} covers={covers} />
           {pl && (
             <div className="list">
               {blocked && (
