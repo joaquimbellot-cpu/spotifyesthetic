@@ -229,6 +229,8 @@
 .ls-deep{--own:"Big Shoulders Display";--ownw:700}
 .ls-deep .frame:has(.wd){display:block;perspective:calc(var(--u) * 60);inset:0}
 .ls-deep .wd{position:absolute;left:50%;top:50%;white-space:nowrap;font-family:var(--font,"Big Shoulders Display"),Impact,sans-serif;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,uppercase);line-height:1;font-size:min(calc(var(--u) * 13),calc(74cqw / var(--n) / var(--wide,.5)));transition:transform .55s cubic-bezier(.2,.8,.2,1),opacity .55s ease-out}
+/* will-change: drawn once at its own size, not at the size it flies in from (that took 70 MB) */
+.ls-deep .wd span,.ls-deep .hit em{will-change:transform}
 .ls-deep .wd span{display:block;animation:lsFly .34s cubic-bezier(.15,.8,.25,1) both}
 .ls-deep.quiet .wd{opacity:0!important}
 @keyframes lsFly{from{opacity:0;transform:scale(2.3)}}
