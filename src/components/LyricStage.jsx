@@ -7,12 +7,15 @@
 import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef } from 'react'
 import { splitLines, useSung } from '../sung.js'
 import { letters } from '../words.js'
+import { effectsFor, languageOf } from '../effects.js'
+import { isSmall, keyWord, strengths } from '../strong.js'
+import { EdgeLight } from './EdgeLight.jsx'
 import { inOrder } from './inOrder.jsx'
 import '../lyric-stage.css'
 
-const bare = (w) => w.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '')
 // The same number every time for the same word, so nothing jumps when a line is drawn again.
 const rnd = (n) => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x) }
+const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 const W = memo(function W({ text, on, cls = '', style }) {
   return <span className={`wd${on ? ' on' : ''}${cls ? ` ${cls}` : ''}`} style={style}>{text}</span>
@@ -58,13 +61,6 @@ function Lines({ s, song, Line, ...rest }) {
 }
 
 // ---- Edit: small words small, the word that matters big and in italics ----
-const SMALL = new Set(('a an and are as at be but by de do el for from get got had has he her his i if im in is it its la las lo los me my no not o of on or our ' +
-  'que se she so su than that the them then they this to tu un una up us was we were when will with y you your youre et le les des du mon ma je tu il en').split(' '))
-function keyWord(words) {
-  let best = -1, score = 0
-  words.forEach((w, k) => { const b = bare(w.text); const n = SMALL.has(b) ? 0 : b.length + k * 0.3; if (n > score) { score = n; best = k } })
-  return best
-}
 const EditLine = memo(function EditLine({ line, i, k, out }) {
   const ref = useRef(null)
   useFit(ref, line)
@@ -73,25 +69,11 @@ const EditLine = memo(function EditLine({ line, i, k, out }) {
   return (
     <div className="frame">
       <p ref={ref} dir={dir(line)} className={`line a${i % 3}${out ? ' out' : ''}`} style={{ '--fs': n <= 10 ? 11 : n <= 22 ? 9 : n <= 40 ? 7.4 : 6 }}>
-        {inOrder(line.words, (w, j) => <W key={j} text={w.text} on={j < k} cls={(j === key ? 'k' : SMALL.has(bare(w.text)) && line.words.length > 2 ? 's' : '') + (w.glue ? ' g' : '')} />)}
+        {inOrder(line.words, (w, j) => <W key={j} text={w.text} on={j < k} cls={(j === key ? 'k' : isSmall(w.text) && line.words.length > 2 ? 's' : '') + (w.glue ? ' g' : '')} />)}
       </p>
     </div>
   )
 })
-
-// ---- One by one ----
-const OneWord = memo(function OneWord({ text, big }) {
-  const ref = useRef(null)
-  useFit(ref, text)
-  const n = letters(text)
-  return <div className="frame"><p ref={ref} className="line" style={{ '--fs': Math.min(26, 92 / Math.max(3, n * 0.62)) }}><W text={text} on cls={big ? 'k' : ''} /></p></div>
-})
-function One({ s, song }) {
-  const line = song[s.i]
-  const w = line?.words[s.k - 1]
-  const key = useMemo(() => (line ? keyWord(line.words) : -1), [line])
-  return w ? <OneWord key={`${s.i}-${s.k}`} text={w.text} big={s.k - 1 === key} /> : null
-}
 
 // ---- Poster: rows of words, each stretched to the full width ----
 function rowsFor(words, rows) {
@@ -196,7 +178,8 @@ function Wall({ s, song, onSeek }) {
   )
 }
 
-// ---- Messages: lines as chat bubbles; the other person answers every so often ----
+// ---- Messages: lines as chat bubbles; the other person answers every so often,
+// and some words make something happen (effects.js) ----
 function useSides(song) {
   return useMemo(() => {
     let me = false, n = 0
@@ -208,12 +191,30 @@ function useSides(song) {
     })
   }, [song])
 }
+const MANY = { rain: 16, float: 9, burst: 13, drip: 7, spark: 8, cross: 3 }
+// What flies around a message, or over the whole screen. It plays once.
+const Bits = memo(function Bits({ fx, seed }) {
+  const n = fx.move === 'cross' ? Math.min(MANY.cross, fx.bits.length) : MANY[fx.move]
+  return (
+    <span className={`bits m-${fx.move}${/plane|rocket/.test(fx.id) ? ' up' : ''}`} aria-hidden="true">
+      {Array.from({ length: n }, (_, j) => {
+        const r = (x) => rnd(seed * 17 + j * 5 + x)
+        const turn = ((j + 0.5) / n) * Math.PI * 2 + r(0.2)
+        return <i key={j} style={{ '--j': j, '--x': (((j + r(0.1)) / n) * 100).toFixed(1), '--dx': (Math.cos(turn) * (0.6 + r(0.3) * 0.6)).toFixed(2), '--dy': (Math.sin(turn) * (0.6 + r(0.4) * 0.6)).toFixed(2), '--s': (0.7 + r(0.5) * 0.7).toFixed(2), '--w': r(0.6).toFixed(2), '--r': `${Math.round((r(0.7) - 0.5) * 80)}deg` }}>{fx.bits[j % fx.bits.length]}</i>
+      })}
+    </span>
+  )
+})
+const OVER = ['rain', 'cross'] // these use the whole screen
 function Chat({ s, song }) {
   const sides = useSides(song)
+  const effects = useMemo(() => effectsFor(song), [song])
   const ref = useRef(null)
   const high = useRef(0)
   const lines = []
   for (let i = s.i; i >= 0 && lines.length < 9; i--) if (!song[i].rest) lines.unshift(i)
+  const sung = (i) => (i === s.i ? s.k : song[i].words.length)
+  const flying = lines.slice(-4).filter((i) => effects[i]?.big && sung(i) > effects[i].at)
   // New bubbles push the others up smoothly.
   useLayoutEffect(() => {
     const el = ref.current
@@ -222,24 +223,29 @@ function Chat({ s, song }) {
     if (by > 0 && by < h && el.animate && !calm()) el.animate([{ transform: `translate3d(0,${by}px,0)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' })
   })
   return (
-    <div className="frame">
-      <div ref={ref} className="thread">
-        {lines.map((i, n) => {
-          const k = i === s.i ? s.k : song[i].words.length
-          const nextI = lines[n + 1]
-          return (
-            <p key={i} dir={dir(song[i])} className={`bub ${sides[i] ? 'me' : 'you'}${nextI === undefined || sides[nextI] !== sides[i] ? ' tail' : ''}`}>
-              {k ? inOrder(song[i].words.slice(0, k), (w, j) => <W key={j} text={w.text} on />, gaps(song[i].words)) : <span className="typing" aria-hidden="true"><i /><i /><i /></span>}
-            </p>
-          )
-        })}
+    <>
+      <div className="frame">
+        <div ref={ref} className="thread">
+          {lines.map((i, n) => {
+            const k = sung(i)
+            const nextI = lines[n + 1]
+            const fx = effects[i] && k > effects[i].at ? effects[i] : null
+            return (
+              <p key={i} dir={dir(song[i])} className={`bub ${sides[i] ? 'me' : 'you'}${nextI === undefined || sides[nextI] !== sides[i] ? ' tail' : ''}${fx ? ` t-${fx.id}${fx.bubble ? ` fx-${fx.bubble}` : ''}` : ''}`}>
+                {k ? inOrder(song[i].words.slice(0, k), (w, j) => <W key={j} text={w.text} on />, gaps(song[i].words)) : <span className="typing" aria-hidden="true"><i /><i /><i /></span>}
+                {fx && <span className="stick" aria-hidden="true">{fx.icon}</span>}
+                {flying.includes(i) && !OVER.includes(fx.move) && <Bits fx={fx} seed={i} />}
+              </p>
+            )
+          })}
+        </div>
       </div>
-    </div>
+      {flying.filter((i) => OVER.includes(effects[i].move)).map((i) => <Bits key={i} fx={effects[i]} seed={i} />)}
+    </>
   )
 }
-const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-// ---- Typewriter and Notebook: a page that fills up line by line ----
+// ---- Typewriter: a page that fills up line by line ----
 function pageOf(song, i, size) {
   // A page starts after a long rest or when the one before is full.
   let start = 0, n = 0
@@ -257,59 +263,35 @@ function Typed({ word, on }) {
   const step = typeStep(word)
   return <span className={`wd${on ? ' on' : ''}`}>{letters.map((c, j) => <i key={j} style={{ '--at': `${Math.round(j * step)}ms` }}>{c}</i>)}</span>
 }
-const PageLine = memo(function PageLine({ line, k, typed, cursor, i }) {
-  const key = useMemo(() => keyWord(line.words), [line])
+const PageLine = memo(function PageLine({ line, k, cursor }) {
   return (
-    <p dir={dir(line)} className="lr" style={{ '--r': `${(rnd(i) - 0.5) * 1.6}deg` }}>
+    <p dir={dir(line)} className="lr">
       {cursor && k === 0 && <span className="cursor" />}
       {inOrder(line.words, (w, j) => (
-        <span className="cell" key={j} style={{ '--d': `${Math.min(520, Math.max(160, w.d))}ms` }}>
-          {typed ? <Typed word={w} on={j < k} /> : <W text={w.text} on={j < k} cls={j === key ? 'k' : ''} />}
+        <span className="cell" key={j}>
+          <Typed word={w} on={j < k} />
           {cursor && j === k - 1 && <span className="cursor run" style={{ '--n': [...w.text].length, '--run': `${Math.round(typeStep(w) * [...w.text].length)}ms` }} />}
         </span>
       ), gaps(line.words))}
     </p>
   )
 })
-function Page({ s, song, size, typed }) {
+function Page({ s, song }) {
   const ref = useRef(null)
-  const { start, lines } = pageOf(song, Math.max(0, s.i), size)
+  const { start, lines } = pageOf(song, Math.max(0, s.i), 5)
   const shown = lines.length > 0 && s.i >= 0
   useFit(ref, shown && song[start])
   if (!shown) return null
   return (
     <div className="frame" key={start}>
       <div ref={ref} className="page">
-        {lines.map((i) => <PageLine key={i} i={i} line={song[i]} typed={typed} k={i < s.i ? song[i].words.length : i === s.i ? s.k : 0} cursor={typed && i === s.i} />)}
+        {lines.map((i) => <PageLine key={i} line={song[i]} k={i < s.i ? song[i].words.length : i === s.i ? s.k : 0} cursor={i === s.i} />)}
       </div>
     </div>
   )
 }
 
-// ---- Cut-out: paper scraps ----
-const CutLine = memo(function CutLine({ line, k, out }) {
-  const ref = useRef(null)
-  useFit(ref, line)
-  const n = letters(line.text)
-  return (
-    <div className="frame">
-      <p ref={ref} dir={dir(line)} className={`line${out ? ' out' : ''}`} style={{ '--fs': n <= 14 ? 9 : n <= 30 ? 7 : 5.6 }}>
-        {inOrder(line.words, (w, j) => {
-          const g = line.from + j
-          // Never the same scrap twice in a row.
-          const look = (g * 5 + Math.floor(rnd(Math.floor(g / 6)) * 6)) % 6
-          return (
-            <span key={j} className={`wd scrap p${look} e${g % 4}${j < k ? ' on' : ''}`} style={{ '--r': `${(rnd(g) - 0.5) * 11}deg`, '--y': `${(rnd(g + 0.5) - 0.5) * 0.28}em` }}>
-              <span>{w.text}</span>
-            </span>
-          )
-        })}
-      </p>
-    </div>
-  )
-})
-
-// ---- Neon: unlit tubes under lit ones ----
+// ---- Neon: unlit tubes under lit ones, and a light that runs around the screen ----
 const NeonLine = memo(function NeonLine({ line, i, k, out }) {
   const ref = useRef(null)
   useFit(ref, line)
@@ -324,85 +306,116 @@ const NeonLine = memo(function NeonLine({ line, i, k, out }) {
   )
 })
 
-// ---- Constellation ----
+function Neon({ s, song, still, look }) {
+  const strong = useMemo(() => strengths(song, languageOf(song)), [song])
+  // The light swells on the strong words.
+  const beat = s.k > 0 && strong[s.i]?.[s.k - 1] ? `${s.i}-${s.k}` : null
+  return <><EdgeLight still={still} beat={beat} one={look.key} two={look.alt} light={look.light} /><Lines s={s} song={song} Line={NeonLine} /></>
+}
+
+// ---- Constellation: every word is a star, joined to the one before it ----
+function skyOf(line, i) {
+  const n = line.words.length
+  const cols = n <= 3 ? n : Math.min(4, Math.ceil(Math.sqrt(n * 1.5)))
+  const rows = Math.ceil(n / cols)
+  const longest = Math.max(...line.words.map((w) => letters(w.text)))
+  const at = line.words.map((_, j) => {
+    const r = Math.floor(j / cols)
+    const inRow = r === rows - 1 ? n - r * cols : cols
+    const seed = i * 31 + j
+    const x = (((j % cols) + 0.5) / inRow) * 100 + (rnd(seed) - 0.5) * (18 / cols)
+    return { r, x: line.rtl ? 100 - x : x, y: 13 + ((r + 0.5) / rows) * 72 + (rnd(seed + 0.3) - 0.5) * (rows === 1 ? 34 : 40 / rows) }
+  })
+  // Each star is joined to the one before it. The first of a row is joined to
+  // whichever star above it can be reached without crossing out another word.
+  const wide = (j) => (letters(line.words[j].text) / longest) * (40 / cols) + 1.5
+  const crossed = (a, b) => at.reduce((sum, p, j) => {
+    for (let t = 0.04; t < 1; t += 0.04) { const down = a.y + (b.y - a.y) * t - p.y; if (down > 3.5 && down < 16 && p !== a && Math.abs(a.x + (b.x - a.x) * t - p.x) < wide(j)) return sum + 1 }
+    return sum
+  }, 0)
+  const links = at.map((b, j) => {
+    if (!j) return -1
+    if (at[j - 1].r === b.r) return j - 1
+    const up = at.map((_, m) => m).filter((m) => at[m].r === b.r - 1)
+    const cost = (m) => crossed(at[m], b) * 100 + Math.hypot(at[m].x - b.x, at[m].y - b.y)
+    return up.reduce((best, m) => (cost(m) < cost(best) ? m : best))
+  })
+  return { at, links, cols, fs: `min(calc(var(--u) * 5.2), calc(${(74 / cols / Math.max(3, longest * 0.72)).toFixed(2)}cqw * var(--size)))` }
+}
 const StarLine = memo(function StarLine({ line, i, k, out }) {
   const ref = useRef(null)
   const look = useContext(Look)
-  const { at, fs, cols } = useMemo(() => {
-    const n = line.words.length
-    const cols = n <= 3 ? n : Math.min(4, Math.ceil(Math.sqrt(n * 1.5)))
-    const rows = Math.ceil(n / cols)
-    const at = line.words.map((_, j) => {
-      const r = Math.floor(j / cols)
-      const inRow = r === rows - 1 ? n - r * cols : cols
-      const seed = i * 31 + j
-      const x = (((j % cols) + 0.5) / inRow) * 100 + (rnd(seed) - 0.5) * (14 / cols)
-      return {
-        x: line.rtl ? 100 - x : x,
-        y: 10 + ((r + 0.5) / rows) * 74 + (rnd(seed + 0.3) - 0.5) * (rows === 1 ? 34 : 40 / rows),
-      }
-    })
-    const longest = Math.max(...line.words.map((w) => letters(w.text)))
-    return { at, fs: `min(calc(var(--u) * 5.6), calc(${(78 / cols / Math.max(3, longest * 0.62)).toFixed(2)}cqw * var(--size)))`, cols }
-  }, [line, i])
-  // No word wider than its part of the sky.
+  const { at, links, fs, cols } = useMemo(() => skyOf(line, i), [line, i])
+  const key = useMemo(() => keyWord(line.words), [line])
   useLayoutEffect(() => {
     const el = ref.current
     const run = () => {
+      // No word wider than its part of the sky.
       el.style.setProperty('--fit', 1)
       const wide = Math.max(...[...el.querySelectorAll('.wd span')].map((w) => w.offsetWidth))
-      el.style.setProperty('--fit', Math.min(1, (el.clientWidth / cols) * 0.93 / (wide || 1)).toFixed(3))
+      const fit = Math.min(1, (el.clientWidth / cols) * 0.93 / (wide || 1))
+      el.style.setProperty('--fit', fit.toFixed(3))
+      const em = parseFloat(getComputedStyle(el).fontSize), gap = em * 0.34
+      const words = el.querySelectorAll('.wd span')
+      for (const ln of el.querySelectorAll('.ln')) {
+        const a = at[ln.dataset.a], b = at[ln.dataset.b]
+        const dx = ((b.x - a.x) / 100) * el.clientWidth, dy = ((b.y - a.y) / 100) * el.clientHeight, long = Math.hypot(dx, dy)
+        // A word hangs below its star. A line that leaves or arrives there stops short of it.
+        const past = (word) => {
+          const half = word.offsetWidth / 2 + em * 0.2
+          return Math.abs(dx / dy) * em * 0.4 < half ? Math.min((em * 1.75) / (Math.abs(dy) / long), half / (Math.abs(dx) / long || 1e-6)) : 0
+        }
+        const from = Math.max(gap, dy > 0 ? past(words[ln.dataset.a]) : 0), to = Math.max(gap, dy < 0 ? past(words[ln.dataset.b]) : 0)
+        ln.style.width = `${Math.max(0, long - from - to).toFixed(1)}px`
+        ln.style.setProperty('--g', `${from.toFixed(1)}px`)
+        ln.style.setProperty('--turn', `${Math.atan2(dy, dx).toFixed(4)}rad`)
+      }
     }
     run()
     return onResize(el, run)
-  }, [line, look, cols])
+  }, [line, look, cols, at])
   return (
-    <div ref={ref} className={`frame sky${out ? ' out' : ''}`} style={{ '--fs': fs }}>
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        {at.slice(1).map((b, j) => <line key={j} className={`${j + 1 < k ? 'on' : ''}${(j + 1) % cols ? '' : ' back'}`} x1={at[j].x} y1={at[j].y} x2={b.x} y2={b.y} />)}
-      </svg>
-      {line.words.map((w, j) => (
-        <span key={j} className={`wd${j < k ? ' on' : ''}`} style={{ left: `${at[j].x}%`, top: `${at[j].y}%` }}><b aria-hidden="true" /><span>{w.text}</span></span>
-      ))}
+    <div className={`frame sky${out ? ' out' : ''}`}>
+      <div ref={ref} className="push" style={{ '--fs': fs }}>
+        {links.map((a, b) => a >= 0 && <i key={b} className={`ln${b < k ? ' on' : ''}`} data-a={a} data-b={b} style={{ left: `${at[a].x}%`, top: `${at[a].y}%` }} />)}
+        {line.words.map((w, j) => (
+          <span key={j} className={`wd${j < k ? ' on' : ''}${j === key ? ' k' : ''}`} style={{ left: `${at[j].x}%`, top: `${at[j].y}%` }}><b aria-hidden="true" /><span>{w.text}</span></span>
+        ))}
+      </div>
     </div>
   )
 })
 
-// ---- Wheel and Tunnel: words one after another, whatever line they are in ----
-function useFlat(song) {
-  return useMemo(() => song.flatMap((l) => l.words.map((w) => w.text)), [song])
-}
-function Wheel({ s, song }) {
-  const flat = useFlat(song)
-  const at = s.i < 0 ? -1 : song[s.i].from + s.k - 1
-  const items = []
-  for (let g = Math.max(0, at - 3); g <= Math.min(flat.length - 1, at + 3); g++) items.push(g)
-  return (
-    <div className="frame">
-      {items.map((g) => {
-        const o = g - at
-        return (
-          <p key={g} className={`wd${o === 0 ? ' now' : ''}`} style={{ transform: `translate(-50%,-50%) translateZ(calc(var(--u) * -30)) rotateX(${o * -24}deg) translateZ(calc(var(--u) * 30))`, opacity: [1, 0.34, 0.14, 0][Math.abs(o)] ?? 0, '--n': Math.max(4, letters(flat[g])) }}>{flat[g]}</p>
-        )
-      })}
-    </div>
-  )
-}
+// ---- Tunnel: words one after another, whatever line they are in. Strong ones
+// and the last one of a line hit harder (strong.js) ----
+const PUNCH = [0, 1.05, 1.09, 1.17]
 function Tunnel({ s, song }) {
-  const flat = useFlat(song)
+  const flat = useMemo(() => {
+    const strong = strengths(song, languageOf(song))
+    return song.flatMap((l, i) => l.words.map((w, k) => ({ text: w.text, hit: strong[i][k] })))
+  }, [song])
   const at = s.i < 0 ? -1 : song[s.i].from + s.k - 1
+  const hit = flat[at]?.hit || 0
+  const cam = useRef(null)
+  // The whole picture jumps at you with it.
+  useLayoutEffect(() => {
+    if (!hit || calm()) return
+    const tilt = hit === 3 ? (at % 2 ? 2 : -2) : 0
+    cam.current?.animate?.([{ transform: 'none' }, { transform: `scale(${PUNCH[hit]}) rotate(${tilt}deg)`, offset: 0.16 }, { transform: 'none' }], { duration: 300 + hit * 130, easing: 'cubic-bezier(.2,.7,.2,1)' })
+  }, [at, hit])
   const items = []
-  for (let g = Math.max(0, at - 8); g <= at; g++) items.push(g)
+  for (let g = Math.max(0, at - 7); g <= at; g++) items.push(g)
   return (
-    <div className="frame">
+    <div ref={cam} className="frame">
       {items.map((g) => {
-        const age = at - g
+        const w = flat[g], age = at - g
         // The newest word is close to the middle; older ones drift outwards as they sink.
-        const far = 0.3 + age * 0.5
+        const far = (w.hit ? 0 : 0.3) + age * 0.5
         const x = Math.cos(g * 2.4) * (17 + rnd(g) * 11) * far, y = Math.sin(g * 2.4) * (11 + rnd(g + 0.5) * 6) * far
         return (
-          <p key={g} className="wd" style={{ transform: `translate(-50%,-50%) translate3d(calc(var(--u) * ${x.toFixed(1)}),calc(var(--u) * ${y.toFixed(1)}),calc(var(--u) * ${-age * 26}))`, opacity: age === 0 ? 1 : Math.max(0, 0.62 - age * 0.085), '--n': Math.max(4, letters(flat[g])) }}>
-            <span className={g % 3 === 1 ? 'k' : ''}>{flat[g]}</span>
+          <p key={g} className={`wd${w.hit ? ` hit h${w.hit}` : ''}`} style={{ transform: `translate(-50%,-50%) translate3d(calc(var(--u) * ${x.toFixed(1)}),calc(var(--u) * ${y.toFixed(1)}),calc(var(--u) * ${-age * 26}))`, opacity: age === 0 ? 1 : Math.max(0, (w.hit ? 0.4 : 0.56) - age * 0.085) * (hit ? 0.55 : 1), '--n': Math.max(w.hit ? 3 : 4, letters(w.text)) }}>
+            {age === 0 && Array.from({ length: w.hit }, (_, j) => <em key={j} aria-hidden="true" data-w={w.text} style={{ '--j': j }} />)}
+            <span>{w.text}</span>
           </p>
         )
       })}
@@ -410,49 +423,36 @@ function Tunnel({ s, song }) {
   )
 }
 
-// ---- Subtitles ----
-const FilmLine = memo(function FilmLine({ line, k, out }) {
-  const ref = useRef(null)
-  useFit(ref, line)
-  return <div className="frame"><p ref={ref} dir={dir(line)} className={`line${out ? ' out' : ''}`}>{inOrder(line.words, (w, j) => <W key={j} text={w.text} on={j < k} cls={j === k - 1 ? 'c' : ''} />, gaps(line.words))}</p></div>
-})
-
 const DRAW = {
   edit: (x) => <Lines {...x} Line={EditLine} />,
-  one: One,
   poster: (x) => <Lines {...x} Line={PosterLine} />,
   sing: Sing,
   wall: Wall,
   chat: Chat,
-  type: (x) => <Page {...x} size={5} typed />,
-  hand: (x) => <Page {...x} size={4} />,
-  cut: (x) => <Lines {...x} Line={CutLine} />,
-  neon: (x) => <Lines {...x} Line={NeonLine} />,
+  type: Page,
+  neon: Neon,
   stars: (x) => <Lines {...x} Line={StarLine} />,
-  wheel: Wheel,
   deep: Tunnel,
-  film: (x) => <Lines {...x} Line={FilmLine} />,
 }
 
 // `song` from buildSong(), `now()` the position in ms, `wake` changes when the
 // position jumps. `look` from lookFor(). `title` shows before the first line.
-export const LyricStage = memo(function LyricStage({ style, song: whole, now, wake, look, size = 100, font, textCase, title, onSeek }) {
+// `still` holds the lights that move by themselves.
+export const LyricStage = memo(function LyricStage({ style, song: whole, now, wake, look, size = 100, font, textCase, title, still, onSeek }) {
   const song = useMemo(() => (style.max ? splitLines(whole, style.max) : whole), [whole, style.max])
   const s = useSung(song, now, wake, style)
   const Draw = DRAW[style.id]
   const vars = {
     '--size': size / 100, '--t': look.text, '--k': look.key, '--ok': look.onKey, '--a': look.alt,
     '--b': look.colour || '#101116',
-    ...(font ? { '--font': font.id, '--fw': font.w, '--fst': font.italic ? 'italic' : 'normal', '--wide': 0.85 } : null),
+    ...(font ? { '--font': font.id, '--fw': font.w, '--fst': font.italic ? 'italic' : 'normal', '--wide': font.wide || 0.85 } : null),
     ...(textCase ? { '--case': textCase } : null),
-    ...(look.ink ? { '--sc-ink': look.ink, '--sc-paper': look.pap } : null),
-    ...(look.hl ? { '--sc-key': look.hl, '--sc-on': look.onKey } : null),
   }
   const quiet = s.i < 0 || song[s.i].rest
   return (
-    <div className={`ls ls-${style.id} on-${look.bg}${look.light ? ' light' : ''}${quiet ? ' quiet' : ''}`} style={vars} aria-hidden="true">
+    <div className={`ls ls-${style.id} on-${look.bg}${look.light ? ' light' : ''}${look.own ? ' own' : ''}${quiet ? ' quiet' : ''}`} style={vars} aria-hidden="true">
       <div className="lsi">
-        <Look.Provider value={`${size} ${font?.id} ${textCase}`}><Draw s={s} song={song} onSeek={onSeek} /></Look.Provider>
+        <Look.Provider value={`${size} ${font?.id} ${textCase}`}><Draw s={s} song={song} look={look} still={still} onSeek={onSeek} /></Look.Provider>
         {s.i < 0 && title && style.id !== 'wall' && <div key={`${title.name} ${title.artists}`} className="frame intro"><p><b dir="auto">{title.name}</b><span>{title.artists}</span></p></div>}
         {s.i >= 0 && song[s.i].rest && !['wall', 'chat'].includes(style.id) && <div className="frame"><p className="hush"><i /><i /><i /></p></div>}
       </div>
