@@ -160,13 +160,15 @@ export function showTimes(lines) {
 
 // How much earlier (ms) you've set a song's lyrics to come, or later (below 0).
 // About one song in ten was timed carelessly by whoever sent it in.
+// Until you do, they come a little early: that is easier to sing along with.
+export const USUAL = 200
 const NUDGE = 'lyrics-nudge'
 const nudges = () => { try { return JSON.parse(localStorage.getItem(NUDGE) || '{}') } catch { return {} } }
-export const getNudge = (uri) => nudges()[uri] || 0
+export const getNudge = (uri) => nudges()[uri] ?? USUAL
 export function setNudge(uri, ms) {
   const all = nudges()
   delete all[uri]
-  if (ms) all[uri] = ms
+  if (ms !== USUAL) all[uri] = ms
   for (const k of Object.keys(all).slice(0, -500)) delete all[k]
   try { localStorage.setItem(NUDGE, JSON.stringify(all)) } catch { /* ignore */ }
 }

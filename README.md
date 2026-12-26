@@ -8,6 +8,10 @@ A Spotify music player for your computer (Linux, Windows or Mac) with three scre
 
 Press **L** (or **/**) to open your library: search songs, artists, albums and playlists, see what you played recently, and browse your playlists by cover. Press **F** to switch between Aesthetic and Focus. **Space** plays or pauses, and the **arrow keys** skip. Your keyboard's media keys work too.
 
+In Aesthetic mode the buttons at the top (**Lyrics**, **Focus mode**, **Style**) disappear after a few seconds. Move the mouse to the top of the screen to see them; their keys always work.
+
+The songs at the side of Aesthetic mode float. Leave them alone and they shrink to a few round covers around the song that's playing; move the mouse to the left edge of the screen and they grow back. Press **H** (or the **✕** above them) to take them away completely, and **H** or **Songs** at the top to bring them back. If you'd rather have them big all the time, switch off **Style → Make them small when I'm not using them**.
+
 **Up next** (on the left, next to **Playlist**) shows which songs are coming. To line a song up without stopping the music, point at it and press **+**, in a playlist, your library or the search results (**Shift + Enter** adds the top result). The bar at the bottom has shuffle and repeat.
 
 ### The lyrics screen
@@ -16,11 +20,11 @@ Press **S** there (or **Lyric style**) to choose how the words are shown, with t
 
 - **Style**: Edit, Poster, Karaoke, Wall, Messages, Typewriter, Neon, Constellation and Tunnel. **Match each song** picks the one that suits the song's mood.
   - In **Messages** some words set something off: money makes it rain dollars, fire heats the message up, a phone call makes it buzz. It knows words in English, Spanish, French, Portuguese, Italian and German.
-  - In **Neon** a light in the song's colours runs around the screen, and swells on the strong words.
-  - In **Tunnel** strong words, and the last word of a verse, hit harder than the others.
+  - In **Neon** a light in the song's colours glows softly around the screen, and swells a little on the strong words.
+  - In **Tunnel** a strong word, or the last one of a verse, hits harder than the others: a few times a minute, so each of them counts.
 - **Text**: size, font and capitals.
 - **Colours**: the words, the highlighted word and the background (the album cover, a colour, black, or the music video if you've added a YouTube key). On **Auto** they come from the album cover.
-- **Timing**: move the words earlier or later, for this song or for all of them, and keep the computer's screen on while music plays.
+- **Timing**: the words come 0.2 seconds early, which is easier to follow. Move them earlier or later, for this song or for all of them, and keep the computer's screen on while music plays.
 
 Playing music needs **Spotify Premium**.
 

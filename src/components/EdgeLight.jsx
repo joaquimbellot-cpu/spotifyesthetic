@@ -18,11 +18,12 @@ function paint(canvas, a, b) {
     cx.save(); cx.translate(at * W, 0); cx.scale(wide * W, deep * H); cx.fillStyle = g; cx.fillRect(-1, 0, 2, 1); cx.restore()
   }
   cx.clearRect(0, 0, W, H)
-  glow(0.52, 0.46, 0.72, [[0, b, 0.58], [0.22, b, 0.3], [0.5, b, 0.11], [1, b, 0]])
-  glow(0.77, 0.22, 1, [[0, a, 0.7], [0.18, a, 0.4], [0.42, a, 0.17], [0.7, a, 0.05], [1, a, 0]])
-  glow(0.78, 0.07, 0.2, [[0, mix(a, white, 0.35), 1], [0.45, a, 0.45], [1, a, 0]])
+  // softer than a neon tube: a light that glows, not one that burns
+  glow(0.52, 0.46, 0.72, [[0, b, 0.26], [0.22, b, 0.13], [0.5, b, 0.045], [1, b, 0]])
+  glow(0.77, 0.22, 1, [[0, a, 0.32], [0.18, a, 0.19], [0.42, a, 0.08], [0.7, a, 0.025], [1, a, 0]])
+  glow(0.78, 0.07, 0.2, [[0, mix(a, white, 0.7), 0.4], [0.45, a, 0.18], [1, a, 0]])
   const line = cx.createLinearGradient(0, 0, W, 0)
-  for (const [at, c, o] of [[0.04, b, 0], [0.42, b, 1], [0.66, a, 1], [0.77, white, 1], [0.8, white, 1], [0.84, a, 0.6], [0.97, a, 0]]) line.addColorStop(at, rgba(c, o))
+  for (const [at, c, o] of [[0.04, b, 0], [0.42, b, 0.45], [0.66, a, 0.55], [0.77, mix(a, white, 0.4), 0.7], [0.8, mix(a, white, 0.4), 0.7], [0.84, a, 0.35], [0.97, a, 0]]) line.addColorStop(at, rgba(c, o))
   cx.fillStyle = line
   cx.fillRect(0, 0, W, 1.4)
 }
@@ -55,7 +56,7 @@ export const EdgeLight = memo(function EdgeLight({ still, beat, one, two, light 
     if (!beat || still || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
     ;[...ref.current.children].forEach((side, j) => side.animate?.([
       { transform: `rotate(${j * 90}deg)` },
-      { transform: `rotate(${j * 90}deg) scaleY(1.6)`, offset: 0.14 },
+      { transform: `rotate(${j * 90}deg) scaleY(1.25)`, offset: 0.14 },
       { transform: `rotate(${j * 90}deg)` },
     ], { duration: 900, easing: 'ease-out' }))
   }, [beat])

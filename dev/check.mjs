@@ -3,7 +3,7 @@
 //   npm run build && node dev/check.mjs [name…]
 import { open, sleep } from './harness.mjs'
 import { arrange } from '../src/upnext.js'
-import { readLyricsfile, wordLines } from '../src/lyrics.js'
+import { USUAL, readLyricsfile, wordLines } from '../src/lyrics.js'
 import { buildSong, placeAt, splitLines } from '../src/sung.js'
 import { STYLES, contrast, lookFor, luminance } from '../src/lyricStyles.js'
 import { effectsFor, languageOf } from '../src/effects.js'
@@ -108,7 +108,7 @@ const CHECKS = {
       if (l < 1) continue // (the app opened in the middle of the first line)
       let t = 1000 + l * 3000
       for (let j = 0; j < k; j++) t += 140 + ((j * 7 + l * 3) % 5) * 90
-      if (at > 1200) off.push(at - (t - 80)) // words start 80 ms early, so they are readable on time
+      if (at > 1200) off.push(at - (t - USUAL - 80)) // words start 80 ms early, so they are readable on time
     }
     off.sort((a, b) => a - b)
     is(`${off.length} words came in on time (middle ${Math.round(off[off.length >> 1])} ms, worst ${Math.round(off.at(-1))} ms)`, off, (x) => x.length > 15 && x[0] > -60 && x[x.length >> 1] < 60 && x.at(-1) < 200)
@@ -116,9 +116,13 @@ const CHECKS = {
     const count = () => page.evaluate(() => document.querySelectorAll('.sung .w:not(.wait)').length)
     const a = await count(); await sleep(900)
     is('words wait while the music is paused', await count(), a)
-    await page.locator('.lyrics').hover(); await page.getByText('Timing').click(); await page.getByText('Earlier', { exact: true }).click(); await page.getByText('Earlier', { exact: true }).click()
-    is('timing can be moved for one song', await page.locator('.vtnudge .by').innerText(), '0.2 s earlier')
-    is('and is remembered', await page.evaluate(() => localStorage.getItem('lyrics-nudge')), '{"spotify:track:t0":200}')
+    await page.locator('.lyrics').hover(); await page.getByText('Timing').click()
+    const said = () => page.locator('.vtnudge .by').innerText(), kept = () => page.evaluate(() => localStorage.getItem('lyrics-nudge'))
+    is('a song starts with its words 0.2 s early', [await said(), await kept()], ['0.2 s earlier', null])
+    await page.getByText('Earlier', { exact: true }).click(); await page.getByText('Earlier', { exact: true }).click()
+    is('timing can be moved for one song', [await said(), await kept()], ['0.4 s earlier', '{"spotify:track:t0":400}'])
+    for (let n = 0; n < 4; n++) await page.getByText('Later', { exact: true }).click()
+    is('right on time is remembered too', [await said(), await kept()], ['On time', '{"spotify:track:t0":0}'])
     is('no errors with timed words', errors, [])
     await close()
   },
@@ -159,6 +163,164 @@ const CHECKS = {
     is('no errors in Up next', errors, [])
     await close()
   },
+  // The floating songs at the side: small until you reach for them, or gone.
+  async sideSongs() {
+    const { page, errors, close } = await open({ index: 5, position: 20000 })
+    await ready(page); await page.mouse.move(720, 700)
+    const small = () => until(page, () => document.querySelector('.queue.small'))
+    const big = () => until(page, () => document.querySelector('.queue:not(.small)'), null, 1000)
+    // The songs you can see, from top to bottom: name, height, how round.
+    const seen = () => page.evaluate(() => { const l = document.querySelector('.queue .list').getBoundingClientRect(); return [...document.querySelectorAll('.queue .list .row')].map((r) => ({ name: r.querySelector('b').textContent, b: r.getBoundingClientRect(), o: +getComputedStyle(r).opacity, at: getComputedStyle(r).pointerEvents })).filter((r) => r.o > 0.05 && r.b.bottom > l.top && r.b.top < l.bottom).map((r) => ({ name: r.name, x: r.b.x + r.b.width / 2, y: r.b.y + r.b.height / 2, w: Math.round(r.b.width), h: Math.round(r.b.height), click: r.at !== 'none' })) })
+    is('the songs get small when you leave them alone', await small())
+    await sleep(900)
+    const few = await seen()
+    is('then a few round covers stay, the playing song in the middle and biggest', [few.length, few[3].name, few.every((r) => Math.abs(r.w - r.h) < 2 && r.click), few[3].h > few[2].h && few[2].h > few[1].h && few[1].h > few[0].h], [7, 'Radio Silence', true, true])
+    await page.mouse.move(2, 480)
+    is('they grow back when the mouse goes to the edge of the screen', await big())
+    await sleep(800)
+    is('and hold still while you choose', await page.evaluate(() => document.querySelector('.queue .list').getAnimations({ subtree: true }).length), 0)
+    await page.mouse.move(720, 700); await small(); await sleep(900)
+    const pick = (await seen())[5]
+    await page.mouse.move(pick.x, pick.y); await page.mouse.down(); await page.mouse.up()
+    is('clicking a small cover plays that song', await until(page, (n) => document.querySelector('.card b').textContent === n, pick.name, 3000))
+    await sleep(2200)
+    is('the list stays big while the mouse is on it', await page.locator('.queue.small').count(), 0)
+    // Somewhere else in a long list: it stays there, until the next song.
+    await page.getByRole('button', { name: 'Everything I like' }).click(); await until(page, () => document.querySelectorAll('.list .row').length === 500)
+    await page.mouse.move(150, 500); await page.mouse.wheel(0, 9000); await sleep(500)
+    const place = () => page.evaluate(() => Math.round(document.querySelector('.queue .list').scrollTop))
+    const at = await place()
+    is('only the songs on the screen are set to float', await page.locator('.queue [data-near]').count(), (n) => n > 5 && n < 16)
+    await page.mouse.move(720, 700); await small(); await sleep(900)
+    is('scrolled away from the playing song: the list stays where you were', [await place(), (await seen()).length], [at, 7])
+    is('and only what you see moves', await page.evaluate(() => document.querySelector('.queue .list').getAnimations({ subtree: true }).filter((a) => a.animationName === 'drift').length), 7)
+    // The keyboard.
+    do await page.keyboard.press('Tab'); while (!(await page.evaluate(() => document.activeElement.closest('.queue'))))
+    is('Tab brings the list back too', await big())
+    await page.evaluate(() => document.activeElement.blur())
+    // Gone, and back.
+    await page.keyboard.press('h')
+    is('H takes the songs away completely', await until(page, () => !document.querySelector('.queue'), null, 2000))
+    await sleep(600)
+    is('the album and the lyrics move into the room', await page.evaluate(() => { const c = document.querySelector('.stage').getBoundingClientRect(), l = document.querySelector('.lyrics').getBoundingClientRect(); return c.x + c.width / 2 < 600 && l.x < 900 && l.x > c.right }))
+    await page.reload(); await page.waitForSelector('.card b'); await sleep(400)
+    is('they stay away after a restart', await page.locator('.queue').count(), 0)
+    await page.getByRole('button', { name: 'Songs · H' }).click(); await ready(page); await sleep(900)
+    is('the Songs button brings them back, big', [await page.locator('.queue:not(.small)').count(), await page.getByRole('button', { name: 'Songs · H' }).count()], [1, 0])
+    await page.getByLabel('Hide the songs').click(); await sleep(150); await page.keyboard.press('h'); await sleep(1500)
+    is('changing your mind halfway leaves them on the screen', (await seen()).length, (n) => n > 5)
+    // Always big, if you prefer that.
+    await page.getByRole('button', { name: 'Style' }).click(); await page.getByLabel("Make them small when I'm not using them").click(); await page.getByRole('button', { name: 'Done' }).click()
+    await page.mouse.move(720, 700); await sleep(7500)
+    is('they stay big if you switch that off', await page.locator('.queue.small').count(), 0)
+    is('no errors at the side', errors, [])
+    await close()
+  },
+  // The buttons at the top: there for a moment, then only with the mouse at the top.
+  async topButtons() {
+    const { page, errors, close } = await open()
+    await ready(page); await page.mouse.move(720, 500)
+    const look = () => page.evaluate(() => { const o = [...document.querySelectorAll('.tools .chip')].map((c) => +getComputedStyle(c).opacity); return Math.max(...o) - Math.min(...o) < 0.05 ? o[0] : -1 })
+    is('the top buttons show when you open the app', await look(), 1)
+    await sleep(5000)
+    is('and are gone a few seconds later', await look(), 0)
+    is('the clock stays', await page.locator('.clock b').isVisible())
+    await page.mouse.move(400, 8); await sleep(400)
+    is('they come back with the mouse at the top of the screen', await look(), 1)
+    const b = await page.getByRole('button', { name: 'Lyrics · K' }).boundingBox()
+    await page.mouse.move(b.x + 20, b.y + b.height - 2); await sleep(900)
+    is('and stay while the mouse is on them', await look(), 1)
+    await page.mouse.move(720, 400); await sleep(1200)
+    is('and go when it leaves', await look(), 0)
+    await page.keyboard.press('Tab'); await page.getByRole('button', { name: 'Style' }).focus(); await sleep(400)
+    is('the Tab key finds them too', await look(), 1)
+    await page.evaluate(() => document.activeElement.blur()); await sleep(1200)
+    await page.keyboard.press('h'); await sleep(900)
+    is('hiding the songs shows for a moment how to get them back', [await look(), await page.getByRole('button', { name: 'Songs · H' }).count()], [1, 1])
+    await sleep(4500)
+    is('then nothing is left at the top but the clock', await look(), 0)
+    await page.mouse.move(b.x + 20, b.y + 20); await page.mouse.down(); await page.mouse.up()
+    is('they work at the first click', await until(page, () => document.querySelector('#lyr'), null, 2000))
+    is('no errors at the top', errors, [])
+    await close()
+  },
+  async sideSongsElsewhere() {
+    const jobs = [
+      async () => {
+        const { page, close } = await open({ playing: false })
+        await ready(page); await page.mouse.move(720, 700); await sleep(8000)
+        is('the songs stay big while nothing plays', await page.locator('.queue.small').count(), 0)
+        await close()
+      },
+      async () => {
+        const { page, close } = await open({ width: 420, height: 900 })
+        await ready(page); await sleep(8000)
+        is('and on a narrow window, where they are below the lyrics', await page.locator('.queue.small').count(), 0)
+        await close()
+      },
+      async () => {
+        const { page, errors, close } = await open({ index: 2 })
+        await ready(page); await page.mouse.move(720, 700); await page.waitForSelector('.queue.small', { timeout: 12000 })
+        await page.keyboard.press('f'); await page.waitForSelector('#foc'); await sleep(300)
+        is('Focus mode has no floating songs', await page.locator('#foc .small, #foc .qhide, #foc [data-near], #foc [data-away]').count(), 0)
+        await page.keyboard.press('f'); await page.waitForSelector('#aes'); await sleep(200)
+        is('back from Focus mode they are still small', await page.locator('.queue.small').count(), 1)
+        // Up next, small: what comes next is on top and biggest.
+        await page.mouse.move(30, 480); await page.getByRole('tab', { name: /Up next/ }).click(); await page.waitForSelector('.upn .row'); await page.mouse.move(720, 700)
+        await page.waitForSelector('.queue.small'); await sleep(900)
+        const h = () => page.evaluate(() => [...document.querySelectorAll('.upn .row')].filter((r) => +getComputedStyle(r).opacity > 0.05).map((r) => r.getBoundingClientRect()).map((b) => [Math.round(b.width), Math.round(b.height)]))
+        const four = await h()
+        is('Up next gets small too, the next song first', four.length === 4 && four.every(([w, x], i) => Math.abs(w - x) < 2 && (!i || x < four[i - 1][1])))
+        is('no errors going back and forth', errors, [])
+        await close()
+      },
+      async () => {
+        const { page, close } = await open({ index: 5 })
+        const small = () => page.locator('.queue.small').count(), left = async (ms = 2600) => { await page.mouse.move(720, 500, { steps: 3 }); await sleep(ms); return small() }
+        await ready(page); await page.mouse.move(720, 500); await page.waitForSelector('.queue.small', { timeout: 12000 })
+        await page.mouse.move(40, 480, { steps: 3 }); await sleep(300); await page.keyboard.press('l'); await page.mouse.move(42, 482); await sleep(2200); await page.keyboard.press('Escape'); await sleep(200); await page.mouse.move(44, 484, { steps: 3 }); await sleep(300)
+        is('the mouse was on them when the library closed: they grow', await small(), 0)
+        // Another window gives the song you clicked its focus back, as if you were using the keyboard.
+        await page.mouse.move(150, 500); await page.mouse.down(); await page.mouse.up(); await page.keyboard.press(' ')
+        await page.evaluate(() => { const b = document.activeElement; b.blur(); b.focus({ focusVisible: true }) })
+        is('coming back from another window does not keep them big', await left(), 1)
+        // Playing a song in Up next with the keyboard takes that song out of the list.
+        await page.mouse.move(40, 480); await sleep(200); await page.getByRole('tab', { name: /Up next/ }).click(); await page.waitForSelector('.upn button.row'); await page.mouse.move(720, 500)
+        for (let k = 0; k < 9 && !(await page.evaluate(() => document.activeElement.matches('.upn .row'))); k++) await page.keyboard.press('Tab')
+        is('Tab reaches a song in Up next and keeps the list big', [await page.evaluate(() => document.activeElement.matches('.upn .row')), await left()], [true, 0])
+        await page.keyboard.press('Enter'); await sleep(600)
+        is('playing it with Enter lets the list get small again', await left(), 1)
+        // Nothing comes next: there is nothing to show small.
+        await page.getByLabel(/Repeat/).click(); await page.getByLabel(/Repeat/).click(); await sleep(600)
+        is('Up next without songs is big, so you can read why', [await small(), await page.getByText('This song is on repeat').isVisible()], [0, true])
+        await page.getByLabel(/Repeat/).click(); await left()
+        await page.mouse.move(40, 480); await sleep(200); await page.mouse.move(720, 500); await sleep(1150); await page.keyboard.press('h'); await sleep(1500); await page.keyboard.press('h'); await sleep(400)
+        is('hidden just before they got small: they come back big', await small(), 0)
+        await close()
+      },
+      async () => {
+        // Minimized, and the music comes from another playlist than the one on the screen.
+        const { page, close } = await open({ context: 'spotify:playlist:p2', settings: { playlist: 'p0' } })
+        await ready(page); await page.mouse.move(720, 700); await page.waitForSelector('.queue.small', { timeout: 12000 })
+        const vis = (v) => page.evaluate((x) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange')) }, v)
+        await vis('hidden'); await until(page, () => document.querySelector('.view').hidden, null, 20000)
+        await page.evaluate(() => window.fake.skip(1)); await sleep(500); await vis('visible'); await sleep(900)
+        is('and with music from somewhere else the small covers are still there', await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => +getComputedStyle(r).opacity > 0.05).length), 7)
+        await close()
+      },
+      async () => {
+        // Minimized for a while, and another song far down the list plays meanwhile.
+        const { page, close } = await open({ context: 'spotify:playlist:p2', settings: { playlist: 'p2' } })
+        await until(page, () => document.querySelectorAll('.list .row').length === 500); await page.mouse.move(720, 700); await page.waitForSelector('.queue.small', { timeout: 12000 })
+        const vis = (v) => page.evaluate((x) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange')) }, v)
+        await vis('hidden'); await until(page, () => document.querySelector('.view').hidden, null, 20000)
+        await page.evaluate(() => window.fake.start(window.fake.st.uris, 300, window.fake.st.context)); await sleep(800); await vis('visible'); await sleep(900)
+        is('back from being minimized, the playing song is in sight', await page.evaluate(() => { const r = document.querySelector('.row.on').getBoundingClientRect(), l = document.querySelector('.list').getBoundingClientRect(); return r.top > l.top && r.bottom < l.bottom }))
+        await close()
+      },
+    ]
+    await Promise.all(jobs.map((f) => f()))
+  },
   // The lyrics-only screen: getting there and back, and its settings.
   async lyricsScreen() {
     const { page, errors, close } = await open({ position: 33300, settings: { mode: 'foc' } })
@@ -182,7 +344,7 @@ const CHECKS = {
     is('size and font change', await until(page, () => { const l = document.querySelector('.lystage .ls'); return l.style.getPropertyValue('--size') === '0.6' && getComputedStyle(l.querySelector('.line')).fontFamily.startsWith('Caveat') }))
     is('the text still has a size', await wide(), (x) => x > 40)
     await page.getByRole('tab', { name: 'Timing' }).click(); await page.getByRole('button', { name: 'Earlier', exact: true }).click()
-    is('timing can be moved here too', await page.evaluate(() => localStorage.getItem('lyrics-nudge')), '{"spotify:track:t0":100}')
+    is('timing can be moved here too', await page.evaluate(() => localStorage.getItem('lyrics-nudge')), '{"spotify:track:t0":300}')
     await page.reload(); await page.waitForSelector('#lyr .ls')
     is('all of it is remembered', await page.evaluate(() => { const l = document.querySelector('.ls'); return [l.className.includes('ls-poster'), l.style.getPropertyValue('--size'), l.style.getPropertyValue('--k')] }), [true, '0.6', '#ff4d4d'])
     await page.keyboard.press('s'); await page.keyboard.press('Escape')
@@ -204,7 +366,7 @@ const CHECKS = {
     const look = (many) => {
       const box = document.querySelector('.lystage .ls').getBoundingClientRect(), css = getComputedStyle
       const is = (w, id) => w.closest(`.ls-${id}`)
-      const now = [...document.querySelectorAll('.lystage .ls .wd.on, .lystage .ls-deep .wd:last-child')].filter((w) => !w.closest('.out') && (!is(w, 'wall') || w.closest('.now'))).slice(-many)
+      const now = [...document.querySelectorAll('.lystage .ls .wd.on')].filter((w) => !w.closest('.out') && (!is(w, 'wall') || w.closest('.now'))).slice(-many)
       const seen = (w, j) => {
         let o = 1
         for (let e = w; !e.classList.contains('ls'); e = e.parentElement) o *= +css(e).opacity
@@ -234,7 +396,7 @@ const CHECKS = {
           // (The third line is still going when the next one starts.)
           const l = song.findIndex((x) => x.text === text)
           const at = Math.round(Math.min(song[l].words.at(-1).t + 60, (song[l + 1]?.time ?? Infinity) - 500))
-          const { i, k } = placeAt(parts, at + st.lead, st.early)
+          const { i, k } = placeAt(parts, at + USUAL + st.lead, st.early)
           let want = parts[i].words.slice(0, k).map((w) => w.text)
           if (st.id === 'deep') want = want.slice(-1)
           await page.evaluate((ms) => { window.fake.setPos(ms); window.fake.emit() }, at)
@@ -267,7 +429,7 @@ const CHECKS = {
     for (const st of STYLES) {
       await tab('Style'); await page.getByRole('button', { name: st.name, exact: true }).click(); await tab('Colours')
       // Tunnel shows the highlight on its strong words, like the last one of a line.
-      await page.evaluate((ms) => { window.fake.setPos(ms); window.fake.emit() }, st.id === 'deep' ? 6700 : 8600); await sleep(300)
+      await page.evaluate((ms) => { window.fake.setPos(ms); window.fake.emit() }, st.id === 'deep' ? 3300 : 8600); await sleep(300)
       const plain = await shot()
       if (await shot() !== plain) dead.push([st.id, 'is never still'])
       for (const what of ['Words', 'Highlight']) {
@@ -393,13 +555,13 @@ const CHECKS = {
     for (const id of ['edit', 'poster', 'sing', 'chat', 'type', 'neon']) {
       const st = STYLES.find((x) => x.id === id)
       await two.page.keyboard.press('s'); await two.page.getByRole('button', { name: st.name, exact: true }).click(); await two.page.keyboard.press('s')
-      for (const [ms, pairs] of [[3150, A], [5400, B]]) {
+      for (const [ms, pairs] of [[2950, A], [5200, B]]) {
         await two.page.evaluate((x) => { window.fake.setPos(x); window.fake.emit() }, ms); await sleep(500)
         const bad = await order(id === 'chat' ? '.lystage .bub:last-child .wd' : id === 'type' ? `.lystage .page .lr:nth-child(${ms > 4000 ? 2 : 1}) .wd` : '.lystage .line:not(.out) .wd', pairs)
         if (bad.length) mixed.push([id, ms, bad])
       }
     }
-    await two.page.keyboard.press('k'); await two.page.waitForSelector('.sung'); await two.page.evaluate(() => { window.fake.setPos(3150); window.fake.emit() }); await sleep(600)
+    await two.page.keyboard.press('k'); await two.page.waitForSelector('.sung'); await two.page.evaluate(() => { window.fake.setPos(2950); window.fake.emit() }); await sleep(600)
     const aes = await order('.sung .w', A)
     if (aes.length) mixed.push(['aesthetic', aes])
     is('Hebrew and English in one line both read the right way', mixed, [])
@@ -430,7 +592,7 @@ const CHECKS = {
         if (l < 1) continue
         let t = 1000 + l * 3000
         for (let j = 0; j < k; j++) t += 140 + ((j * 7 + l * 3) % 5) * 90
-        off.push(at - (t - lead))
+        off.push(at - (t - USUAL - lead))
       }
       off.sort((a, b) => a - b)
       is(`${id}: ${off.length} words lit on time (middle ${Math.round(off[off.length >> 1])} ms, worst ${Math.round(off.at(-1))} ms)`, off, (x) => x.length > 15 && x[0] > -60 && x[x.length >> 1] < 60 && x.at(-1) < 200)
@@ -449,12 +611,17 @@ const CHECKS = {
     is('but not words that only look like them', ids('He leaves at eight', 'She is a starter', 'In a minor key', 'He’ll be there', 'She was here'), Array(5).fill(null))
     is('the rest of the line counts too', ids('You broke my heart', 'My heart is yours', 'You drive me crazy', 'I drive all day').map((x) => x.split(' ')[0]), ['broken', 'love', 'crazy', 'car'])
     const spanish = ['Que te quiero ver una vez', 'Lo que sea por la calle', 'Yo no se si te quiero', 'Me gusta el dinero']
-    is('everyday words of other languages are left alone', [effectsFor(song(...spanish)).map((e) => e?.id || null), effectsFor(song('J’ai été dans la rue', 'Sous le pont', 'C’est pas grave pour toi', 'L’été est là')).map((e) => e?.id || null), strengths(song('Ich seh die Leute und die Welt'), 'de')[0]], [[null, null, 'love', 'money'], [null, null, null, 'sun'], [0, 0, 0, 0, 0, 0, 3]])
+    is('everyday words of other languages are left alone', [effectsFor(song(...spanish)).map((e) => e?.id || null), effectsFor(song('J’ai été dans la rue', 'Sous le pont', 'C’est pas grave pour toi', 'L’été est là')).map((e) => e?.id || null), strengths(song('Ich seh die Leute und die Welt'), 'de')[0]], [[null, null, 'love', 'money'], [null, null, null, 'sun'], [0, 0, 0, 0, 0, 0, 2]])
     const french = ['Je veux de l’argent pour toi et moi', 'Tu es dans mon cœur', 'Il pleut sur la ville', 'On va danser']
     is('it knows them in the song’s own language', [languageOf(song(...french)), ids(...french).map((x) => x?.split(' ')[0])], ['fr', ['money', 'love', 'rain', 'dance']])
     is('things never fly around twice in a row', effectsFor(song('money', 'fire', 'party', 'love', 'rain', 'stars')).map((e) => e.big), [true, false, true, false, true, false])
-    const power = strengths(buildSong([{ time: 0, text: 'I will never go back home' }, { time: 3000, text: 'and that is what I said' }, { time: 6000, text: '' }, { time: 12000, text: 'so here we are' }]))
-    is('Tunnel knows strong words, ends of lines and ends of verses', power, [[0, 0, 1, 0, 0, 2], [0, 0, 0, 0, 0, 3], [], [0, 0, 0, 3]])
+    const power = strengths(buildSong([{ time: 0, text: 'I will never go back home' }, { time: 9000, text: 'and that is what I said' }, { time: 12000, text: '' }, { time: 22000, text: 'so here we (never) are' }]))
+    is('Tunnel knows strong words and ends of verses', power, [[0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 0, 2], [], [0, 0, 0, 0, 2]])
+    // A song full of strong words: only some of them hit, never two close together.
+    const loud = buildSong(Array.from({ length: 40 }, (_, k) => ({ time: k * 3000, text: ['Love is a fire burning forever', 'Oh yeah yeah', 'I will never cry alone', 'Dream of heaven tonight'][k % 4] })))
+    const hits = strengths(loud).flatMap((l, i) => l.flatMap((x, k) => (x ? [[loud[i].words[k].t, loud[i].words[k].text]] : [])))
+    is('but not too many of them', [hits.length, Math.min(...hits.slice(1).map((h, n) => h[0] - hits[n][0]))], ([n, gap]) => n >= 6 && n <= 17 && gap >= 7000)
+    is('and never a yeah', hits.filter((h) => /^(oh|yeah)$/i.test(h[1])), [])
     is('Constellation has a nearly black sky', luminance(lookFor(STYLES.find((x) => x.id === 'stars'), {}, null).colour), (x) => x < 0.002)
 
     const lines = ['I got money on my mind', 'The table and the chair', 'Nothing on the wall', 'We walk along', '', 'Under the lamp']
@@ -507,11 +674,15 @@ const CHECKS = {
       await close()
     }
     const deep = async () => {
-      const { page, errors, close } = await open({ lines, paused: true, position: 4300, settings: { mode: 'lyr', lyStyle: 'deep', video: false } })
-      const size = async (ms) => { await go(page, ms); await sleep(500); return page.evaluate(() => { const w = document.querySelector('.lystage .wd:last-child'); return [w.textContent, w.className, Math.round(parseFloat(getComputedStyle(w).fontSize)), getComputedStyle(w).color] }) }
+      const { page, errors, close } = await open({ lines, paused: true, position: 3000, settings: { mode: 'lyr', lyStyle: 'deep', video: false } })
+      const size = async (ms) => { await go(page, ms); await sleep(500); return page.evaluate(() => { const w = document.querySelector('.lystage .grp:last-child'), on = [...w.querySelectorAll('.wd.on')].at(-1); return [on.textContent, w.className, Math.round(parseFloat(getComputedStyle(w).fontSize)), getComputedStyle(w).color] }) }
       await page.waitForSelector('#lyr .wd')
-      const plain = await size(4000), verse = await size(12700)
-      is('Tunnel: the last word of a verse is far bigger, in the highlight colour', [plain, verse], ([a, b]) => a[0] === 'table' && a[1] === 'wd' && b[0] === 'along' && b[1] === 'wd hit h3' && b[2] > a[2] * 1.7 && a[3] !== b[3])
+      const plain = await size(4100), verse = await size(12700)
+      is('Tunnel: the last word of a verse is far bigger, in the highlight colour', [plain, verse], ([a, b]) => a[0] === 'table' && a[1] === 'grp' && b[0] === 'along' && b[1] === 'grp hit h2' && b[2] > a[2] * 1.7 && a[3] !== b[3])
+      // Nothing jumps around: the words being sung are always in the middle.
+      const mid = []
+      for (let ms = 600; ms < 13000; ms += 900) { await go(page, ms); await sleep(60); mid.push(await page.evaluate(() => { const b = document.querySelector('.lystage .grp:last-child')?.style.transform; return !b || b.includes('* 0),calc(var(--u) * 0),') || b.replace(/\s/g, '').includes('*0.0),calc(var(--u)*0.0)') })) }
+      is('the words being sung stay in the middle', mid.filter((x) => !x), [])
       is('no errors in Tunnel', errors, [])
       await close()
     }

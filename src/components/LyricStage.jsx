@@ -386,36 +386,58 @@ const StarLine = memo(function StarLine({ line, i, k, out }) {
   )
 })
 
-// ---- Tunnel: words one after another, whatever line they are in. Strong ones
-// and the last one of a line hit harder (strong.js) ----
-const PUNCH = [0, 1.05, 1.09, 1.17]
+// ---- Tunnel: a few words at a time, always in the same place, that sink away
+// when the next ones come. Now and then a strong one hits (strong.js) ----
+
+// Words that are sung quickly come in together: a new picture for every one of
+// them is too much to look at for long. A word that hits is by itself.
+//   [{ from, words, hit, i }]   from: how many words the song has before it
+function clusters(song) {
+  const strong = strengths(song, languageOf(song))
+  const size = (g) => g.words.reduce((n, w) => n + letters(w.text) + 1, -1)
+  return song.flatMap((line, i) => {
+    const out = []
+    line.words.forEach((w, k) => {
+      const g = out.at(-1), hit = strong[i][k]
+      if (g && !hit && !g.hit && g.words.length < 4 && size(g) + letters(w.text) < 16 && w.t - g.words[0].t < 850) g.words.push(w)
+      else out.push({ from: line.from + k, words: [w], hit, i, line })
+    })
+    // One quick word left over goes with the ones before it.
+    for (let n = out.length - 1; n > 0; n--) {
+      const g = out[n], o = out[n - 1], end = out[n + 1]?.words[0].t ?? g.words.at(-1).t + g.words.at(-1).d
+      if (!g.hit && !o.hit && end - g.words[0].t < 420 && size(o) + size(g) < 19) { o.words.push(...g.words); out.splice(n, 1) }
+    }
+    return out
+  })
+}
 function Tunnel({ s, song }) {
-  const flat = useMemo(() => {
-    const strong = strengths(song, languageOf(song))
-    return song.flatMap((l, i) => l.words.map((w, k) => ({ text: w.text, hit: strong[i][k] })))
-  }, [song])
+  const all = useMemo(() => clusters(song), [song])
   const at = s.i < 0 ? -1 : song[s.i].from + s.k - 1
-  const hit = flat[at]?.hit || 0
+  const now = useMemo(() => all.findLastIndex((g) => g.from <= at), [all, at])
+  const hit = all[now]?.hit || 0
   const cam = useRef(null)
-  // The whole picture jumps at you with it.
+  // The whole picture comes a little closer with it.
   useLayoutEffect(() => {
     if (!hit || calm()) return
-    const tilt = hit === 3 ? (at % 2 ? 2 : -2) : 0
-    cam.current?.animate?.([{ transform: 'none' }, { transform: `scale(${PUNCH[hit]}) rotate(${tilt}deg)`, offset: 0.16 }, { transform: 'none' }], { duration: 300 + hit * 130, easing: 'cubic-bezier(.2,.7,.2,1)' })
-  }, [at, hit])
-  const items = []
-  for (let g = Math.max(0, at - 7); g <= at; g++) items.push(g)
+    cam.current?.animate?.([{ transform: 'none' }, { transform: `scale(${hit === 2 ? 1.05 : 1.03})`, offset: 0.25 }, { transform: 'none' }], { duration: 600 + hit * 150, easing: 'ease-in-out' })
+  }, [now, hit])
+  // The new words are always in the middle. The old ones sink away above them, or
+  // below, a whole line the same way, each clear of the one in front of it.
+  const some = all.slice(Math.max(0, now - 4), now + 1), tall = [11, 18, 25] // as --big in the CSS
+  const edge = [0, 0].fill(tall[hit] * 0.46 + 1.4), place = []
+  for (let n = some.length - 2, age = 1; n >= 0; n--, age++) {
+    const g = some[n], side = g.i % 2, near = 1 + age * 0.5, half = (tall[g.hit] * 0.46) / near
+    place[n] = { x: (rnd(g.i) - 0.5) * 7 * near, y: (side ? 1 : -1) * (edge[side] + half) * near }
+    edge[side] += half * 2 + 1.2
+  }
   return (
     <div ref={cam} className="frame">
-      {items.map((g) => {
-        const w = flat[g], age = at - g
-        // The newest word is close to the middle; older ones drift outwards as they sink.
-        const far = (w.hit ? 0 : 0.3) + age * 0.5
-        const x = Math.cos(g * 2.4) * (17 + rnd(g) * 11) * far, y = Math.sin(g * 2.4) * (11 + rnd(g + 0.5) * 6) * far
+      {some.map((g, n) => {
+        const age = some.length - 1 - n, w = g.words[0], { x, y } = place[n] || { x: 0, y: 0 }
         return (
-          <p key={g} className={`wd${w.hit ? ` hit h${w.hit}` : ''}`} style={{ transform: `translate(-50%,-50%) translate3d(calc(var(--u) * ${x.toFixed(1)}),calc(var(--u) * ${y.toFixed(1)}),calc(var(--u) * ${-age * 26}))`, opacity: age === 0 ? 1 : Math.max(0, (w.hit ? 0.4 : 0.56) - age * 0.085) * (hit ? 0.55 : 1), '--n': Math.max(w.hit ? 3 : 4, letters(w.text)) }}>
-            {age === 0 && Array.from({ length: w.hit }, (_, j) => <em key={j} aria-hidden="true" data-w={w.text} style={{ '--j': j }} />)}
-            <span>{w.text}</span>
+          <p key={g.from} dir={dir(g.line)} className={`grp${g.hit ? ` hit h${g.hit}` : ''}`} style={{ transform: `translate(-50%,-50%) translate3d(calc(var(--u) * ${x.toFixed(1)}),calc(var(--u) * ${y.toFixed(1)}),calc(var(--u) * ${-age * 30}))`, opacity: age ? [0, 0.3, 0.16, 0.07, 0][age] * (hit ? 0.6 : 1) : 1, '--n': Math.max(g.hit ? 3 : 4, letters(g.words.map((x) => x.text).join(' '))) }}>
+            {!age && Array.from({ length: g.hit }, (_, j) => <em key={j} aria-hidden="true" data-w={w.text} style={{ '--j': j }} />)}
+            {inOrder(g.words, (x, j) => <W key={j} text={x.text} on={g.from + j <= at} cls={x.glue ? 'g' : ''} />, gaps(g.words))}
           </p>
         )
       })}

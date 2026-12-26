@@ -19,7 +19,7 @@ import { LYRIC_DEFAULTS } from './lyricStyles.js'
 const DEFAULTS = {
   mode: 'aes', clock: '#5b9bff', glow: true, lyrics: true, video: true, videoOffset: 0, videoSharp: false,
   editStyle: false, vibe: true, lyricsDelay: 0, focusClock: true, output: 'app', playlist: null,
-  barOrder: null, barHidden: [],
+  barOrder: null, barHidden: [], songs: true, songsShrink: true,
   ...LYRIC_DEFAULTS,
 }
 
@@ -80,7 +80,7 @@ function Player({ onLogout }) {
   // Minimized or hidden for a while: stop drawing the screen (the music, the
   // timer and the mini player carry on), which frees what it takes to draw it.
   const windowShown = useWindowShown()
-  const up = useUpNext(p, windowShown && !showLib)
+  const up = useUpNext(p, windowShown && !showLib && (set.songs || set.mode !== 'aes'))
 
   useLoad(async (live) => { const x = await getMe(); if (live()) setMe(x) })
   useLoad(async (live) => {
@@ -114,6 +114,7 @@ function Player({ onLogout }) {
   }, [liked, p.track])
 
   const goMode = useCallback((mode) => setSet((s) => ({ ...s, mode, ...(mode === 'lyr' && s.mode !== 'lyr' ? { lyBack: s.mode } : null) })), [setSet])
+  const flipSongs = () => setSet((s) => ({ ...s, songs: !s.songs }))
   const flipMode = () => goMode(set.mode === 'foc' ? 'aes' : 'foc')
   // The lyrics screen: the same key takes you there and back to where you were.
   const inLyrics = set.mode === 'lyr'
@@ -144,6 +145,7 @@ function Player({ onLogout }) {
       else if (e.key === 'ArrowRight') p.next()
       else if (e.key === 'ArrowLeft') p.prev()
       else if (e.key === 'f' || e.key === 'F') flipMode()
+      else if ((e.key === 'h' || e.key === 'H') && set.mode === 'aes') flipSongs()
       else if ((e.key === 't' || e.key === 'T') && set.mode === 'foc') timer.toggle()
       else if (e.key === 'k' || e.key === 'K') inLyrics ? leaveLyrics() : goMode('lyr')
       else if (inLyrics && (e.key === 's' || e.key === 'S')) setLyPanel((o) => !o)
@@ -177,7 +179,8 @@ function Player({ onLogout }) {
             liked={liked} toggleLike={toggleLike} windowShown={windowShown} />
         ) : set.mode === 'foc'
           ? <Focus p={p} set={set} setSet={setSet} timer={timer} toAes={flipMode} queueProps={queueProps} />
-          : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} toLyrics={() => goMode('lyr')} queueProps={queueProps} windowShown={windowShown} />}
+          : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} toLyrics={() => goMode('lyr')} queueProps={queueProps} windowShown={windowShown}
+            flipSongs={flipSongs} editingBar={showBar} />}
       </div>
       {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} up={up} />}
       <UpNote note={up.note} quiet={!showLib} close={up.clearNote} />
