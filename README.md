@@ -8,6 +8,10 @@ A Spotify music player for your computer (Linux, Windows or Mac) with three scre
 
 Press **L** (or **/**) to open your library: search songs, artists, albums and playlists, see what you played recently, and browse your playlists by cover. Press **F** to switch between Aesthetic and Focus. **Space** plays or pauses, and the **arrow keys** skip. Your keyboard's media keys work too.
 
+In Aesthetic mode the buttons at the top (**Lyrics**, **Focus mode**, **Style**) disappear after a few seconds. Move the mouse to the top of the screen to see them; their keys always work.
+
+The songs at the side of Aesthetic mode float. Leave them alone and they shrink to a few round covers around the song that's playing; move the mouse to the left edge of the screen and they grow back. Press **H** (or the **✕** above them) to take them away completely, and **H** or **Songs** at the top to bring them back. If you'd rather have them big all the time, switch off **Style → Make them small when I'm not using them**.
+
 **Up next** (on the left, next to **Playlist**) shows which songs are coming. To line a song up without stopping the music, point at it and press **+**, in a playlist, your library or the search results (**Shift + Enter** adds the top result). The bar at the bottom has shuffle and repeat.
 
 ### The lyrics screen
