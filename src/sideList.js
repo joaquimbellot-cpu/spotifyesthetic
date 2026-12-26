@@ -126,7 +126,13 @@ export function useFloat(ref, { on, small, leaving, current, songs, shows }) {
   useEffect(() => {
     const list = on && listOf(ref.current)
     if (!list) return
-    const io = new IntersectionObserver((es) => { for (const e of es) e.target.toggleAttribute('data-near', e.isIntersecting) }, { root: list, rootMargin: '30px 0px' })
+const io = new IntersectionObserver((es) => {
+      for (const e of es) {
+        e.target.toggleAttribute('data-near', e.isIntersecting)
+        // (nothing changes in between, or the drifting would make a song at the edge flicker)
+        if (e.intersectionRatio < 0.82 || e.intersectionRatio > 0.98) e.target.toggleAttribute('data-edge', e.isIntersecting && e.intersectionRatio < 0.82)
+      }
+    }, { root: list, threshold: [0, 0.82, 0.99] })
     for (const x of songsOf(list)) io.observe(x)
     return () => io.disconnect()
   }, [on, songs])

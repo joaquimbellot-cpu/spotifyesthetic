@@ -28,6 +28,15 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .clock b{font:200 clamp(64px,11vw,150px)/.85 "Big Shoulders Display",sans-serif;font-variant-numeric:tabular-nums}
 .tools{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
 #aes .tools{max-width:calc(50% - clamp(64px,11vw,150px)*.65 - 8px)} /* never over the clock */
+/* the buttons at the top go away until the mouse comes to the top of the screen */
+@media(hover:hover){
+#aes .top{pointer-events:none}
+#aes .top::before{content:"";position:absolute;inset:-18px calc(-1*max(3vw,16px)) auto;height:96px;pointer-events:auto}
+#aes .tools{position:relative;pointer-events:auto}
+#aes .tools .chip{opacity:0;transition:opacity .4s .5s,background .15s;animation:showfirst 4s}
+#aes .top:hover .chip,#aes .tools:has(:focus-visible) .chip{opacity:1!important;transition:opacity .15s,background .15s} /* (without !important the first few seconds would play again each time) */
+}
+@keyframes showfirst{0%,88%{opacity:1}}
 .chip{background:rgba(20,22,30,.45);border:1px solid var(--edge);padding:8px 14px;border-radius:999px;font-weight:600;font-size:14px;white-space:nowrap}
 .chip:hover{background:rgba(255,255,255,.18)}
 .chip.sp{background:#1db954;border-color:#1db954;color:#04120a;font-size:16px;padding:12px 22px}
@@ -130,11 +139,14 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
    is a soft glass bubble hanging in the air: a shadow below, a light edge on top.
    No blur behind them, and only the ones on the screen move: both cost memory.
    src/sideList.js decides when the list is small and marks the songs:
-   data-near = on the screen, data-away = how far from the playing song. */
+   data-near = on the screen, data-edge = only just, data-away = how far from the
+   playing song. */
 #aes .queue{--edge-l:max(3vw,16px);grid-column:1;width:min(340px,(100vw - 2*var(--edge-l) - 32px)/3.1);overflow:visible;gap:2px}
 #aes .qhead{gap:4px;flex-wrap:nowrap}
 #aes .qhead .browse{margin-left:auto}
-#aes .list{flex:0 1 auto;gap:11px;margin:0 -24px 0 -16px;padding:14px 24px 34px 16px;scrollbar-width:thin;scrollbar-color:transparent transparent;-webkit-mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 34px),transparent);mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 34px),transparent)}
+#aes .list{flex:0 1 auto;gap:11px;margin:0 -24px 0 -16px;padding:14px 24px 34px 16px;scrollbar-width:thin;scrollbar-color:transparent transparent}
+/* songs at the top and bottom edge fade (a mask over the list would cost 50 MB) */
+#aes .queue:not(.small) [data-edge]{opacity:.3}
 #aes .row{width:fit-content;max-width:100%;min-height:50px;padding:5px 16px 5px 5px;grid-template-columns:38px minmax(0,1fr);gap:11px;border-radius:999px;background:linear-gradient(rgba(255,255,255,.2),rgba(255,255,255,.09));border:1px solid rgba(255,255,255,.2);border-top-color:rgba(255,255,255,.42);box-shadow:0 14px 20px -10px rgba(0,0,0,.5);transform-origin:25px 50%}
 #aes .rowwrap{width:fit-content;max-width:calc(100% - 26px)}
 #aes .rowwrap .row{padding-right:44px}

@@ -210,6 +210,34 @@ const CHECKS = {
     is('no errors at the side', errors, [])
     await close()
   },
+  // The buttons at the top: there for a moment, then only with the mouse at the top.
+  async topButtons() {
+    const { page, errors, close } = await open()
+    await ready(page); await page.mouse.move(720, 500)
+    const look = () => page.evaluate(() => { const o = [...document.querySelectorAll('.tools .chip')].map((c) => +getComputedStyle(c).opacity); return Math.max(...o) - Math.min(...o) < 0.05 ? o[0] : -1 })
+    is('the top buttons show when you open the app', await look(), 1)
+    await sleep(5000)
+    is('and are gone a few seconds later', await look(), 0)
+    is('the clock stays', await page.locator('.clock b').isVisible())
+    await page.mouse.move(400, 8); await sleep(400)
+    is('they come back with the mouse at the top of the screen', await look(), 1)
+    const b = await page.getByRole('button', { name: 'Lyrics · K' }).boundingBox()
+    await page.mouse.move(b.x + 20, b.y + b.height - 2); await sleep(900)
+    is('and stay while the mouse is on them', await look(), 1)
+    await page.mouse.move(720, 400); await sleep(1200)
+    is('and go when it leaves', await look(), 0)
+    await page.keyboard.press('Tab'); await page.getByRole('button', { name: 'Style' }).focus(); await sleep(400)
+    is('the Tab key finds them too', await look(), 1)
+    await page.evaluate(() => document.activeElement.blur()); await sleep(1200)
+    await page.keyboard.press('h'); await sleep(900)
+    is('hiding the songs shows for a moment how to get them back', [await look(), await page.getByRole('button', { name: 'Songs · H' }).count()], [1, 1])
+    await sleep(4500)
+    is('then nothing is left at the top but the clock', await look(), 0)
+    await page.mouse.move(b.x + 20, b.y + 20); await page.mouse.down(); await page.mouse.up()
+    is('they work at the first click', await until(page, () => document.querySelector('#lyr'), null, 2000))
+    is('no errors at the top', errors, [])
+    await close()
+  },
   async sideSongsElsewhere() {
     const jobs = [
       async () => {

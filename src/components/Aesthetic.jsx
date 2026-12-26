@@ -47,7 +47,8 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
       <main id="aes" className={`${mv ? 'mvon' : ''}${set.songs ? '' : ' nosongs'}${set.lyrics ? '' : ' nolyrics'}`} aria-label="Aesthetic mode">
         <div className="top">
           <Clock />
-          <div className="tools">
+          {/* The buttons show for a moment, also after hiding the songs, then only with the mouse at the top. */}
+          <div className="tools" key={set.songs}>
             <ConnBadge p={p} output={set.output} />
             {!set.songs && <button className="chip" onClick={flipSongs}>Songs · H</button>}
             <button className="chip" onClick={toLyrics}>Lyrics · K</button>
