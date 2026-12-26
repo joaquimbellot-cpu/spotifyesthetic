@@ -7,8 +7,9 @@ import { Lyrics } from './Lyrics.jsx'
 import { Queue } from './Queue.jsx'
 import { VideoBg } from './VideoBg.jsx'
 import { hasYoutubeKey } from '../youtube.js'
+import { useStays } from '../sideList.js'
 
-export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, toLyrics, queueProps, windowShown }) {
+export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, toLyrics, queueProps, windowShown, flipSongs, editingBar }) {
   // Video layout on/off. While the next song's video is being found or loaded,
   // keep the layout as it is, so it doesn't jump back and forth between songs.
   const [mvOn, setMvOn] = useState(false)
@@ -23,6 +24,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
   const useVideo = set.video && hasYoutubeKey() && windowShown
   const mv = useVideo && mvOn
   const t = p.track
+  const songsThere = useStays(set.songs)
 
   // Tilt the album card toward the mouse without re-rendering anything.
   const onMove = (e) => {
@@ -42,17 +44,19 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
       {useVideo && <VideoBg p={p} offsetSec={set.videoOffset} onStatus={onVideoStatus} sharp={set.videoSharp} />}
       {mv && <div className="mvshade" />}
       {set.glow && <div className="glow" />}
-      <main id="aes" className={mv ? 'mvon' : ''} aria-label="Aesthetic mode">
+      <main id="aes" className={`${mv ? 'mvon' : ''}${set.songs ? '' : ' nosongs'}${set.lyrics ? '' : ' nolyrics'}`} aria-label="Aesthetic mode">
         <div className="top">
           <Clock />
           <div className="tools">
             <ConnBadge p={p} output={set.output} />
+            {!set.songs && <button className="chip" onClick={flipSongs}>Songs · H</button>}
             <button className="chip" onClick={toLyrics}>Lyrics · K</button>
             <button className="chip" onClick={toFocus}>Focus mode · F</button>
             <button className="chip" onClick={openSettings}>Style</button>
           </div>
         </div>
-        <Queue p={p} covers {...queueProps} />
+        {/* It stays big while there is no song yet, because then you have to pick one. */}
+        {songsThere && <Queue p={p} covers {...queueProps} float={{ shrink: set.songsShrink, hold: !t || editingBar, leaving: !set.songs, onHide: flipSongs }} />}
         <section className="stage" onPointerMove={onMove} onPointerLeave={onLeave}>
           {t ? (
             <div className="card" ref={cardRef}>
@@ -60,7 +64,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
               <b>{t.name}</b><span>{t.artists}</span>
             </div>
           ) : (
-            <div className="card empty"><b>Nothing playing</b><span>Pick a playlist on the left</span></div>
+            <div className="card empty"><b>Nothing playing</b><span>{set.songs ? 'Pick a playlist on the left' : 'Press L to pick something'}</span></div>
           )}
         </section>
         {set.lyrics ? <Lyrics p={p} edit={mv || set.editStyle} vibeOn={set.vibe} offsetMs={-set.lyricsDelay * 1000} /> : <section className="lyrics" />}

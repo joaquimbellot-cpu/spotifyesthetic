@@ -3,21 +3,14 @@ import { getPlaylistTracks } from '../spotify/api.js'
 import { PlaylistBar } from './PlaylistBar.jsx'
 import { AddButton, UpNext } from './UpNext.jsx'
 import { pickImage } from '../util.js'
+import { useFloat, useShrink } from '../sideList.js'
 
 // The songs of the playlist. Drawn again only when the songs or the current
 // song change, not every time the player reports its position.
 const Songs = memo(function Songs({ tracks, current, onPlay, compact, waiting, onAdd }) {
-  const on = useRef(null)
-  // Keep the playing song in sight, unless you're looking through the list.
-  useEffect(() => {
-    const row = on.current?.parentElement, list = row?.parentElement
-    if (!list || list.matches(':hover')) return
-    const top = row.offsetTop - list.offsetTop
-    if (top < list.scrollTop || top + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top - list.clientHeight / 3
-  }, [current, tracks])
   return tracks.map((t, i) => (
     <div key={t.uri + i} className="rowwrap">
-      <button ref={current === t.uri ? on : undefined} className={`row${current === t.uri ? ' on' : ''}`} onClick={() => onPlay(t.uri)}>
+      <button className={`row${current === t.uri ? ' on' : ''}`} onClick={() => onPlay(t.uri)}>
         {!compact && <img src={pickImage(t.album?.images, 36)} alt="" loading="lazy" />}
         <div><b>{t.name}</b><span>{t.artists.map((a) => a.name).join(', ')}</span></div>
       </button>
@@ -26,7 +19,8 @@ const Songs = memo(function Songs({ tracks, current, onPlay, compact, waiting, o
   ))
 })
 
-export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, compact, covers, openLib, up, className = '' }) {
+// `float` (Aesthetic mode only) lets the songs float: { shrink, hold, leaving, onHide }.
+export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, compact, covers, openLib, up, float, className = '' }) {
   // What's playing from: named above the songs that come after yours.
   const from = playlists.find((x) => x.uri === p.context)?.name || (p.context?.startsWith('spotify:album:') ? 'the album' : '')
   const pl = playlists.find((x) => x.id === selected)
@@ -52,8 +46,13 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
   now.current = { p, uri: pl?.uri }
   const play = useCallback((uri) => now.current.p.playContext(now.current.uri, uri), [])
 
+  const ref = useRef(null)
+  const { small, busy, handlers } = useShrink(ref, Boolean(float?.shrink), float?.hold)
+  const songs = up.open && !compact ? up.list : tracks
+  useFloat(ref, { on: Boolean(float), small, leaving: Boolean(float?.leaving), current: p.track?.uri, songs, shows: `${up.open} ${selected} ${Boolean(songs)}` })
+
   return (
-    <section className={`${compact ? 'flist open' : 'queue'} ${className}`}>
+    <section ref={ref} className={`${compact ? 'flist open' : 'queue'} ${className}${small ? ' small' : ''}${busy ? ' busy' : ''}${float?.leaving ? ' leaving' : ''}`} {...(float ? handlers : null)}>
       {!compact && (
         <div className="qhead">
           <div className="qtabs" role="tablist">
@@ -61,6 +60,7 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
             <button role="tab" aria-selected={up.open} onClick={() => up.setOpen(true)}>Up next{up.added.length > 0 && <i key={up.added.length}>{up.added.length}</i>}</button>
           </div>
           <button className="chip browse" onClick={openLib}>Browse · L</button>
+          {float && <button className="qhide" onClick={float.onHide} aria-label="Hide the songs" title="Hide the songs (H)">✕</button>}
         </div>
       )}
       {up.open && !compact ? <UpNext p={p} up={up} from={from} /> : (

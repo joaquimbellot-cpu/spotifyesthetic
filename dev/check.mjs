@@ -157,6 +157,102 @@ const CHECKS = {
     is('no errors in Up next', errors, [])
     await close()
   },
+  // The floating songs at the side: small until you reach for them, or gone.
+  async sideSongs() {
+    const { page, errors, close } = await open({ index: 5, position: 20000 })
+    await ready(page); await page.mouse.move(720, 700)
+    const small = () => until(page, () => document.querySelector('.queue.small'))
+    const big = () => until(page, () => document.querySelector('.queue:not(.small)'), null, 1000)
+    // The songs you can see, from top to bottom: name, height, how round.
+    const seen = () => page.evaluate(() => { const l = document.querySelector('.queue .list').getBoundingClientRect(); return [...document.querySelectorAll('.queue .list .row')].map((r) => ({ name: r.querySelector('b').textContent, b: r.getBoundingClientRect(), o: +getComputedStyle(r).opacity, at: getComputedStyle(r).pointerEvents })).filter((r) => r.o > 0.05 && r.b.bottom > l.top && r.b.top < l.bottom).map((r) => ({ name: r.name, x: r.b.x + r.b.width / 2, y: r.b.y + r.b.height / 2, w: Math.round(r.b.width), h: Math.round(r.b.height), click: r.at !== 'none' })) })
+    is('the songs get small when you leave them alone', await small())
+    await sleep(900)
+    const few = await seen()
+    is('then a few round covers stay, the playing song in the middle and biggest', [few.length, few[3].name, few.every((r) => Math.abs(r.w - r.h) < 2 && r.click), few[3].h > few[2].h && few[2].h > few[1].h && few[1].h > few[0].h], [7, 'Radio Silence', true, true])
+    await page.mouse.move(2, 480)
+    is('they grow back when the mouse goes to the edge of the screen', await big())
+    await sleep(800)
+    is('and hold still while you choose', await page.evaluate(() => document.querySelector('.queue .list').getAnimations({ subtree: true }).length), 0)
+    await page.mouse.move(720, 700); await small(); await sleep(900)
+    const pick = (await seen())[5]
+    await page.mouse.move(pick.x, pick.y); await page.mouse.down(); await page.mouse.up()
+    is('clicking a small cover plays that song', await until(page, (n) => document.querySelector('.card b').textContent === n, pick.name, 3000))
+    await sleep(2200)
+    is('the list stays big while the mouse is on it', await page.locator('.queue.small').count(), 0)
+    // Somewhere else in a long list: it stays there, until the next song.
+    await page.getByRole('button', { name: 'Everything I like' }).click(); await until(page, () => document.querySelectorAll('.list .row').length === 500)
+    await page.mouse.move(150, 500); await page.mouse.wheel(0, 9000); await sleep(500)
+    const place = () => page.evaluate(() => Math.round(document.querySelector('.queue .list').scrollTop))
+    const at = await place()
+    is('only the songs on the screen are set to float', await page.locator('.queue [data-near]').count(), (n) => n > 5 && n < 16)
+    await page.mouse.move(720, 700); await small(); await sleep(900)
+    is('scrolled away from the playing song: the list stays where you were', [await place(), (await seen()).length], [at, 7])
+    is('and only what you see moves', await page.evaluate(() => document.querySelector('.queue .list').getAnimations({ subtree: true }).filter((a) => a.animationName === 'drift').length), 7)
+    // The keyboard.
+    await page.keyboard.press('Tab'); await page.locator('.qtabs button').first().focus()
+    is('Tab brings the list back too', await big())
+    await page.evaluate(() => document.activeElement.blur())
+    // Gone, and back.
+    await page.keyboard.press('h')
+    is('H takes the songs away completely', await until(page, () => !document.querySelector('.queue'), null, 2000))
+    await sleep(600)
+    is('the album and the lyrics move into the room', await page.evaluate(() => { const c = document.querySelector('.stage').getBoundingClientRect(), l = document.querySelector('.lyrics').getBoundingClientRect(); return c.x + c.width / 2 < 600 && l.x < 900 && l.x > c.right }))
+    await page.reload(); await page.waitForSelector('.card b'); await sleep(400)
+    is('they stay away after a restart', await page.locator('.queue').count(), 0)
+    await page.getByRole('button', { name: 'Songs · H' }).click(); await ready(page); await sleep(900)
+    is('the Songs button brings them back, big', [await page.locator('.queue:not(.small)').count(), await page.getByRole('button', { name: 'Songs · H' }).count()], [1, 0])
+    await page.getByLabel('Hide the songs').click(); await sleep(150); await page.keyboard.press('h'); await sleep(1500)
+    is('changing your mind halfway leaves them on the screen', (await seen()).length, (n) => n > 5)
+    // Always big, if you prefer that.
+    await page.getByRole('button', { name: 'Style' }).click(); await page.getByLabel("Make them small when I'm not using them").click(); await page.getByRole('button', { name: 'Done' }).click()
+    await page.mouse.move(720, 700); await sleep(7500)
+    is('they stay big if you switch that off', await page.locator('.queue.small').count(), 0)
+    is('no errors at the side', errors, [])
+    await close()
+  },
+  async sideSongsElsewhere() {
+    const jobs = [
+      async () => {
+        const { page, close } = await open({ playing: false })
+        await ready(page); await page.mouse.move(720, 700); await sleep(8000)
+        is('the songs stay big while nothing plays', await page.locator('.queue.small').count(), 0)
+        await close()
+      },
+      async () => {
+        const { page, close } = await open({ width: 420, height: 900 })
+        await ready(page); await sleep(8000)
+        is('and on a narrow window, where they are below the lyrics', await page.locator('.queue.small').count(), 0)
+        await close()
+      },
+      async () => {
+        const { page, errors, close } = await open({ index: 2 })
+        await ready(page); await page.mouse.move(720, 700); await page.waitForSelector('.queue.small', { timeout: 12000 })
+        await page.keyboard.press('f'); await page.waitForSelector('#foc'); await sleep(300)
+        is('Focus mode has no floating songs', await page.locator('#foc .small, #foc .qhide, #foc [data-near], #foc [data-away]').count(), 0)
+        await page.keyboard.press('f'); await page.waitForSelector('#aes'); await sleep(200)
+        is('back from Focus mode they are still small', await page.locator('.queue.small').count(), 1)
+        // Up next, small: what comes next is on top and biggest.
+        await page.mouse.move(30, 480); await page.getByRole('tab', { name: /Up next/ }).click(); await page.waitForSelector('.upn .row'); await page.mouse.move(720, 700)
+        await page.waitForSelector('.queue.small'); await sleep(900)
+        const h = () => page.evaluate(() => [...document.querySelectorAll('.upn .row')].filter((r) => +getComputedStyle(r).opacity > 0.05).map((r) => r.getBoundingClientRect()).map((b) => [Math.round(b.width), Math.round(b.height)]))
+        const four = await h()
+        is('Up next gets small too, the next song first', four.length === 4 && four.every(([w, x], i) => Math.abs(w - x) < 2 && (!i || x < four[i - 1][1])))
+        is('no errors going back and forth', errors, [])
+        await close()
+      },
+      async () => {
+        // Minimized for a while, and another song far down the list plays meanwhile.
+        const { page, close } = await open({ context: 'spotify:playlist:p2', settings: { playlist: 'p2' } })
+        await until(page, () => document.querySelectorAll('.list .row').length === 500); await page.mouse.move(720, 700); await page.waitForSelector('.queue.small', { timeout: 12000 })
+        const vis = (v) => page.evaluate((x) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange')) }, v)
+        await vis('hidden'); await until(page, () => document.querySelector('.view').hidden, null, 20000)
+        await page.evaluate(() => window.fake.start(window.fake.st.uris, 300, window.fake.st.context)); await sleep(800); await vis('visible'); await sleep(900)
+        is('back from being minimized, the playing song is in sight', await page.evaluate(() => { const r = document.querySelector('.row.on').getBoundingClientRect(), l = document.querySelector('.list').getBoundingClientRect(); return r.top > l.top && r.bottom < l.bottom }))
+        await close()
+      },
+    ]
+    await Promise.all(jobs.map((f) => f()))
+  },
   // The lyrics-only screen: getting there and back, and its settings.
   async lyricsScreen() {
     const { page, errors, close } = await open({ position: 33300, settings: { mode: 'foc' } })

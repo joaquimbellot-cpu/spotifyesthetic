@@ -50,6 +50,8 @@ export function Settings({ set, setSet, onClose, p, me, onLogout }) {
         {set.video && hasYoutubeKey() && (
           <Toggle label="Sharper video (uses more memory)" on={set.videoSharp} onClick={flip('videoSharp')} />
         )}
+        <Toggle label="Songs on the side" on={set.songs} onClick={flip('songs')} />
+        {set.songs && <Toggle label="Make them small when I'm not using them" on={set.songsShrink} onClick={flip('songsShrink')} />}
         <Toggle label="Pop-in lyrics without a video" on={set.editStyle} onClick={flip('editStyle')} />
         <Toggle label="Lyrics" on={set.lyrics} onClick={flip('lyrics')} />
         {set.lyrics && (
