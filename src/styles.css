@@ -526,10 +526,17 @@ kbd{font:600 12px Manrope,sans-serif;background:rgba(255,255,255,.1);border:1px 
 .lybg{position:absolute;inset:0;transition:background-color .8s}
 .lyshade{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,.18),rgba(0,0,0,.62) 90%)}
 .lybg.b-video .lyshade{background:rgba(0,0,0,.45)}
-/* night: a few stars, drawn once */
-.b-night::before{content:"";position:absolute;inset:0;background:radial-gradient(90% 70% at 70% 110%,rgba(86,72,170,.35),transparent 70%),radial-gradient(circle at 12% 22%,#fffb 0 1px,transparent 1.6px),radial-gradient(circle at 82% 14%,#fff9 0 1.2px,transparent 1.8px),radial-gradient(circle at 66% 68%,#fff8 0 1px,transparent 1.6px),radial-gradient(circle at 31% 81%,#fffa 0 1.3px,transparent 1.9px),radial-gradient(circle at 47% 9%,#fff7 0 1px,transparent 1.6px),radial-gradient(circle at 92% 47%,#fff9 0 1px,transparent 1.6px),radial-gradient(circle at 6% 61%,#fff8 0 1.2px,transparent 1.8px),radial-gradient(circle at 57% 91%,#fff7 0 1px,transparent 1.6px)}
-/* paper: the red margin line of a school notebook */
-.b-paper::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 4.6%,rgba(214,72,72,.4) 4.6% calc(4.6% + 2px),transparent calc(4.6% + 2px)),radial-gradient(120% 100% at 50% 40%,transparent 55%,rgba(120,90,40,.16))}
+/* night (Night.jsx) */
+.night{position:absolute;inset:0;overflow:hidden}
+.night::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,transparent 45%,rgba(0,0,0,.6))}
+.night svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-linecap:round}
+.night path{vector-effect:non-scaling-stroke}
+.milky{position:absolute;inset:-20%;background:radial-gradient(52% 21% at 47% 50%,rgba(104,120,205,.085),rgba(104,120,205,.03) 55%,transparent),radial-gradient(26% 9% at 60% 49%,rgba(190,168,215,.06),transparent),radial-gradient(18% 7% at 34% 51%,rgba(130,150,225,.055),transparent);transform:rotate(-24deg)}
+.night i{position:absolute;width:calc(3px * var(--s));height:calc(3px * var(--s));border-radius:50%;background:#fff;box-shadow:0 0 calc(7px * var(--s)) calc(1px * var(--s)) rgba(170,195,255,.65);animation:twinkle var(--d) var(--o) ease-in-out infinite}
+@keyframes twinkle{50%{opacity:.18}}
+.night.still i{animation-play-state:paused}
+.lythumb .dust,.lythumb .night i{display:none}
+.lythumb .night path{stroke-width:.9px}
 .lystage{position:absolute;inset:0;transition:right .3s cubic-bezier(.2,.8,.2,1)}
 .withpanel .lystage{right:min(420px,100vw)}
 .lynote{position:absolute;inset:0;margin:0;display:grid;place-items:center;text-align:center;padding:24px;font-size:18px;opacity:.7}
@@ -572,8 +579,8 @@ kbd{font:600 12px Manrope,sans-serif;background:rgba(255,255,255,.1);border:1px 
 .lyauto.on{border-color:#fff}
 .lytiles{display:grid;grid-template-columns:1fr 1fr;gap:14px 12px}
 .lytile{padding:0;text-align:left;border-radius:12px}
-.lytile b{display:block;padding:7px 2px 0;font-size:14px;color:#c3c8d4}
-.lytile.on b{color:#fff}
+.lytile>b{display:block;padding:7px 2px 0;font-size:14px;color:#c3c8d4}
+.lytile.on>b{color:#fff}
 .lythumb{position:relative;display:block;aspect-ratio:16/10;border-radius:10px;overflow:hidden;background:linear-gradient(135deg,color-mix(in srgb,var(--c1) 34%,#0c0d12),color-mix(in srgb,var(--c2) 20%,#0c0d12))}
 .lythumb::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
 .lytile:hover .lythumb::after{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.45)}
@@ -613,4 +620,4 @@ kbd{font:600 12px Manrope,sans-serif;background:rgba(255,255,255,.1);border:1px 
   .lybar .prog{grid-row:1;grid-column:1/-1}
   .lybar .ctl{justify-content:center}
 }
-@media(prefers-reduced-motion:reduce){.lypanel{animation:none}.lybg,.lystage,.lyui{transition:none}}
+@media(prefers-reduced-motion:reduce){.lypanel,.night i{animation:none}.lybg,.lystage,.lyui{transition:none}}
