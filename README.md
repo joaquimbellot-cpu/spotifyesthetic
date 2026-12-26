@@ -16,11 +16,11 @@ Press **S** there (or **Lyric style**) to choose how the words are shown, with t
 
 - **Style**: Edit, Poster, Karaoke, Wall, Messages, Typewriter, Neon, Constellation and Tunnel. **Match each song** picks the one that suits the song's mood.
   - In **Messages** some words set something off: money makes it rain dollars, fire heats the message up, a phone call makes it buzz. It knows words in English, Spanish, French, Portuguese, Italian and German.
-  - In **Neon** a light in the song's colours runs around the screen, and swells on the strong words.
-  - In **Tunnel** strong words, and the last word of a verse, hit harder than the others.
+  - In **Neon** a light in the song's colours glows softly around the screen, and swells a little on the strong words.
+  - In **Tunnel** a strong word, or the last one of a verse, hits harder than the others: a few times a minute, so each of them counts.
 - **Text**: size, font and capitals.
 - **Colours**: the words, the highlighted word and the background (the album cover, a colour, black, or the music video if you've added a YouTube key). On **Auto** they come from the album cover.
-- **Timing**: move the words earlier or later, for this song or for all of them, and keep the computer's screen on while music plays.
+- **Timing**: the words come 0.2 seconds early, which is easier to follow. Move them earlier or later, for this song or for all of them, and keep the computer's screen on while music plays.
 
 Playing music needs **Spotify Premium**.
 

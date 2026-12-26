@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
-import { getLyrics, getNudge, setNudge } from './lyrics.js'
+import { USUAL, getLyrics, getNudge, setNudge } from './lyrics.js'
 import { getGenres, lyricSignals, readArt, scoreVibe } from './vibe.js'
 
 // The playing song's lyrics (null while they are being looked up) and how much
 // earlier or later you've set them, for every screen that shows lyrics.
 export function useLyrics(p) {
   const [ly, setLy] = useState(null)
-  const [nudge, setNudgeState] = useState(0)
+  const [nudge, setNudgeState] = useState(USUAL)
   const uri = p.track?.uri
 
   useEffect(() => {
     let live = true
     setLy(null)
-    setNudgeState(uri ? getNudge(uri) : 0)
+    setNudgeState(uri ? getNudge(uri) : USUAL)
     getLyrics(p.track).then((r) => live && setLy(r))
     return () => { live = false }
   }, [uri])

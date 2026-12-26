@@ -183,8 +183,8 @@
 
 /* the light around the edge (EdgeLight.jsx). --at: which part of the way around
    lies before this side, so the light gets there on time */
-.edge{position:absolute;inset:0;--T:8s;--way:calc(200cqw + 200cqh);--len:calc(var(--way) * .3);--deep:calc(min(1cqw,1.7cqh) * 13)}
-.edge::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 calc(var(--deep) * .42) color-mix(in srgb,var(--a) 26%,transparent),inset 0 0 0 1.5px color-mix(in srgb,var(--a) 32%,transparent)}
+.edge{position:absolute;inset:0;--T:12s;--way:calc(200cqw + 200cqh);--len:calc(var(--way) * .3);--deep:calc(min(1cqw,1.7cqh) * 11)}
+.edge::before{content:"";position:absolute;inset:0;box-shadow:inset 0 0 calc(var(--deep) * .42) color-mix(in srgb,var(--a) 14%,transparent),inset 0 0 0 1px color-mix(in srgb,var(--a) 18%,transparent)}
 .edge b{position:absolute;left:0;top:0;width:0;height:var(--deep);transform-origin:0 0;transform:rotate(calc(var(--side) * 90deg));--at:0}
 .edge b:nth-child(2){left:100%;--at:var(--top)}
 .edge b:nth-child(3){left:100%;top:100%;--at:.5}
@@ -200,55 +200,54 @@
 .ls-stars{--own:"Josefin Sans";--ownw:300}
 .ls-stars .sky{display:block;inset:9cqh 9cqw 13cqh}
 .ls-stars .push{position:absolute;inset:0;max-width:none;font-family:var(--font,"Josefin Sans"),sans-serif;font-weight:var(--fw,300);font-style:var(--fst,normal);text-transform:var(--case,lowercase);letter-spacing:.09em;font-size:calc(var(--fs) * var(--fit,1));animation:lsPush 12s linear both}
-.ls-stars .ln{position:absolute;height:1px;transform-origin:0 50%;transform:rotate(var(--turn)) translateX(var(--g)) scaleX(0);background:linear-gradient(90deg,color-mix(in srgb,var(--t) 75%,transparent),color-mix(in srgb,var(--t) 28%,transparent) 50%,color-mix(in srgb,var(--t) 75%,transparent))}
+.ls-stars .ln{position:absolute;height:1px;transform-origin:0 50%;transform:rotate(var(--turn)) translateX(var(--g)) scaleX(0);background:linear-gradient(90deg,color-mix(in srgb,var(--t) 30%,transparent),color-mix(in srgb,var(--t) 12%,transparent) 50%,color-mix(in srgb,var(--t) 30%,transparent))}
 .ls-stars .ln.on{transform:rotate(var(--turn)) translateX(var(--g));animation:lsDraw .4s cubic-bezier(.3,.7,.2,1) both}
 @keyframes lsDraw{from{transform:rotate(var(--turn)) translateX(var(--g)) scaleX(0)}}
 .ls-stars .wd{position:absolute;width:0;height:0;overflow:visible;opacity:1}
 /* before its word is sung a star is one of the many */
-.ls-stars .wd b{position:absolute;left:-.055em;top:-.055em;width:.11em;height:.11em;border-radius:50%;background:var(--t);opacity:.4}
+.ls-stars .wd b{position:absolute;left:-.03em;top:-.03em;width:.06em;height:.06em;border-radius:50%;background:var(--t);opacity:.3}
 .ls-stars .wd span{position:absolute;top:.42em;left:0;transform:translateX(-50%);white-space:nowrap;line-height:1;opacity:0;margin-left:.045em}
-.ls-stars .wd.on b{opacity:1;box-shadow:0 0 .14em .03em var(--t),0 0 .5em .1em color-mix(in srgb,var(--k) 60%,transparent);animation:lsStar .6s cubic-bezier(.2,.9,.3,1) both}
+.ls-stars .wd.on b{opacity:.9;box-shadow:0 0 .12em .01em color-mix(in srgb,var(--t) 55%,transparent);animation:lsStar .7s cubic-bezier(.2,.9,.3,1) both}
 .ls-stars .wd.on span{opacity:1;animation:lsIn .45s ease-out both}
-/* the word that matters is the bright star, with the cross that lenses give it */
-.ls-stars .wd.k b{left:-.085em;top:-.085em;width:.17em;height:.17em}
-.ls-stars .wd.k.on b{background:#fff;box-shadow:0 0 .2em .05em #fff,0 0 .8em .2em color-mix(in srgb,var(--k) 75%,transparent)}
-.ls-stars .wd.k b::before,.ls-stars .wd.k b::after{content:"";position:absolute;left:50%;top:50%;width:1.9em;height:1.5px;margin:-.75px 0 0 -.95em;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--k) 45%,#fff) 50%,transparent);opacity:0}
-.ls-stars .wd.k b::after{transform:rotate(90deg)}
-.ls-stars .wd.k.on b::before,.ls-stars .wd.k.on b::after{opacity:.85}
+/* the word that matters is a slightly brighter star */
+.ls-stars .wd.k b{left:-.04em;top:-.04em;width:.08em;height:.08em}
+.ls-stars .wd.k.on b{opacity:1;box-shadow:0 0 .18em .02em color-mix(in srgb,var(--k) 70%,transparent)}
 .ls-stars .wd.k span{color:color-mix(in srgb,var(--k) 72%,var(--t));font-size:1.16em;top:.44em}
 .ls-stars.own .wd.k span{color:var(--k)}
 .ls-stars .sky.out{animation:lsFar .45s ease-out both}
 /* the old words go at once, so they don't sit behind the new ones; their stars linger */
 .ls-stars .sky.out .wd span{animation:lsIn .16s ease-in reverse both}
 .ls-stars .sky.out .ln.on,.ls-stars .sky.out b{animation:none}
-@keyframes lsStar{from{transform:scale(3.4);opacity:.2}}
+@keyframes lsStar{from{opacity:.3}}
 @keyframes lsFar{to{opacity:0;transform:scale(.86)}}
 @keyframes lsPush{to{transform:scale(1.04)}}
 
 /* Tunnel */
 .ls-deep{--own:"Big Shoulders Display";--ownw:700}
 .ls-deep .frame:has(.wd){display:block;perspective:calc(var(--u) * 60);inset:0}
-.ls-deep .wd{position:absolute;left:50%;top:50%;white-space:nowrap;font-family:var(--font,"Big Shoulders Display"),Impact,sans-serif;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,uppercase);line-height:1;font-size:min(calc(var(--u) * 13),calc(74cqw / var(--n) / var(--wide,.5)));transition:transform .55s cubic-bezier(.2,.8,.2,1),opacity .55s ease-out}
-/* will-change: drawn once at its own size, not at the size it flies in from (that took 70 MB) */
-.ls-deep .wd span,.ls-deep .hit em{will-change:transform}
-.ls-deep .wd span{display:block;animation:lsFly .34s cubic-bezier(.15,.8,.25,1) both}
-.ls-deep.quiet .wd{opacity:0!important}
-@keyframes lsFly{from{opacity:0;transform:scale(2.3)}}
-/* h1 a strong word, h2 the last one of a line, h3 the last one of a verse */
+.ls-deep .grp{position:absolute;left:50%;top:50%;max-width:none;white-space:nowrap;font-family:var(--font,"Big Shoulders Display"),Impact,sans-serif;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,uppercase);line-height:1;font-size:min(calc(var(--u) * 11),calc(80cqw / var(--n) / var(--wide,.5)));transition:transform .7s cubic-bezier(.12,.7,.2,1),opacity .3s ease-out}
+/* will-change: drawn once at its own size, not at the size it comes in from (that took 70 MB) */
+.ls-deep .wd,.ls-deep .hit em{will-change:transform}
+/* the words that are next are there already, faintly: one picture for all of them */
+.ls-deep .wd{opacity:.17;animation:lsIn .3s ease-out both}
+.ls-deep .wd.on{animation:lsFly .32s cubic-bezier(.2,.7,.25,1) both}
+.ls-deep.quiet .grp{opacity:0!important}
+@keyframes lsFly{from{opacity:.17;transform:scale(1.1)}}
+/* h1 a strong word, h2 the last one of a verse */
 .ls-deep .hit{color:var(--k);font-size:min(calc(var(--u) * var(--big)),calc(84cqw / var(--n) / var(--wide,.5)))}
-.ls-deep .h1{--big:18}.ls-deep .h2{--big:22}.ls-deep .h3{--big:31}
-.ls-deep .hit span{text-shadow:0 0 .22em color-mix(in srgb,var(--k) 42%,transparent);animation:lsHit .36s cubic-bezier(.2,.7,.3,1) both,lsCreep 4s .3s linear both}
-/* its outline shoots past you */
-.ls-deep .hit em{position:absolute;inset:0;font-style:inherit;opacity:0;animation:lsEcho .75s calc(.05s + var(--j) * .11s) cubic-bezier(.1,.6,.4,1) both}
-.ls-deep .hit em::before{content:attr(data-w);color:transparent;-webkit-text-stroke:.018em var(--k)}
-@keyframes lsHit{0%{opacity:0;transform:scale(3.2)}45%{opacity:1;transform:scale(.93)}72%{transform:scale(1.035)}}
-@keyframes lsCreep{to{scale:1.07}}
-@keyframes lsEcho{0%{opacity:0;transform:scale(1)}14%{opacity:.85}to{opacity:0;transform:scale(2.3)}}
+.ls-deep .h1{--big:18}.ls-deep .h2{--big:25}
+.ls-deep .hit .wd.on{text-shadow:0 0 .22em color-mix(in srgb,var(--k) 30%,transparent);animation:lsHit .5s cubic-bezier(.2,.7,.3,1) both,lsCreep 4s .4s linear both}
+/* its outline drifts past you */
+.ls-deep .hit em{position:absolute;inset:0;font-style:inherit;opacity:0;animation:lsEcho 1.1s calc(.08s + var(--j) * .18s) cubic-bezier(.1,.6,.4,1) both}
+.ls-deep .hit em::before{content:attr(data-w);color:transparent;-webkit-text-stroke:.014em var(--k)}
+@keyframes lsHit{0%{opacity:0;transform:scale(1.38)}55%{opacity:1;transform:scale(.98)}}
+@keyframes lsCreep{to{scale:1.05}}
+@keyframes lsEcho{0%{opacity:0;transform:scale(1)}18%{opacity:.5}to{opacity:0;transform:scale(1.55)}}
 
 @media(prefers-reduced-motion:reduce){
   .ls *,.ls *::before,.ls *::after{animation:none!important;transition:none!important}
   .ls-sing .wd.on::after{clip-path:none}
   .ls-neon .wd.on::after,.ls-type .wd.on i{opacity:1}
   .ls .line.out,.ls .sky.out,.edge i{display:none}
-  .edge::before{box-shadow:inset 0 0 var(--deep) color-mix(in srgb,var(--k) 40%,transparent),inset 0 0 0 2px var(--k)}
+  .edge::before{box-shadow:inset 0 0 var(--deep) color-mix(in srgb,var(--k) 20%,transparent),inset 0 0 0 1px color-mix(in srgb,var(--k) 50%,transparent)}
 }

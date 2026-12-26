@@ -17,9 +17,9 @@ export const STYLES = [
   { id: 'wall', plain: true, name: 'Wall', about: 'The whole song scrolls by, click a line to jump to it', bg: 'cover', early: true, lead: 60, tile: 150, font: 'Manrope' },
   { id: 'chat', name: 'Messages', about: 'Every line is a text message, and some words set something off', bg: 'black', early: true, lead: 60, tile: 210, font: 'Manrope' },
   { id: 'type', name: 'Typewriter', about: 'Typed letter by letter on a dark page', bg: 'black', early: true, lead: 40, tile: 190, font: '"Special Elite"' },
-  { id: 'neon', name: 'Neon', about: 'Glass tubes that flicker on, with a light running around the screen', bg: 'black', early: true, lead: 90, tile: 135, font: '"Tilt Neon"' },
-  { id: 'stars', name: 'Constellation', about: 'Each line is drawn from star to star in a dark sky', bg: 'night', max: 7, lead: 120, tile: 155, font: '"Josefin Sans"' },
-  { id: 'deep', name: 'Tunnel', about: 'Words fly in and sink away, and the strong ones hit', bg: 'deep', lead: 110, font: '"Big Shoulders Display"' },
+  { id: 'neon', name: 'Neon', about: 'Glass tubes that flicker on, with a soft light moving around the screen', bg: 'black', early: true, lead: 90, tile: 135, font: '"Tilt Neon"' },
+  { id: 'stars', name: 'Constellation', about: 'Each line is drawn from star to star, in the dark with a few faint stars', bg: 'night', max: 7, lead: 120, tile: 155, font: '"Josefin Sans"' },
+  { id: 'deep', name: 'Tunnel', about: 'Words come in and sink away, and now and then a strong one hits', bg: 'deep', lead: 110, font: '"Big Shoulders Display"' },
 ]
 export const styleOf = (id) => STYLES.find((s) => s.id === id) || STYLES[0]
 

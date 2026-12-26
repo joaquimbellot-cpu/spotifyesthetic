@@ -3,7 +3,7 @@
 //   npm run build && node dev/check.mjs [name…]
 import { open, sleep } from './harness.mjs'
 import { arrange } from '../src/upnext.js'
-import { readLyricsfile, wordLines } from '../src/lyrics.js'
+import { USUAL, readLyricsfile, wordLines } from '../src/lyrics.js'
 import { buildSong, placeAt, splitLines } from '../src/sung.js'
 import { STYLES, contrast, lookFor, luminance } from '../src/lyricStyles.js'
 import { effectsFor, languageOf } from '../src/effects.js'
@@ -108,7 +108,7 @@ const CHECKS = {
       if (l < 1) continue // (the app opened in the middle of the first line)
       let t = 1000 + l * 3000
       for (let j = 0; j < k; j++) t += 140 + ((j * 7 + l * 3) % 5) * 90
-      if (at > 1200) off.push(at - (t - 80)) // words start 80 ms early, so they are readable on time
+      if (at > 1200) off.push(at - (t - USUAL - 80)) // words start 80 ms early, so they are readable on time
     }
     off.sort((a, b) => a - b)
     is(`${off.length} words came in on time (middle ${Math.round(off[off.length >> 1])} ms, worst ${Math.round(off.at(-1))} ms)`, off, (x) => x.length > 15 && x[0] > -60 && x[x.length >> 1] < 60 && x.at(-1) < 200)
@@ -116,9 +116,13 @@ const CHECKS = {
     const count = () => page.evaluate(() => document.querySelectorAll('.sung .w:not(.wait)').length)
     const a = await count(); await sleep(900)
     is('words wait while the music is paused', await count(), a)
-    await page.locator('.lyrics').hover(); await page.getByText('Timing').click(); await page.getByText('Earlier', { exact: true }).click(); await page.getByText('Earlier', { exact: true }).click()
-    is('timing can be moved for one song', await page.locator('.vtnudge .by').innerText(), '0.2 s earlier')
-    is('and is remembered', await page.evaluate(() => localStorage.getItem('lyrics-nudge')), '{"spotify:track:t0":200}')
+    await page.locator('.lyrics').hover(); await page.getByText('Timing').click()
+    const said = () => page.locator('.vtnudge .by').innerText(), kept = () => page.evaluate(() => localStorage.getItem('lyrics-nudge'))
+    is('a song starts with its words 0.2 s early', [await said(), await kept()], ['0.2 s earlier', null])
+    await page.getByText('Earlier', { exact: true }).click(); await page.getByText('Earlier', { exact: true }).click()
+    is('timing can be moved for one song', [await said(), await kept()], ['0.4 s earlier', '{"spotify:track:t0":400}'])
+    for (let n = 0; n < 4; n++) await page.getByText('Later', { exact: true }).click()
+    is('right on time is remembered too', [await said(), await kept()], ['On time', '{"spotify:track:t0":0}'])
     is('no errors with timed words', errors, [])
     await close()
   },
@@ -182,7 +186,7 @@ const CHECKS = {
     is('size and font change', await until(page, () => { const l = document.querySelector('.lystage .ls'); return l.style.getPropertyValue('--size') === '0.6' && getComputedStyle(l.querySelector('.line')).fontFamily.startsWith('Caveat') }))
     is('the text still has a size', await wide(), (x) => x > 40)
     await page.getByRole('tab', { name: 'Timing' }).click(); await page.getByRole('button', { name: 'Earlier', exact: true }).click()
-    is('timing can be moved here too', await page.evaluate(() => localStorage.getItem('lyrics-nudge')), '{"spotify:track:t0":100}')
+    is('timing can be moved here too', await page.evaluate(() => localStorage.getItem('lyrics-nudge')), '{"spotify:track:t0":300}')
     await page.reload(); await page.waitForSelector('#lyr .ls')
     is('all of it is remembered', await page.evaluate(() => { const l = document.querySelector('.ls'); return [l.className.includes('ls-poster'), l.style.getPropertyValue('--size'), l.style.getPropertyValue('--k')] }), [true, '0.6', '#ff4d4d'])
     await page.keyboard.press('s'); await page.keyboard.press('Escape')
@@ -204,7 +208,7 @@ const CHECKS = {
     const look = (many) => {
       const box = document.querySelector('.lystage .ls').getBoundingClientRect(), css = getComputedStyle
       const is = (w, id) => w.closest(`.ls-${id}`)
-      const now = [...document.querySelectorAll('.lystage .ls .wd.on, .lystage .ls-deep .wd:last-child')].filter((w) => !w.closest('.out') && (!is(w, 'wall') || w.closest('.now'))).slice(-many)
+      const now = [...document.querySelectorAll('.lystage .ls .wd.on')].filter((w) => !w.closest('.out') && (!is(w, 'wall') || w.closest('.now'))).slice(-many)
       const seen = (w, j) => {
         let o = 1
         for (let e = w; !e.classList.contains('ls'); e = e.parentElement) o *= +css(e).opacity
@@ -234,7 +238,7 @@ const CHECKS = {
           // (The third line is still going when the next one starts.)
           const l = song.findIndex((x) => x.text === text)
           const at = Math.round(Math.min(song[l].words.at(-1).t + 60, (song[l + 1]?.time ?? Infinity) - 500))
-          const { i, k } = placeAt(parts, at + st.lead, st.early)
+          const { i, k } = placeAt(parts, at + USUAL + st.lead, st.early)
           let want = parts[i].words.slice(0, k).map((w) => w.text)
           if (st.id === 'deep') want = want.slice(-1)
           await page.evaluate((ms) => { window.fake.setPos(ms); window.fake.emit() }, at)
@@ -267,7 +271,7 @@ const CHECKS = {
     for (const st of STYLES) {
       await tab('Style'); await page.getByRole('button', { name: st.name, exact: true }).click(); await tab('Colours')
       // Tunnel shows the highlight on its strong words, like the last one of a line.
-      await page.evaluate((ms) => { window.fake.setPos(ms); window.fake.emit() }, st.id === 'deep' ? 6700 : 8600); await sleep(300)
+      await page.evaluate((ms) => { window.fake.setPos(ms); window.fake.emit() }, st.id === 'deep' ? 3300 : 8600); await sleep(300)
       const plain = await shot()
       if (await shot() !== plain) dead.push([st.id, 'is never still'])
       for (const what of ['Words', 'Highlight']) {
@@ -393,13 +397,13 @@ const CHECKS = {
     for (const id of ['edit', 'poster', 'sing', 'chat', 'type', 'neon']) {
       const st = STYLES.find((x) => x.id === id)
       await two.page.keyboard.press('s'); await two.page.getByRole('button', { name: st.name, exact: true }).click(); await two.page.keyboard.press('s')
-      for (const [ms, pairs] of [[3150, A], [5400, B]]) {
+      for (const [ms, pairs] of [[2950, A], [5200, B]]) {
         await two.page.evaluate((x) => { window.fake.setPos(x); window.fake.emit() }, ms); await sleep(500)
         const bad = await order(id === 'chat' ? '.lystage .bub:last-child .wd' : id === 'type' ? `.lystage .page .lr:nth-child(${ms > 4000 ? 2 : 1}) .wd` : '.lystage .line:not(.out) .wd', pairs)
         if (bad.length) mixed.push([id, ms, bad])
       }
     }
-    await two.page.keyboard.press('k'); await two.page.waitForSelector('.sung'); await two.page.evaluate(() => { window.fake.setPos(3150); window.fake.emit() }); await sleep(600)
+    await two.page.keyboard.press('k'); await two.page.waitForSelector('.sung'); await two.page.evaluate(() => { window.fake.setPos(2950); window.fake.emit() }); await sleep(600)
     const aes = await order('.sung .w', A)
     if (aes.length) mixed.push(['aesthetic', aes])
     is('Hebrew and English in one line both read the right way', mixed, [])
@@ -430,7 +434,7 @@ const CHECKS = {
         if (l < 1) continue
         let t = 1000 + l * 3000
         for (let j = 0; j < k; j++) t += 140 + ((j * 7 + l * 3) % 5) * 90
-        off.push(at - (t - lead))
+        off.push(at - (t - USUAL - lead))
       }
       off.sort((a, b) => a - b)
       is(`${id}: ${off.length} words lit on time (middle ${Math.round(off[off.length >> 1])} ms, worst ${Math.round(off.at(-1))} ms)`, off, (x) => x.length > 15 && x[0] > -60 && x[x.length >> 1] < 60 && x.at(-1) < 200)
@@ -449,12 +453,17 @@ const CHECKS = {
     is('but not words that only look like them', ids('He leaves at eight', 'She is a starter', 'In a minor key', 'He’ll be there', 'She was here'), Array(5).fill(null))
     is('the rest of the line counts too', ids('You broke my heart', 'My heart is yours', 'You drive me crazy', 'I drive all day').map((x) => x.split(' ')[0]), ['broken', 'love', 'crazy', 'car'])
     const spanish = ['Que te quiero ver una vez', 'Lo que sea por la calle', 'Yo no se si te quiero', 'Me gusta el dinero']
-    is('everyday words of other languages are left alone', [effectsFor(song(...spanish)).map((e) => e?.id || null), effectsFor(song('J’ai été dans la rue', 'Sous le pont', 'C’est pas grave pour toi', 'L’été est là')).map((e) => e?.id || null), strengths(song('Ich seh die Leute und die Welt'), 'de')[0]], [[null, null, 'love', 'money'], [null, null, null, 'sun'], [0, 0, 0, 0, 0, 0, 3]])
+    is('everyday words of other languages are left alone', [effectsFor(song(...spanish)).map((e) => e?.id || null), effectsFor(song('J’ai été dans la rue', 'Sous le pont', 'C’est pas grave pour toi', 'L’été est là')).map((e) => e?.id || null), strengths(song('Ich seh die Leute und die Welt'), 'de')[0]], [[null, null, 'love', 'money'], [null, null, null, 'sun'], [0, 0, 0, 0, 0, 0, 2]])
     const french = ['Je veux de l’argent pour toi et moi', 'Tu es dans mon cœur', 'Il pleut sur la ville', 'On va danser']
     is('it knows them in the song’s own language', [languageOf(song(...french)), ids(...french).map((x) => x?.split(' ')[0])], ['fr', ['money', 'love', 'rain', 'dance']])
     is('things never fly around twice in a row', effectsFor(song('money', 'fire', 'party', 'love', 'rain', 'stars')).map((e) => e.big), [true, false, true, false, true, false])
-    const power = strengths(buildSong([{ time: 0, text: 'I will never go back home' }, { time: 3000, text: 'and that is what I said' }, { time: 6000, text: '' }, { time: 12000, text: 'so here we are' }]))
-    is('Tunnel knows strong words, ends of lines and ends of verses', power, [[0, 0, 1, 0, 0, 2], [0, 0, 0, 0, 0, 3], [], [0, 0, 0, 3]])
+    const power = strengths(buildSong([{ time: 0, text: 'I will never go back home' }, { time: 9000, text: 'and that is what I said' }, { time: 12000, text: '' }, { time: 22000, text: 'so here we (never) are' }]))
+    is('Tunnel knows strong words and ends of verses', power, [[0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 0, 2], [], [0, 0, 0, 0, 2]])
+    // A song full of strong words: only some of them hit, never two close together.
+    const loud = buildSong(Array.from({ length: 40 }, (_, k) => ({ time: k * 3000, text: ['Love is a fire burning forever', 'Oh yeah yeah', 'I will never cry alone', 'Dream of heaven tonight'][k % 4] })))
+    const hits = strengths(loud).flatMap((l, i) => l.flatMap((x, k) => (x ? [[loud[i].words[k].t, loud[i].words[k].text]] : [])))
+    is('but not too many of them', [hits.length, Math.min(...hits.slice(1).map((h, n) => h[0] - hits[n][0]))], ([n, gap]) => n >= 6 && n <= 17 && gap >= 7000)
+    is('and never a yeah', hits.filter((h) => /^(oh|yeah)$/i.test(h[1])), [])
     is('Constellation has a nearly black sky', luminance(lookFor(STYLES.find((x) => x.id === 'stars'), {}, null).colour), (x) => x < 0.002)
 
     const lines = ['I got money on my mind', 'The table and the chair', 'Nothing on the wall', 'We walk along', '', 'Under the lamp']
@@ -507,11 +516,15 @@ const CHECKS = {
       await close()
     }
     const deep = async () => {
-      const { page, errors, close } = await open({ lines, paused: true, position: 4300, settings: { mode: 'lyr', lyStyle: 'deep', video: false } })
-      const size = async (ms) => { await go(page, ms); await sleep(500); return page.evaluate(() => { const w = document.querySelector('.lystage .wd:last-child'); return [w.textContent, w.className, Math.round(parseFloat(getComputedStyle(w).fontSize)), getComputedStyle(w).color] }) }
+      const { page, errors, close } = await open({ lines, paused: true, position: 3000, settings: { mode: 'lyr', lyStyle: 'deep', video: false } })
+      const size = async (ms) => { await go(page, ms); await sleep(500); return page.evaluate(() => { const w = document.querySelector('.lystage .grp:last-child'), on = [...w.querySelectorAll('.wd.on')].at(-1); return [on.textContent, w.className, Math.round(parseFloat(getComputedStyle(w).fontSize)), getComputedStyle(w).color] }) }
       await page.waitForSelector('#lyr .wd')
-      const plain = await size(4000), verse = await size(12700)
-      is('Tunnel: the last word of a verse is far bigger, in the highlight colour', [plain, verse], ([a, b]) => a[0] === 'table' && a[1] === 'wd' && b[0] === 'along' && b[1] === 'wd hit h3' && b[2] > a[2] * 1.7 && a[3] !== b[3])
+      const plain = await size(4100), verse = await size(12700)
+      is('Tunnel: the last word of a verse is far bigger, in the highlight colour', [plain, verse], ([a, b]) => a[0] === 'table' && a[1] === 'grp' && b[0] === 'along' && b[1] === 'grp hit h2' && b[2] > a[2] * 1.7 && a[3] !== b[3])
+      // Nothing jumps around: the words being sung are always in the middle.
+      const mid = []
+      for (let ms = 600; ms < 13000; ms += 900) { await go(page, ms); await sleep(60); mid.push(await page.evaluate(() => { const b = document.querySelector('.lystage .grp:last-child')?.style.transform; return !b || b.includes('* 0),calc(var(--u) * 0),') || b.replace(/\s/g, '').includes('*0.0),calc(var(--u)*0.0)') })) }
+      is('the words being sung stay in the middle', mid.filter((x) => !x), [])
       is('no errors in Tunnel', errors, [])
       await close()
     }
