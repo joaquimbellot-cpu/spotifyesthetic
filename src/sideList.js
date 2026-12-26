@@ -20,8 +20,10 @@ const inView = (list, x) => {
   return top + x.offsetHeight > list.scrollTop && top < list.scrollTop + list.clientHeight
 }
 
-// Big or small. `hold` keeps it big, for when you still have to pick something.
-export function useShrink(ref, on, hold) {
+// Big or small. `hold` keeps it big, for when you still have to pick something
+// or there are no songs to show small; with `wait` (they're loading, or flying
+// out) it stays the way it is.
+export function useShrink(ref, { on, hold, wait }) {
   const [roomyNow, setRoomy] = useState(roomy.matches)
   const [busy, setBusy] = useState(false) // the mouse is on it, or you're in it with the Tab key
   const [small, setSmall] = useState(() => Boolean(wasSmall) && on && !hold && roomy.matches)
@@ -35,18 +37,28 @@ export function useShrink(ref, on, hold) {
   }, [])
 
   useEffect(() => {
+    if (wait) return
     if (!may) { setSmall(false); return }
     if (small) return
     let id
-    const go = () => {
-      // No songs to show small (still loading, or an empty playlist): look again later.
-      if (ref.current?.querySelector('.list .row') && !ref.current.matches(':hover')) { wasSmall = true; setSmall(true) } else id = setTimeout(go, AFTER)
-    }
+    const go = () => { if (ref.current?.matches(':hover')) id = setTimeout(go, AFTER); else { wasSmall = true; setSmall(true) } }
     id = setTimeout(go, by.current.touch ? 5000 : wasSmall === null ? FIRST : AFTER)
     return () => clearTimeout(id)
-  }, [may, small, ref])
+  }, [may, small, wait, ref])
 
   const sync = useCallback(() => setBusy(by.current.mouse || by.current.keys), [])
+  // In the list with the Tab key? Only a real press of Tab counts: the browser
+  // also gives a song its focus back when you return from another window.
+  const tabAt = useRef(-1e4)
+  useEffect(() => {
+    const key = (e) => { if (e.key === 'Tab' && !e.altKey) tabAt.current = performance.now() }
+    const mouse = () => { if (by.current.keys) { by.current.keys = false; sync() } }
+    window.addEventListener('keydown', key, true)
+    window.addEventListener('pointerdown', mouse, true)
+    return () => { window.removeEventListener('keydown', key, true); window.removeEventListener('pointerdown', mouse, true) }
+  }, [sync])
+  // The song you were on is gone from the list (it started playing): nobody says so.
+  useEffect(() => { if (by.current.keys && !ref.current?.contains(document.activeElement)) { by.current.keys = false; sync() } })
   // The songs drift a little until you reach for them: glide back into place, so they hold still.
   const settle = useCallback(() => {
     if (still()) return
@@ -65,8 +77,10 @@ export function useShrink(ref, on, hold) {
   const swallow = useRef(false)
   const handlers = {
     onPointerEnter: enter,
+    // (when what covered the list goes away, nobody says that the mouse is on it)
+    onPointerMove: () => { if (!by.current.mouse) enter() },
     onPointerLeave: leave,
-    onFocus: (e) => { if (e.target.matches(':focus-visible')) { by.current.keys = true; sync() } },
+    onFocus: () => { if (performance.now() - tabAt.current < 300) { by.current.keys = true; sync() } },
     onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) { by.current.keys = false; sync() } },
     // A finger can't point first: the first tap only opens the list.
     onPointerDownCapture: (e) => { by.current.touch = e.pointerType !== 'mouse'; swallow.current = small && by.current.touch },
@@ -105,20 +119,31 @@ export function useFloat(ref, { on, small, leaving, current, songs, shows }) {
       list.scrollTo({ top: to, behavior: smooth && Math.abs(to - list.scrollTop) < h * 2 && !still() ? 'smooth' : 'instant' })
     }
     if (small || !same) show(on && before.shows === shows)
-    // Again when there is more or less room, or the window was minimized meanwhile.
-    let h = list.clientHeight
-    const ro = new ResizeObserver(() => { const old = h; h = list.clientHeight; if (h !== old && (small || !old)) show(false) })
-    ro.observe(list)
 
     // Which songs stay when the list is small: that one and a few around it,
     // smaller the further away.
-    const marked = []
-    if (on) {
-      if (!mid) { const seen = all.filter((x) => inView(list, x)); mid = seen[seen.length >> 1] }
-      const i = all.indexOf(mid)
+    let marked = []
+    const clear = () => { for (const x of marked) delete x.dataset.away; marked = [] }
+    const mark = () => {
+      clear()
+      if (!on) return
+      const seen = mid ? null : all.filter((x) => inView(list, x))
+      const i = all.indexOf(mid || seen[seen.length >> 1])
       for (let d = -3; i >= 0 && d <= 3; d++) if (all[i + d]) { all[i + d].dataset.away = d; marked.push(all[i + d]) }
     }
-    return () => { ro.disconnect(); for (const x of marked) delete x.dataset.away }
+    mark()
+
+    // Again when there is more or less room, or when the window was minimized
+    // (then nothing has a place, and the songs can't be measured).
+    let h = list.clientHeight
+    const ro = new ResizeObserver(() => {
+      const old = h
+      h = list.clientHeight
+      if (h === old || !h || (old && !small)) return
+      show(false); mark()
+    })
+    ro.observe(list)
+    return () => { ro.disconnect(); clear() }
   }, [on, small, current, songs, shows])
 
   // Only the songs on the screen move: a movement on every song of a long

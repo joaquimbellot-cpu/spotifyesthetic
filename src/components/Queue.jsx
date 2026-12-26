@@ -46,9 +46,12 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
   now.current = { p, uri: pl?.uri }
   const play = useCallback((uri) => now.current.p.playContext(now.current.uri, uri), [])
 
+  const browse = <button className="chip browse" onClick={openLib}>Browse · L</button>
+
   const ref = useRef(null)
-  const { small, busy, handlers } = useShrink(ref, Boolean(float?.shrink), float?.hold)
   const songs = up.open && !compact ? up.list : tracks
+  const none = songs && !(up.open && !compact ? songs.mine.length + songs.missing.length + songs.rest.length : songs.length)
+  const { small, busy, handlers } = useShrink(ref, { on: Boolean(float?.shrink), hold: float?.hold || none, wait: !songs || float?.leaving })
   useFloat(ref, { on: Boolean(float), small, leaving: Boolean(float?.leaving), current: p.track?.uri, songs, shows: `${up.open} ${selected} ${Boolean(songs)}` })
 
   return (
@@ -59,8 +62,7 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
             <button role="tab" aria-selected={!up.open} onClick={() => up.setOpen(false)}>Playlist</button>
             <button role="tab" aria-selected={up.open} onClick={() => up.setOpen(true)}>Up next{up.added.length > 0 && <i key={up.added.length}>{up.added.length}</i>}</button>
           </div>
-          <button className="chip browse" onClick={openLib}>Browse · L</button>
-          {float && <button className="qhide" onClick={float.onHide} aria-label="Hide the songs" title="Hide the songs (H)">✕</button>}
+          {!float ? browse : <span className="qbtns">{browse}<button className="qhide" onClick={float.onHide} aria-label="Hide the songs" title="Hide the songs (H)">✕</button></span>}
         </div>
       )}
       {up.open && !compact ? <UpNext p={p} up={up} from={from} /> : (

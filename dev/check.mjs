@@ -189,7 +189,7 @@ const CHECKS = {
     is('scrolled away from the playing song: the list stays where you were', [await place(), (await seen()).length], [at, 7])
     is('and only what you see moves', await page.evaluate(() => document.querySelector('.queue .list').getAnimations({ subtree: true }).filter((a) => a.animationName === 'drift').length), 7)
     // The keyboard.
-    await page.keyboard.press('Tab'); await page.locator('.qtabs button').first().focus()
+    do await page.keyboard.press('Tab'); while (!(await page.evaluate(() => document.activeElement.closest('.queue'))))
     is('Tab brings the list back too', await big())
     await page.evaluate(() => document.activeElement.blur())
     // Gone, and back.
@@ -266,6 +266,40 @@ const CHECKS = {
         const four = await h()
         is('Up next gets small too, the next song first', four.length === 4 && four.every(([w, x], i) => Math.abs(w - x) < 2 && (!i || x < four[i - 1][1])))
         is('no errors going back and forth', errors, [])
+        await close()
+      },
+      async () => {
+        const { page, close } = await open({ index: 5 })
+        const small = () => page.locator('.queue.small').count(), left = async (ms = 2600) => { await page.mouse.move(720, 500, { steps: 3 }); await sleep(ms); return small() }
+        await ready(page); await page.mouse.move(720, 500); await page.waitForSelector('.queue.small', { timeout: 12000 })
+        await page.mouse.move(40, 480, { steps: 3 }); await sleep(300); await page.keyboard.press('l'); await page.mouse.move(42, 482); await sleep(2200); await page.keyboard.press('Escape'); await sleep(200); await page.mouse.move(44, 484, { steps: 3 }); await sleep(300)
+        is('the mouse was on them when the library closed: they grow', await small(), 0)
+        // Another window gives the song you clicked its focus back, as if you were using the keyboard.
+        await page.mouse.move(150, 500); await page.mouse.down(); await page.mouse.up(); await page.keyboard.press(' ')
+        await page.evaluate(() => { const b = document.activeElement; b.blur(); b.focus({ focusVisible: true }) })
+        is('coming back from another window does not keep them big', await left(), 1)
+        // Playing a song in Up next with the keyboard takes that song out of the list.
+        await page.mouse.move(40, 480); await sleep(200); await page.getByRole('tab', { name: /Up next/ }).click(); await page.waitForSelector('.upn button.row'); await page.mouse.move(720, 500)
+        for (let k = 0; k < 9 && !(await page.evaluate(() => document.activeElement.matches('.upn .row'))); k++) await page.keyboard.press('Tab')
+        is('Tab reaches a song in Up next and keeps the list big', [await page.evaluate(() => document.activeElement.matches('.upn .row')), await left()], [true, 0])
+        await page.keyboard.press('Enter'); await sleep(600)
+        is('playing it with Enter lets the list get small again', await left(), 1)
+        // Nothing comes next: there is nothing to show small.
+        await page.getByLabel(/Repeat/).click(); await page.getByLabel(/Repeat/).click(); await sleep(600)
+        is('Up next without songs is big, so you can read why', [await small(), await page.getByText('This song is on repeat').isVisible()], [0, true])
+        await page.getByLabel(/Repeat/).click(); await left()
+        await page.mouse.move(40, 480); await sleep(200); await page.mouse.move(720, 500); await sleep(1150); await page.keyboard.press('h'); await sleep(1500); await page.keyboard.press('h'); await sleep(400)
+        is('hidden just before they got small: they come back big', await small(), 0)
+        await close()
+      },
+      async () => {
+        // Minimized, and the music comes from another playlist than the one on the screen.
+        const { page, close } = await open({ context: 'spotify:playlist:p2', settings: { playlist: 'p0' } })
+        await ready(page); await page.mouse.move(720, 700); await page.waitForSelector('.queue.small', { timeout: 12000 })
+        const vis = (v) => page.evaluate((x) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange')) }, v)
+        await vis('hidden'); await until(page, () => document.querySelector('.view').hidden, null, 20000)
+        await page.evaluate(() => window.fake.skip(1)); await sleep(500); await vis('visible'); await sleep(900)
+        is('and with music from somewhere else the small covers are still there', await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => +getComputedStyle(r).opacity > 0.05).length), 7)
         await close()
       },
       async () => {
