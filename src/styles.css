@@ -126,6 +126,27 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .row b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row span{font-size:13px;color:var(--dim);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row.on b{color:var(--acc)}
+/* Aesthetic mode: every song and playlist is a soft glass bubble (Focus stays plain).
+   Plain colours only: a blur or shadow on every song costs memory. */
+#aes .list{gap:7px;padding:3px 6px 10px 3px}
+#aes .row{min-height:50px;padding:5px 16px 5px 6px;grid-template-columns:38px minmax(0,1fr);gap:11px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.16)}
+#aes .rowwrap .row{padding-right:46px}
+#aes .row img{width:38px;height:38px;border-radius:50%}
+#aes .row span{color:rgba(255,255,255,.76)}
+#aes button.row:hover{background:rgba(255,255,255,.2)}
+#aes .row.on,#aes button.row.on:hover{background:rgba(255,255,255,.93);border-color:#fff;box-shadow:0 0 20px -5px var(--acc)}
+#aes .row.on b{color:#0a0c11}
+#aes .row.on span{color:#474d5b}
+#aes .row.on+.add{color:#0a0c11}
+#aes .row.on+.add:not(.on):hover{background:rgba(0,0,0,.1)}
+#aes .add{right:8px}
+#aes .pls{gap:8px;padding:3px 3px 9px}
+#aes .pls button{display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 15px 4px 5px;color:#fff;background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.16)}
+#aes .pls button:hover{background:rgba(255,255,255,.2)}
+#aes .pls button.on{background:rgba(255,255,255,.93);color:#08090d}
+#aes .pls img,#aes .pls i{width:30px;height:30px;border-radius:50%;object-fit:cover;flex:none;background:rgba(255,255,255,.18)}
+#aes .plarrow{top:6px}
+#aes .pledit{margin-top:6px}
 .blocked{background:rgba(0,0,0,.3);border:1px solid var(--edge);border-radius:12px;padding:10px 12px}
 .blocked p{margin:0 0 8px;font-size:13px;color:#cfd4df}
 
