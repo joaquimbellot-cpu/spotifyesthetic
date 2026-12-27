@@ -67,6 +67,7 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .add:hover{background:rgba(255,255,255,.18)}
 .rowwrap:hover .add,.rowwrap:focus-within .add,.add:focus-visible{opacity:1}
 .add.on{opacity:1;color:var(--acc);font-size:15px;font-weight:800;cursor:default;background:none}
+.add.out{font-size:13px}
 /* (only the ✓ pops: an animation on every + would cost a layer of memory per song) */
 .add span{display:block}
 .add.on span{animation:addpop .35s cubic-bezier(.34,1.56,.64,1)}

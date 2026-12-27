@@ -12,14 +12,19 @@ export const AddButton = memo(function AddButton({ t, on, onAdd }) {
 
 const names = (t) => (t.artists || []).map((a) => a.name).join(', ')
 
-function Row({ t, onClick, wait }) {
+function Row({ t, onClick, wait, onRemove }) {
   const inside = (
     <>
       <img src={pickImage(t.album?.images, 36)} alt="" loading="lazy" />
       <div><b>{t.name}</b><span>{names(t)}</span></div>
     </>
   )
-  return onClick ? <button className="row" onClick={onClick}>{inside}</button> : <div className={`row still${wait ? ' wait' : ''}`}>{inside}</div>
+  return (
+    <div className="rowwrap">
+      {onClick ? <button className="row" onClick={onClick}>{inside}</button> : <div className={`row still${wait ? ' wait' : ''}`}>{inside}</div>}
+      <button className="add out" onClick={onRemove} aria-label={`Remove ${t.name} from Up next`} title="Remove from Up next">✕</button>
+    </div>
+  )
 }
 
 export function UpNext({ p, up, from }) {
@@ -35,10 +40,10 @@ export function UpNext({ p, up, from }) {
     <div className="list upn">
       {one && <p className="muted">This song is on repeat. Press next to move on.</p>}
       {mine.length + soon.length > 0 && <h3>Lined up</h3>}
-      {mine.map((t, i) => <Row key={`m${i}${t.uri}`} t={t} onClick={i === 0 && !one ? p.next : null} />)}
-      {soon.map((t) => <Row key={`s${t.id}`} t={t} wait={!t.sent} />)}
+      {mine.map((t, i) => <Row key={`m${i}${t.uri}`} t={t} onRemove={() => up.remove(t, true)} onClick={i === 0 && !one ? p.next : null} />)}
+      {soon.map((t) => <Row key={`s${t.id}`} t={t} onRemove={() => up.remove(t, true)} wait={!t.sent} />)}
       {l.rest.length > 0 && <h3>{from ? `From ${from}` : 'After that'}{p.shuffle ? ' · shuffled' : ''}</h3>}
-      {l.rest.map((t, i) => <Row key={`r${i}${t.uri}`} t={t} onClick={jump ? () => jump(t) : i === 0 && !mine.length ? p.next : null} />)}
+      {l.rest.map((t, i) => <Row key={`r${i}${t.uri}`} t={t} onRemove={() => up.remove(t, false)} onClick={jump ? () => jump(t) : i === 0 && !mine.length ? p.next : null} />)}
       {l.end && <p className="muted fin">{p.repeat === 'context' ? 'Then it starts over.' : l.rest.length || mine.length ? `The ${p.context?.startsWith('spotify:album:') ? 'album' : 'list'} ends here.` : 'This is the last song.'}</p>}
     </div>
   )

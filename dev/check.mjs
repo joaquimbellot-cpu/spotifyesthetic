@@ -163,6 +163,46 @@ const CHECKS = {
     is('no errors in Up next', errors, [])
     await close()
   },
+  // Spotify can't take a song out of its queue: it is hidden, and skipped when its turn comes.
+  async upNextRemove() {
+    const { page, errors, close } = await open({ songMs: 20000 })
+    await ready(page); await page.mouse.move(150, 420) // (the songs hold still)
+    const row = (n) => page.locator('.list .rowwrap').nth(n)
+    const now = () => page.locator('.bar .mid b').innerText().then((x) => x.split(' · ')[0])
+    const names = () => page.locator('.upn .row b').allInnerTexts()
+    const out = (name) => page.getByLabel(`Remove ${name} from Up next`).first().dispatchEvent('click')
+    for (const n of [5, 9]) { await row(n).locator('.add').dispatchEvent('click') }
+    await sleep(600)
+    await page.getByRole('tab', { name: /Up next/ }).click(); await page.waitForSelector('.upn .row'); await sleep(900)
+    is('before: two songs lined up, then the playlist', (await names()).slice(0, 4), ['Radio Silence', 'Low Tide', 'Night Swim', 'Copper Sky'])
+    await out('Radio Silence'); await out('Night Swim'); await sleep(200)
+    is('✕ takes out a song you lined up, and one of the playlist', (await names()).slice(0, 3), ['Low Tide', 'Copper Sky', 'Slow Elevator'])
+    is('the same song further down the playlist stays', (await names()).includes('Radio Silence'))
+    is('the number of lined up songs goes down', await page.locator('.qtabs i').innerText(), '1')
+    is('the Next button names the right song, or none', await page.getByLabel('Next', { exact: true }).getAttribute('title'), (x) => !x?.includes('Radio'))
+    await page.keyboard.press('ArrowRight')
+    is('the song you took out is skipped', await until(page, () => document.querySelector('.bar .mid b').textContent.startsWith('Low Tide'), null, 3000))
+    // This time the song ends by itself.
+    await page.evaluate(() => window.fake.setPos(19700))
+    is('also when a song ends by itself', await until(page, () => document.querySelector('.bar .mid b').textContent.startsWith('Copper Sky'), null, 4000))
+    await sleep(1500)
+    is('and nothing else is', [await now(), (await names())[0]], ['Copper Sky', 'Slow Elevator'])
+    // Taken out, but then you choose it yourself.
+    await out('Slow Elevator'); await out('Glass Garden'); await sleep(200)
+    await page.getByRole('tab', { name: 'Playlist' }).click(); await row(3).locator('.row').click(); await sleep(1500)
+    is('a song you took out still plays when you choose it', await now(), 'Slow Elevator')
+    await page.keyboard.press('ArrowRight'); await sleep(1200)
+    is('and the other one is still skipped', await now(), 'Radio Silence')
+    // Taken out and put back with +.
+    await row(7).locator('.add').dispatchEvent('click'); await sleep(500)
+    await page.getByRole('tab', { name: /Up next/ }).click(); await sleep(900); await out('Velvet Static'); await sleep(200)
+    await page.getByRole('tab', { name: 'Playlist' }).click(); await row(7).locator('.add').dispatchEvent('click'); await sleep(400)
+    is('+ puts it back without adding it twice', await page.evaluate(() => window.fake.st.queue), ['spotify:track:t7'])
+    await page.keyboard.press('ArrowRight'); await sleep(1200)
+    is('and then it plays', await now(), 'Velvet Static')
+    is('no errors while taking songs out', errors, [])
+    await close()
+  },
   // The floating songs at the side: small until you reach for them, or gone.
   async sideSongs() {
     const { page, errors, close } = await open({ index: 5, position: 20000 })

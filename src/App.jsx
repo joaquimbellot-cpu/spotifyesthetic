@@ -87,6 +87,7 @@ function Player({ onLogout }) {
   // timer and the mini player carry on), which frees what it takes to draw it.
   const windowShown = useWindowShown()
   const up = useUpNext(p, windowShown && !showLib && (set.songs || set.mode !== 'aes'))
+  if (up.isOut(p.upcoming)) p.upcoming = null // it will be skipped, so it isn't what comes next
 
   useLoad(async (live) => { const x = await getMe(); if (live()) setMe(x) })
   useLoad(async (live) => {
