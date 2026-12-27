@@ -334,6 +334,16 @@ const CHECKS = {
     is('and take it out', (await bar()).includes('Liked Songs'), false)
     is('no errors with Liked Songs', errors, [])
     await close()
+    // Nothing played yet, and Spotify has nothing to carry on with.
+    const idle = await open({ liked: 130, playing: false, settings: { playlist: 'liked' } })
+    await ready(idle.page)
+    await until(idle.page, () => document.querySelectorAll('.list .row').length === 130)
+    await idle.page.evaluate(() => { window.fake.respond = (u, m) => (u.pathname === '/v1/me/player' && m === 'PUT' ? new Response(JSON.stringify({ error: { status: 404, message: 'Device not found' } }), { status: 404, headers: { 'content-type': 'application/json' } }) : null) })
+    await idle.page.keyboard.press('Space')
+    is('play starts Liked Songs when nothing was playing', await until(idle.page, () => window.fake.st.uris.length === 100 && !window.fake.st.paused, null, 8000))
+    is('and the whole list is still there', await idle.page.locator('.list .row').count(), 130)
+    is('without errors', idle.errors, [])
+    await idle.close()
   },
   // The cover grows into the whole background, and back into the card.
   async bigCover() {
@@ -341,8 +351,10 @@ const CHECKS = {
     await ready(page)
     const art = () => page.evaluate(() => { const a = document.querySelector('.bigart .art')?.getBoundingClientRect(); return a ? [a.x, a.y, a.width].map(Math.round) : null })
     const card = await page.evaluate(() => { const i = document.querySelector('.card img'); return i.offsetWidth })
-    await page.locator('.card').click(); await sleep(30)
-    is('the cover starts from the card', (await art())[2], (w) => w >= card && w < 1100)
+    // How wide it is the first time it can be seen.
+    const start = page.evaluate(() => new Promise((done) => { const look = () => { const a = document.querySelector('.bigart .art'); if (a) done(Math.round(a.getBoundingClientRect().width)); else requestAnimationFrame(look) }; look() }))
+    await page.locator('.card').click()
+    is('the cover starts from the card', await start, (w) => w >= card && w < 1100)
     await sleep(800)
     is('and ends up filling the whole screen', await art(), (a) => a[0] <= 0 && a[1] <= 0 && a[2] >= 1440)
     is('the clock, songs, lyrics and buttons stay', await page.evaluate(() => ['.clock b', '.queue', '.lyrics', '.bar'].every((x) => { const r = document.querySelector(x).getBoundingClientRect(); return document.querySelector('#aes').contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })))

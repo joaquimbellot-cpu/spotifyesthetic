@@ -605,7 +605,10 @@ export function usePlayer(output, { fallbackContext } = {}) {
         try { return await sp.transfer(id, true) } catch (e) {
           // ...or, if it has nothing to carry on with, start the selected playlist.
           if (!isDeviceMissing(e) || !fallbackRef.current) throw e
-          return sp.play({ deviceId: id, contextUri: fallbackRef.current })
+          // (Liked Songs has no address of its own: it gives its songs)
+          const from = typeof fallbackRef.current === 'function' ? { uris: await fallbackRef.current() } : { contextUri: fallbackRef.current }
+          if (from.uris?.length === 0) throw e
+          return sp.play({ deviceId: id, ...from })
         }
       })
     }),

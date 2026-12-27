@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getToken, handleCallback, isLoggedIn, logout } from './spotify/auth.js'
-import { getMe, getMyPlaylists, isSaved, save, unsave } from './spotify/api.js'
+import { getLiked, getMe, getMyPlaylists, isSaved, save, unsave } from './spotify/api.js'
 import { usePlayer } from './spotify/usePlayer.js'
-import { useAccent, useLoad, useStored, useWindowShown } from './util.js'
+import { songsAround, useAccent, useLoad, useStored, useWindowShown } from './util.js'
 import { Login } from './components/Login.jsx'
 import { Aesthetic } from './components/Aesthetic.jsx'
 import { Focus } from './components/Focus.jsx'
@@ -24,6 +24,7 @@ const DEFAULTS = {
 }
 
 const NONE = [] // the playlists haven't loaded yet
+const likedFirst = () => getLiked().then((l) => songsAround(l))
 
 export default function App() {
   const [authed, setAuthed] = useState(false)
@@ -63,7 +64,7 @@ function Player({ onLogout }) {
   const lists = useMemo(() => (playlists === NONE ? NONE : [{ ...LIKED, snapshot_id: likes }, ...playlists]), [playlists, likes])
   const shown = useMemo(() => barPlaylists(lists, set.barOrder, set.barHidden), [lists, set.barOrder, set.barHidden])
   // Pressing play with nothing to carry on with starts the playlist picked in the bar.
-  const p = usePlayer(set.output, { fallbackContext: playlists.find((x) => x.id === set.playlist)?.uri })
+  const p = usePlayer(set.output, { fallbackContext: set.playlist === LIKED.id ? likedFirst : playlists.find((x) => x.id === set.playlist)?.uri })
   const [showSet, setShowSet] = useState(false)
   const [showLib, setShowLib] = useState(false)
   const [showBar, setShowBar] = useState(false)
