@@ -614,7 +614,9 @@ const CHECKS = {
     is('everyday words of other languages are left alone', [effectsFor(song(...spanish)).map((e) => e?.id || null), effectsFor(song('J’ai été dans la rue', 'Sous le pont', 'C’est pas grave pour toi', 'L’été est là')).map((e) => e?.id || null), strengths(song('Ich seh die Leute und die Welt'), 'de')[0]], [[null, null, 'love', 'money'], [null, null, null, 'sun'], [0, 0, 0, 0, 0, 0, 2]])
     const french = ['Je veux de l’argent pour toi et moi', 'Tu es dans mon cœur', 'Il pleut sur la ville', 'On va danser']
     is('it knows them in the song’s own language', [languageOf(song(...french)), ids(...french).map((x) => x?.split(' ')[0])], ['fr', ['money', 'love', 'rain', 'dance']])
-    is('things never fly around twice in a row', effectsFor(song('money', 'fire', 'party', 'love', 'rain', 'stars')).map((e) => e.big), [true, false, true, false, true, false])
+    const many = (...lines) => effectsFor(song(...lines)).map((e) => (e?.big ? 2 : e?.shows ? 1 : 0))
+    is('reactions are 12 seconds apart, things that drift by 30', many('money', 'fire', 'party', 'love', 'rain', 'stars', 'home', 'fire', 'dance', 'home', 'party'), [2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 2])
+    is('money goes before the words around it', many('Fire tonight', 'the moon', 'I got money', 'party', 'home'), [0, 0, 2, 0, 0])
     const power = strengths(buildSong([{ time: 0, text: 'I will never go back home' }, { time: 9000, text: 'and that is what I said' }, { time: 12000, text: '' }, { time: 22000, text: 'so here we (never) are' }]))
     is('Tunnel knows strong words and ends of verses', power, [[0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 0, 2], [], [0, 0, 0, 0, 2]])
     // A song full of strong words: only some of them hit, never two close together.
@@ -635,8 +637,14 @@ const CHECKS = {
       await page.waitForSelector('#lyr .bub')
       const n = () => page.evaluate(() => [document.querySelectorAll('.lystage .stick').length, document.querySelectorAll('.lystage .bits i').length])
       is('Messages: nothing happens before the word', await n(), [0, 0])
+      // A message arrives whole and keeps its size while its words light up.
+      const box = () => page.evaluate(() => { const b = [...document.querySelectorAll('.lystage .bub')].at(-1); return [b.textContent, b.offsetWidth, b.querySelectorAll('.wd.on').length] })
+      const before = await box()
+      await go(page, 1900); await sleep(200)
+      const after = await box()
+      is('a message is there whole and its words light up', [before[0], before[1] === after[1], after[2] > before[2]], ['I got money on my mind', true, true])
       await go(page, 3000)
-      is('dollars fall when money is sung', await until(page, () => document.querySelector('.lystage .stick')?.textContent === '🤑' && document.querySelectorAll('.lystage .bits i').length > 10))
+      is('dollars fall when money is sung', await until(page, () => document.querySelector('.lystage .stick')?.textContent === '🤑' && document.querySelectorAll('.lystage .bits i').length > 5))
       is('all over the screen', await page.evaluate(() => { const x = [...document.querySelectorAll('.lystage .bits i')].map((e) => e.getBoundingClientRect().left / innerWidth); return Math.max(...x) - Math.min(...x) }), (x) => x > 0.8)
       is('until the last one is down', await until(page, () => [...document.querySelectorAll('.lystage .bits i')].every((e) => getComputedStyle(e).opacity === '0')))
       is('words without a colour of their own leave the text as it was', await page.evaluate(() => [...document.querySelectorAll('.lystage .bub')].filter((b) => {
@@ -652,25 +660,28 @@ const CHECKS = {
       const at = () => page.evaluate(() => [...document.querySelectorAll('.lystage .edge canvas')].map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top)] }).join(' '))
       const a = await at(); await sleep(300)
       is('Neon: the light moves around the screen', await at(), (x) => x !== a)
-      // All the way around, some of it is on screen at every moment.
-      const dark = await page.evaluate(async () => {
-        let off = 0
+      // Its strips reach from corner to corner at every moment, and each goes on where the one before it stops.
+      const ring = await page.evaluate(async () => {
+        let gaps = 0, breaks = 0
+        const w = innerWidth, h = innerHeight, way = 2 * (w + h)
         for (let k = 0; k < 40; k++) {
-          const on = [...document.querySelectorAll('.lystage .edge canvas')].filter((e) => { const b = e.getBoundingClientRect(); return b.right > 0 && b.left < innerWidth && b.bottom > 0 && b.top < innerHeight })
-          if (on.length < 2) off++
-          await new Promise((r) => setTimeout(r, 100))
+          const [t, r, b, l] = [...document.querySelectorAll('.lystage .edge canvas')].map((e) => e.getBoundingClientRect())
+          if (t.left > 0 || t.right < w || r.top > 0 || r.bottom < h || b.left > 0 || b.right < w || l.top > 0 || l.bottom < h) gaps++
+          const ends = [[w - t.left, -r.top], [h - r.top, b.right - w], [b.right, l.bottom - h], [l.bottom, -t.left]]
+          if (ends.some(([x, y]) => { const d = Math.abs(x - y) % way; return Math.min(d, way - d) > 2 })) breaks++
+          await new Promise((f) => setTimeout(f, 100))
         }
-        return off
+        return [gaps, breaks]
       })
-      is('and never leaves it', dark, 0)
-      is('its colours come from the song', await page.evaluate(() => {
-        const l = document.querySelector('.lystage .ls'), [one, two] = document.querySelectorAll('.lystage .edge canvas')
-        // the glow right below its brightest point, without the white line
-        const at = (cv) => [...cv.getContext('2d').getImageData(cv.width * 0.9, 14, 1, 1).data].slice(0, 3)
+      is('it goes all the way around, without a gap or a break', ring, [0, 0])
+      is('its colours come from the song, and no spot stands out', await page.evaluate(() => {
+        const l = document.querySelector('.lystage .ls'), cv = document.querySelector('.lystage .edge canvas'), cx = cv.getContext('2d')
+        const at = (x) => [...cx.getImageData(cv.width * x, 14, 1, 1).data].slice(0, 3)
         const want = (v) => { const n = parseInt(l.style.getPropertyValue(v).slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255] }
         const far = (a, b) => Math.max(...a.map((x, k) => Math.abs(x - b[k])))
-        return [far(at(one), want('--k')) < 40, far(at(two), want('--a')) < 40]
-      }), [true, true])
+        const row = [...cx.getImageData(0, 3, cv.width, 1).data].filter((_, k) => k % 4 === 3)
+        return [far(at(0.5), want('--k')) < 40, far(at(0.25), want('--a')) < 40, Math.min(...row) > Math.max(...row) * 0.35]
+      }), [true, true, true])
       await page.keyboard.press(' '); await until(page, () => document.querySelector('.lystage .edge.still')); await sleep(1000)
       const b = await at(); await sleep(400)
       is('it waits while the music is paused', await at(), b)
@@ -679,17 +690,14 @@ const CHECKS = {
     }
     const deep = async () => {
       const { page, errors, close } = await open({ lines, paused: true, position: 3000, settings: { mode: 'lyr', lyStyle: 'deep', video: false } })
-      const size = async (ms) => { await go(page, ms); await sleep(500); return page.evaluate(() => { const w = document.querySelector('.lystage .grp:last-child'), on = [...w.querySelectorAll('.wd.on')].at(-1); return [on.textContent, w.className, Math.round(parseFloat(getComputedStyle(on).fontSize)), getComputedStyle(on).color] }) }
+      const size = async (ms) => { await go(page, ms); await sleep(500); return page.evaluate(() => { const w = document.querySelector('.lystage .grp:last-child'), on = [...w.querySelectorAll('.wd.on')].at(-1); return [on.textContent, w.className, Math.round(parseFloat(getComputedStyle(w).fontSize)), getComputedStyle(w).color] }) }
       await page.waitForSelector('#lyr .wd')
       const plain = await size(4100), verse = await size(12700)
-      is('Tunnel: the last word of a verse is far bigger, in the highlight colour', [plain, verse], ([a, b]) => a[0] === 'table' && a[1] === 'grp' && b[0] === 'along' && b[1] === 'grp end' && b[2] > a[2] * 1.7 && a[3] !== b[3])
-      // Nothing jumps around: one phrase at a time, always in the middle.
+      is('Tunnel: the last word of a verse is far bigger, in the highlight colour', [plain, verse], ([a, b]) => a[0] === 'table' && a[1] === 'grp' && b[0] === 'along' && b[1] === 'grp hit h2' && b[2] > a[2] * 1.7 && a[3] !== b[3])
+      // Nothing jumps around: the words being sung are always in the middle.
       const mid = []
-      for (let ms = 600; ms < 13000; ms += 1100) {
-        await go(page, ms); await sleep(700)
-        mid.push(...await page.evaluate(() => [...document.querySelectorAll('.lystage .grp')].filter((e) => getComputedStyle(e).opacity > 0).map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left + b.width / 2 - innerWidth / 2), Math.round(b.top + b.height / 2 - innerHeight / 2)].join() })))
-      }
-      is('the words being sung stay in the middle, by themselves', [mid.length <= 12, [...new Set(mid)]], [true, ['0,0']])
+      for (let ms = 600; ms < 13000; ms += 900) { await go(page, ms); await sleep(60); mid.push(await page.evaluate(() => { const b = document.querySelector('.lystage .grp:last-child')?.style.transform; return !b || b.includes('* 0),calc(var(--u) * 0),') || b.replace(/\s/g, '').includes('*0.0),calc(var(--u)*0.0)') })) }
+      is('the words being sung stay in the middle', mid.filter((x) => !x), [])
       is('no errors in Tunnel', errors, [])
       await close()
     }

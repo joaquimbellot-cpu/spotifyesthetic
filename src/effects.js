@@ -2,64 +2,64 @@ import { plain } from './strong.js'
 
 // Messages: what happens to a message when a certain word is sung.
 //
-//   icon    the sticker that stays on the message
-//   bits    what flies around, and `move` how:
-//             rain   falls over the whole screen      float  rises from the message
-//             burst  shoots out of it                 drip   falls from it
-//             cross  races past below it              spark  twinkles around it
+//   icon    the little reaction that sits on the message
+//   bits    what drifts around, and `move` how:
+//             rain   falls slowly over the whole screen   float  rises from the message
+//             cross  passes below it                      drip   falls from it
+//             spark  twinkles around it
 //   bubble  what the message itself does (.fx-… in lyric-stage.css)
 export const EFFECTS = {
   money: { icon: '🤑', bits: ['💵', '💸', '💵', '💰'], move: 'rain' },
   love: { icon: '❤️', bits: ['❤️', '💕', '💖'], move: 'float' },
   kiss: { icon: '💋', bits: ['💋', '😘'], move: 'float' },
-  broken: { icon: '💔', bits: ['💔'], move: 'drip', bubble: 'shake' },
-  fire: { icon: '🔥', bits: ['🔥'], move: 'float', bubble: 'hot' },
+  broken: { icon: '💔', bits: ['💔'], move: 'drip' },
+  fire: { icon: '🔥', bits: ['🔥'], move: 'float' },
   rain: { icon: '☔', bits: ['💧'], move: 'rain' },
   cry: { icon: '😢', bits: ['💧'], move: 'drip' },
-  party: { icon: '🥳', bits: ['🎉', '🎊', '✨', '🎈'], move: 'burst', bubble: 'bounce' },
-  dance: { icon: '💃', bits: ['🎶', '✨', '🕺'], move: 'float', bubble: 'sway' },
+  party: { icon: '🥳', bits: ['🎉', '🎊', '✨', '🎈'], move: 'float' },
+  dance: { icon: '💃', bits: ['🎶', '✨', '🕺'], move: 'float' },
   music: { icon: '🎧', bits: ['🎵', '🎶'], move: 'float' },
   star: { icon: '⭐', bits: ['✨', '⭐'], move: 'spark' },
   shine: { icon: '✨', bits: ['✨'], move: 'spark' },
   moon: { icon: '🌙', bits: ['✨'], move: 'spark' },
   night: { icon: '🌙' },
-  sun: { icon: '☀️', bits: ['☀️', '✨'], move: 'spark', bubble: 'hot' },
-  cold: { icon: '🥶', bits: ['❄️'], move: 'rain', bubble: 'shake' },
-  sea: { icon: '🌊', bits: ['🌊'], move: 'cross', bubble: 'sway' },
+  sun: { icon: '☀️', bits: ['☀️', '✨'], move: 'spark' },
+  cold: { icon: '🥶', bits: ['❄️'], move: 'rain' },
+  sea: { icon: '🌊', bits: ['🌊'], move: 'cross' },
   plane: { icon: '✈️', bits: ['✈️'], move: 'cross' },
   bird: { icon: '🕊️', bits: ['🕊️'], move: 'cross' },
   butterfly: { icon: '🦋', bits: ['🦋'], move: 'float' },
   car: { icon: '🚗', bits: ['🚗', '💨'], move: 'cross' },
   train: { icon: '🚆', bits: ['🚆'], move: 'cross' },
   rocket: { icon: '🚀', bits: ['🚀'], move: 'cross' },
-  run: { icon: '🏃', bits: ['🏃', '💨'], move: 'cross' },
+  run: { icon: '🏃' },
   phone: { icon: '☎️', bubble: 'buzz' },
-  loud: { icon: '📢', bubble: 'loud' },
+  loud: { icon: '📢' },
   quiet: { icon: '🤫', bubble: 'quiet' },
-  shake: { icon: '🫨', bubble: 'shake' },
-  bounce: { icon: '🤸', bubble: 'bounce' },
-  boom: { icon: '💥', bits: ['💥', '💨'], move: 'burst', bubble: 'loud' },
-  thunder: { icon: '⚡', bits: ['⚡'], move: 'burst', bubble: 'flash' },
-  photo: { icon: '📸', bubble: 'flash' },
+  shake: { icon: '🫨' },
+  bounce: { icon: '🤸' },
+  boom: { icon: '💥', bits: ['💥', '💨'], move: 'float' },
+  thunder: { icon: '⚡', bits: ['⚡'], move: 'float' },
+  photo: { icon: '📸' },
   dead: { icon: '🥀' }, // nothing flies: these lines are often sad ones
   skull: { icon: '💀', bits: ['💀'], move: 'float' },
   ghost: { icon: '👻', bits: ['👻'], move: 'float', bubble: 'quiet' },
-  devil: { icon: '😈', bits: ['🔥', '😈'], move: 'float', bubble: 'hot' },
+  devil: { icon: '😈', bits: ['🔥', '😈'], move: 'float' },
   angel: { icon: '😇', bits: ['✨', '🤍'], move: 'float' },
   pray: { icon: '🙏' },
   king: { icon: '👑', bits: ['✨', '👑'], move: 'spark' },
   gold: { icon: '💎', bits: ['💎', '✨'], move: 'spark' },
-  win: { icon: '🏆', bits: ['🎉', '✨'], move: 'burst' },
-  fight: { icon: '🥊', bits: ['💥'], move: 'burst', bubble: 'shake' },
-  strong: { icon: '💪', bubble: 'loud' },
+  win: { icon: '🏆', bits: ['🎉', '✨'], move: 'float' },
+  fight: { icon: '🥊', bits: ['💥'], move: 'float' },
+  strong: { icon: '💪' },
   drink: { icon: '🥂', bits: ['🥂', '🍾', '🍹'], move: 'float' },
   smoke: { icon: '💨', bits: ['💨'], move: 'float' },
   sleep: { icon: '😴', bits: ['💤'], move: 'float', bubble: 'quiet' },
   dream: { icon: '💭', bits: ['💭', '✨'], move: 'float' },
-  laugh: { icon: '😂', bits: ['😂', '🤣'], move: 'burst', bubble: 'bounce' },
+  laugh: { icon: '😂', bits: ['😂', '🤣'], move: 'float' },
   smile: { icon: '😊' },
-  crazy: { icon: '🤪', bubble: 'sway' },
-  angry: { icon: '😡', bubble: 'shake' },
+  crazy: { icon: '🤪' },
+  angry: { icon: '😡' },
   flower: { icon: '🌹', bits: ['🌸', '🌹', '🌷'], move: 'rain' },
   wind: { icon: '🍃', bits: ['🍃', '🍂'], move: 'cross' },
   eyes: { icon: '👀' },
@@ -68,7 +68,7 @@ export const EFFECTS = {
   world: { icon: '🌍' },
   bye: { icon: '👋' },
   sweet: { icon: '🍯' },
-  cake: { icon: '🎂', bits: ['🎂', '🎉'], move: 'burst' },
+  cake: { icon: '🎂', bits: ['🎂', '🎉'], move: 'float' },
   coffee: { icon: '☕' },
   letter: { icon: '💌' },
   ring: { icon: '💍', bits: ['✨'], move: 'spark' },
@@ -170,13 +170,17 @@ function inLine(id, words, at, lang) {
   return id
 }
 
-// For each line: null, or { at, fx, big }: the word that does it, and whether
-// things may fly around. One word per message, the most telling one, and
-// nothing big twice in a row: it stays a surprise.
+// Nothing happens more often than this, and things only drift around once in a
+// while (ms): the song is a chat, and now and then something small happens in it.
+const REST = 12000, AGAIN = 30000
+
+// For each line: null, or { at, id, …, shows, big }: the word that does it,
+// whether it gets its reaction, and whether things may drift around as well. One
+// word per message, the most telling one.
 export function effectsFor(song) {
   const lang = languageOf(song)
-  let last = -9, before = null
-  return song.map((line, i) => {
+  let before = null
+  const found = song.map((line) => {
     let best = null
     const words = line.words.map((w) => plain(w.text))
     line.words.forEach((w, at) => {
@@ -186,10 +190,12 @@ export function effectsFor(song) {
       if (!best || rank > best.rank) best = { at, id, rank }
     })
     if (!best) return null
-    const e = EFFECTS[best.id]
-    const big = Boolean(e.move) && i - last > 1
-    if (big) last = i
     before = best.id
-    return { at: best.at, id: best.id, ...e, big }
+    return { at: best.at, id: best.id, ...EFFECTS[best.id], t: line.words[best.at].t, shows: false, big: false }
   })
+  // The most telling words choose their moment first, money before all others.
+  const all = found.filter(Boolean), free = (e, what, ms) => all.every((o) => !o[what] || Math.abs(o.t - e.t) >= ms)
+  for (const e of [...all.filter((x) => x.id === 'money'), ...all.filter((x) => x.move)]) if (!e.big && free(e, 'big', AGAIN)) e.shows = e.big = true
+  for (const e of all) if (!e.shows && free(e, 'shows', REST)) e.shows = true
+  return found
 }

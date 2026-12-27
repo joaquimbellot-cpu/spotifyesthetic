@@ -19,9 +19,9 @@ The songs at the side of Aesthetic mode float. Leave them alone and they shrink 
 Press **S** there (or **Lyric style**) to choose how the words are shown, with the song still playing next to it. Point at a style to see it move.
 
 - **Style**: Edit, Poster, Karaoke, Wall, Messages, Typewriter, Neon, Constellation and Tunnel. **Match each song** picks the one that suits the song's mood.
-  - In **Messages** some words set something off: money makes it rain dollars, fire heats the message up, a phone call makes it buzz. It knows words in English, Spanish, French, Portuguese, Italian and German.
-  - In **Neon** a light in the song's colours glows softly around the screen, and swells a little on the strong words.
-  - In **Tunnel** a strong word, or the last one of a verse, grows in the highlight colour: about every ten seconds, and best of all right before a small pause in the singing. The rest stays still, one short phrase at a time.
+  - In **Messages** each line arrives as a text message and its words light up as they're sung. Now and then a word gets a small reaction, and about once a minute something drifts by: a few dollars when they sing about money, petals for flowers. It knows words in English, Spanish, French, Portuguese, Italian and German.
+  - In **Neon** a soft glow in the song's colours goes all the way around the screen. The colours slowly turn, and it swells a little on the strong words.
+  - In **Tunnel** a strong word, or the last one of a verse, hits harder than the others: about every ten seconds, and best of all right before a small pause in the singing.
 - **Text**: size, font and capitals.
 - **Colours**: the words, the highlighted word and the background (the album cover, a colour, black, or the music video if you've added a YouTube key). On **Auto** they come from the album cover.
 - **Timing**: the words come 0.2 seconds early, which is easier to follow. Move them earlier or later, for this song or for all of them, and keep the computer's screen on while music plays.
