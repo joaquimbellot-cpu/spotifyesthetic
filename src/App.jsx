@@ -11,7 +11,7 @@ import { Settings } from './components/Settings.jsx'
 import { Library } from './components/Library.jsx'
 import { UpNote } from './components/UpNext.jsx'
 import { useUpNext } from './useUpNext.js'
-import { PlaylistBarEditor, barPlaylists } from './components/PlaylistBar.jsx'
+import { LIKED, PlaylistBarEditor, barPlaylists } from './components/PlaylistBar.jsx'
 import { useFocusTimer } from './focusTimer.js'
 import { useTopbar } from './topbar.js'
 import { LYRIC_DEFAULTS } from './lyricStyles.js'
@@ -19,9 +19,11 @@ import { LYRIC_DEFAULTS } from './lyricStyles.js'
 const DEFAULTS = {
   mode: 'aes', clock: '#5b9bff', glow: true, lyrics: true, video: true, videoOffset: 0, videoSharp: false,
   editStyle: false, vibe: true, lyricsDelay: 0, focusClock: true, output: 'app', playlist: null,
-  barOrder: null, barHidden: [], songs: true, songsShrink: true,
+  barOrder: null, barHidden: [], songs: true, songsShrink: true, bigArt: false,
   ...LYRIC_DEFAULTS,
 }
+
+const NONE = [] // the playlists haven't loaded yet
 
 export default function App() {
   const [authed, setAuthed] = useState(false)
@@ -54,8 +56,12 @@ export default function App() {
 function Player({ onLogout }) {
   const [set, setSet] = useStored('player-settings', DEFAULTS)
   const [me, setMe] = useState(null)
-  const [playlists, setPlaylists] = useState([])
-  const shown = useMemo(() => barPlaylists(playlists, set.barOrder, set.barHidden), [playlists, set.barOrder, set.barHidden])
+  const [playlists, setPlaylists] = useState(NONE)
+  // What the bar can hold: your Liked Songs and your playlists. Liking a song
+  // changes `likes`, which makes an open Liked Songs list look again.
+  const [likes, setLikes] = useState(0)
+  const lists = useMemo(() => (playlists === NONE ? NONE : [{ ...LIKED, snapshot_id: likes }, ...playlists]), [playlists, likes])
+  const shown = useMemo(() => barPlaylists(lists, set.barOrder, set.barHidden), [lists, set.barOrder, set.barHidden])
   // Pressing play with nothing to carry on with starts the playlist picked in the bar.
   const p = usePlayer(set.output, { fallbackContext: playlists.find((x) => x.id === set.playlist)?.uri })
   const [showSet, setShowSet] = useState(false)
@@ -87,7 +93,7 @@ function Player({ onLogout }) {
     const pls = await getMyPlaylists()
     if (!live()) return
     setPlaylists(pls)
-    setSet((s) => (s.playlist && pls.some((x) => x.id === s.playlist) ? s : { ...s, playlist: barPlaylists(pls, s.barOrder, s.barHidden)[0]?.id || pls[0]?.id || null }))
+    setSet((s) => (s.playlist && (s.playlist === LIKED.id || pls.some((x) => x.id === s.playlist)) ? s : { ...s, playlist: barPlaylists(pls, s.barOrder, s.barHidden)[0]?.id || pls[0]?.id || null }))
   })
 
   useEffect(() => {
@@ -110,7 +116,7 @@ function Player({ onLogout }) {
     if (!p.track) return
     const was = liked
     setLiked(!was)
-    try { await (was ? unsave(p.track.uri) : save(p.track.uri)) } catch { setLiked(was) }
+    try { await (was ? unsave(p.track.uri) : save(p.track.uri)); setLikes((n) => n + 1) } catch { setLiked(was) }
   }, [liked, p.track])
 
   const goMode = useCallback((mode) => setSet((s) => ({ ...s, mode, ...(mode === 'lyr' && s.mode !== 'lyr' ? { lyBack: s.mode } : null) })), [setSet])
@@ -151,7 +157,7 @@ function Player({ onLogout }) {
       else if (inLyrics && (e.key === 's' || e.key === 'S')) setLyPanel((o) => !o)
       else if (e.key === 'l' || e.key === 'L' || e.key === '/') { e.preventDefault(); setShowLib(true) }
       else if (e.key === 'Escape' && document.fullscreenElement) { e.preventDefault(); document.exitFullscreen().catch(() => {}) }
-      else if (e.key === 'Escape') { if (showSet) setShowSet(false); else if (lyPanel) setLyPanel(false); else if (inLyrics) leaveLyrics() }
+      else if (e.key === 'Escape') { if (showSet) setShowSet(false); else if (lyPanel) setLyPanel(false); else if (inLyrics) leaveLyrics(); else if (set.mode === 'aes' && set.bigArt) setSet((s) => ({ ...s, bigArt: false })) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -165,7 +171,7 @@ function Player({ onLogout }) {
   }, [set.clock, accent])
 
   const queueProps = {
-    playlists, shown, selected: set.playlist, up,
+    playlists: lists, shown, selected: set.playlist, up,
     onSelect: (id) => setSet((s) => ({ ...s, playlist: id })),
     onEditBar: () => setShowBar(true),
     openLib: () => setShowLib(true),
@@ -185,7 +191,7 @@ function Player({ onLogout }) {
       {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} up={up} />}
       <UpNote note={up.note} quiet={!showLib} close={up.clearNote} />
       {showBar && (
-        <PlaylistBarEditor playlists={playlists} order={set.barOrder} hidden={set.barHidden} onClose={() => setShowBar(false)}
+        <PlaylistBarEditor playlists={lists} order={set.barOrder} hidden={set.barHidden} onClose={() => setShowBar(false)}
           onSave={(order, hidden) => setSet((s) => ({ ...s, barOrder: order, barHidden: hidden }))} />
       )}
       {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { getAlbumTracks, getLiked, getPlaylistTracks, search } from '../spotify/api.js'
 import { Icon } from './Icons.jsx'
 import { AddButton } from './UpNext.jsx'
-import { fmt, pickImage } from '../util.js'
+import { fmt, pickImage, songsAround } from '../util.js'
 
 // Covers at the size they are shown (tiles are 150 px wide, song rows smaller).
 const img = (x, px = 150) => pickImage(x?.images?.length ? x.images : x?.album?.images, px)
@@ -186,11 +186,7 @@ function Detail({ view, p, me, playCtx, addRecent, up }) {
 
   const cover = kind === 'liked' ? null : img(item, 220)
   const count = tracks?.length || total(item)
-  // Spotify takes a limited list of songs at a time: send the ones around `t`.
-  const playLiked = (list, t) => {
-    const from = Math.max(0, (t ? list.indexOf(t) : 0) - 10)
-    p.playUris(list.slice(from, from + 100).map((x) => x.uri), t?.uri)
-  }
+  const playLiked = (list, t) => p.playUris(songsAround(list, t?.uri), t?.uri)
   const playAt = (t) => {
     if (kind === 'liked') { addRecent({ uri: 'liked', id: 'liked', name: 'Liked Songs', kind: 'liked', sub: 'Your saved songs', image: '' }); playLiked(tracks, t) }
     else playCtx(item, kind, t?.uri)

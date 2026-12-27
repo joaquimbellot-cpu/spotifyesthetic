@@ -1,19 +1,25 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { pickImage } from '../util.js'
+import { Icon } from './Icons.jsx'
+
+// Spotify keeps Liked Songs apart from the playlists; in the bar it is one of them.
+export const LIKED = { id: 'liked', name: 'Liked Songs', uri: null, images: [], liked: true }
 
 // Playlists in the order you chose, without the ones you hid. Playlists you
-// haven't placed yet (new ones) come after, in Spotify's order.
+// haven't placed yet (new ones) come after, in Spotify's order; Liked Songs
+// comes first, as in Spotify, until you move it.
 export function barPlaylists(playlists, order, hidden) {
   const pos = new Map((order || []).map((id, i) => [id, i]))
   const off = new Set(hidden || [])
   return playlists
-    .map((pl, i) => ({ pl, k: pos.has(pl.id) ? pos.get(pl.id) : 1e6 + i }))
+    .map((pl, i) => ({ pl, k: pos.has(pl.id) ? pos.get(pl.id) : pl.liked ? -1 : 1e6 + i }))
     .sort((a, b) => a.k - b.k)
     .map((x) => x.pl)
     .filter((pl) => !off.has(pl.id))
 }
 
 // draggable is off so that dragging a cover scrolls the bar.
+const Heart = () => <i className="lk" aria-hidden="true"><Icon name="heart" /></i>
 const Cover = ({ src }) => (src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <i aria-hidden="true" />)
 
 // The row of playlist pills. Scrolls with the mouse wheel, a trackpad, by
@@ -96,7 +102,7 @@ export function PlaylistBar({ shown, selected, onSelect, onEdit, covers }) {
         <div className="pls" ref={ref} role="group" aria-label="Playlists" onScroll={measure}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}>
           {shown.map((x) => (
-            <button key={x.id} className={x.id === selected ? 'on' : ''} aria-pressed={x.id === selected} onClick={() => onSelect(x.id)}>{covers && <Cover src={pickImage(x.images, 30)} />}{x.name}</button>
+            <button key={x.id} className={x.id === selected ? 'on' : ''} aria-pressed={x.id === selected} onClick={() => onSelect(x.id)}>{covers && (x.liked ? <Heart /> : <Cover src={pickImage(x.images, 30)} />)}{x.name}</button>
           ))}
           {shown.length === 0 && <span className="muted plnone">No playlists in the bar</span>}
         </div>
@@ -164,7 +170,7 @@ export function PlaylistBarEditor({ playlists, order, hidden, onSave, onClose })
                 {!ql && <span className="grip" aria-hidden="true">⋮⋮</span>}
                 <label>
                   <input type="checkbox" checked={on} onChange={() => flip(id)} />
-                  {pl.images?.at(-1)?.url ? <img src={pl.images.at(-1).url} alt="" loading="lazy" /> : <i />}
+                  {pl.liked ? <Heart /> : pl.images?.at(-1)?.url ? <img src={pl.images.at(-1).url} alt="" loading="lazy" /> : <i />}
                   <span>{pl.name}</span>
                 </label>
                 <span className="updown">

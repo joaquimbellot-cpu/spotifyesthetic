@@ -33,10 +33,19 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 #aes .top{pointer-events:none}
 #aes .top::before{content:"";position:absolute;inset:-18px calc(-1*max(3vw,16px)) auto;height:96px;pointer-events:auto}
 #aes .tools{position:relative;pointer-events:auto}
-#aes .tools .chip{opacity:0;transition:opacity .4s .5s,background .15s;animation:showfirst 4s}
-#aes .top:hover .chip,#aes .tools:has(:focus-visible) .chip{opacity:1!important;transition:opacity .15s,background .15s} /* (without !important the first few seconds would play again each time) */
+#aes .toolbar{opacity:0;transition:opacity .4s .5s;animation:showfirst 4s}
+#aes .top:hover .toolbar,#aes .tools:has(:focus-visible) .toolbar{opacity:1!important;transition:opacity .15s} /* (without !important the first few seconds would play again each time) */
 }
 @keyframes showfirst{0%,88%{opacity:1}}
+/* those buttons: one piece of glass, like the song bubbles */
+.tools{align-items:center}
+.toolbar{display:flex;gap:2px;padding:4px;border-radius:999px;background:linear-gradient(rgba(255,255,255,.2),rgba(255,255,255,.09)),rgba(16,18,26,.35);border:1px solid rgba(255,255,255,.2);border-top-color:rgba(255,255,255,.42);box-shadow:0 14px 22px -12px rgba(0,0,0,.6)}
+.tool{display:flex;align-items:center;gap:7px;min-height:36px;padding:0 14px 0 11px;border-radius:999px;font-size:14px;font-weight:600;line-height:1;color:#f1f3f9;white-space:nowrap;transition:background .15s,color .15s}
+.tool svg{width:18px;height:18px;fill:currentColor;flex:none;opacity:.85}
+.tool:hover{background:rgba(255,255,255,.92);color:#08090d}
+.tool:hover svg{opacity:1}
+.tool:active{background:#fff}
+@media(max-width:1000px){.tool{padding:0;width:40px;justify-content:center}.tool span{display:none}}
 .chip{background:rgba(20,22,30,.45);border:1px solid var(--edge);padding:8px 14px;border-radius:999px;font-weight:600;font-size:14px;white-space:nowrap}
 .chip:hover{background:rgba(255,255,255,.18)}
 .chip.sp{background:#1db954;border-color:#1db954;color:#04120a;font-size:16px;padding:12px 22px}
@@ -82,7 +91,7 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .plscroll.fl .pls{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px);mask-image:linear-gradient(90deg,transparent,#000 40px)}
 .plscroll.fr .pls{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
 .plscroll.fl.fr .pls{-webkit-mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,transparent,#000 40px,#000 calc(100% - 40px),transparent)}
-.pls{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none;flex:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.pls{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 6px;scroll-padding:0 44px;scrollbar-width:none;flex:none;cursor:grab;user-select:none;-webkit-user-select:none}
 .pls.dragging{cursor:grabbing}
 .pls.dragging button{pointer-events:none}
 .plnone{align-self:center;padding:0 6px;font-size:13px}
@@ -110,6 +119,8 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .barlist label{flex:1;display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer;min-width:0}
 .barlist label input{width:18px;height:18px;accent-color:#1db954;flex:none}
 .barlist label img,.barlist label i{width:32px;height:32px;border-radius:5px;object-fit:cover;flex:none;background:#22252d}
+.pls i.lk,.barlist i.lk,#aes .pls i.lk{display:grid;place-items:center;background:linear-gradient(140deg,#4b2bd6,#9fb8ff)}
+.lk svg{width:50%;height:50%;fill:#fff}
 .barlist label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;font-size:14px}
 .updown{display:flex;gap:2px;flex:none}
 .updown button{min-height:32px;min-width:32px;background:#1c1f27;font-size:14px}
@@ -145,7 +156,7 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 #aes .qhead{gap:4px 8px}
 #aes .qtabs{flex:none;white-space:nowrap}
 .qbtns{display:flex;gap:4px;align-items:center;margin-left:auto}
-#aes .list{flex:0 1 auto;gap:11px;margin:0 -14px 0 -16px;padding:14px 14px 34px 16px;scrollbar-width:thin;scrollbar-color:transparent transparent}
+#aes .list{flex:0 1 auto;gap:11px;margin:0 -14px 0 -16px;padding:14px 14px 34px 16px}
 /* songs at the top and bottom edge fade (a mask over the list would cost 50 MB) */
 #aes .queue:not(.small) [data-edge]{opacity:.3}
 #aes .row{width:fit-content;max-width:100%;min-height:50px;padding:5px 16px 5px 5px;grid-template-columns:38px minmax(0,1fr);gap:11px;border-radius:999px;background:linear-gradient(rgba(255,255,255,.2),rgba(255,255,255,.09));border:1px solid rgba(255,255,255,.2);border-top-color:rgba(255,255,255,.42);box-shadow:0 14px 20px -10px rgba(0,0,0,.5);transform-origin:25px 50%}
@@ -169,7 +180,6 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 #aes .row.on+.add{color:#0a0c11}
 #aes .row.on+.add:not(.on):hover{background:rgba(0,0,0,.1)}
 #aes .add{right:8px}
-#aes .busy .list{scrollbar-color:rgba(255,255,255,.28) transparent}
 /* the movement: each at its own pace; they hold still while you're choosing */
 #aes [data-near]{animation:drift var(--pace,8s) ease-in-out infinite;--dx:1.5px;--dy:-3.5px}
 #aes [data-near]:nth-child(3n+1){--pace:9.5s;--dx:-2px;--dy:3px}
@@ -205,6 +215,13 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 #aes .leaving .list>:is(h3,p,.blocked){opacity:0;transition:opacity .25s}
 .qhide{width:34px;height:34px;min-height:34px;min-width:34px;padding:0;border-radius:50%;font-size:13px;color:#cfd4df}
 .qhide:hover{background:rgba(255,255,255,.16);color:#fff}
+/* the scroll bar of the songs: thin and soft, and only there with the mouse on them */
+#aes .list::-webkit-scrollbar{width:10px}
+#aes .list::-webkit-scrollbar-track{background:none}
+#aes .list::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:999px;background:transparent padding-box;min-height:48px}
+#aes .queue:hover .list::-webkit-scrollbar-thumb{background-color:rgba(255,255,255,.28)}
+#aes .queue .list::-webkit-scrollbar-thumb:hover{background-color:rgba(255,255,255,.6)}
+@supports not selector(::-webkit-scrollbar){#aes .list{scrollbar-width:thin;scrollbar-color:transparent transparent}#aes .queue:hover .list{scrollbar-color:rgba(255,255,255,.35) transparent}}
 /* without the songs, the album and the lyrics share the room */
 #aes{transition:grid-template-columns .6s cubic-bezier(.22,1,.36,1)}
 #aes .stage{grid-column:2}
@@ -262,6 +279,18 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .mvon .lyrics .cur{font-size:clamp(30px,4.8vw,68px);color:#fff;text-shadow:0 3px 18px rgba(0,0,0,.7)}
 .mvon .queue{opacity:.75;transition:opacity .3s}
 .mvon .queue:hover{opacity:1}
+/* the cover as the whole background (click the card; click again or Esc to go back) */
+.card[role=button]{cursor:pointer}
+.bigart{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+.bigart .art{--d:max(100vw,100vh);position:absolute;left:calc(50% - var(--d)/2);top:calc(50% - var(--d)/2);width:var(--d);height:var(--d);overflow:hidden}
+.bigart img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.bigart img.in{animation:artin .8s ease both}
+@keyframes artin{from{opacity:0}}
+.bigart .shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(6,7,11,.7),rgba(6,7,11,.54) 22%,rgba(6,7,11,.3) 42%,rgba(6,7,11,.3) 52%,rgba(6,7,11,.6) 70%,rgba(6,7,11,.72)),linear-gradient(rgba(6,7,11,.6),transparent 30%,transparent 72%,rgba(6,7,11,.6))}
+#aes.big .card{visibility:hidden}
+#aes.big .bar{background:rgba(12,13,18,.62)}
+.unbig{position:absolute;inset:0;border-radius:24px;cursor:zoom-out}
+@media(prefers-reduced-motion:reduce){.bigart img.in{animation:none}}
 /* lyrics that match the song's vibe (src/vibe.js picks one per song).
    Only opacity and transform animate, so each line stays cheap to draw. */
 .lyrics.vb .cur{font-size:calc(clamp(24px,3vw,42px) * var(--ly-fs,1));color:var(--ly-main);text-shadow:0 0 20px color-mix(in srgb,var(--ly-glow) 55%,transparent);transition:color .8s}
@@ -302,11 +331,13 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 /* chill and dreamy lines drift a little while they're up (one layer, GPU only) */
 .v-chill .curwrap,.v-dreamy .curwrap{animation:vDrift 8s ease-in-out infinite;will-change:transform}
 @keyframes vDrift{50%{transform:translate3d(0,-5px,0)}}
-/* the "Hype · auto" tag above the lyrics; click to choose another look */
+/* the "Hype · auto" tag above the lyrics; click to choose another look. It is
+   only there while the mouse is on the lyrics (always, faintly, without a mouse) */
 .vibetag{position:relative;display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;font-family:Manrope,system-ui,sans-serif;text-transform:none;letter-spacing:0;font-style:normal;line-height:1.2}
 .vibetag button{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:700;color:#e8ebf2;background:rgba(14,16,22,.45);border:1px solid rgba(255,255,255,.14)}
 .vibetag .vt{opacity:.6;transition:opacity .2s}
-.vibetag .vt:hover,.vibetag.open .vt,.vibetag .vt:focus-visible{opacity:1}
+@media(hover:hover){.vibetag .vt{opacity:0;transition:opacity .4s .3s}.lyrics:hover .vt{opacity:.8;transition:opacity .15s}}
+.lyrics .vt:hover,.vibetag.open .vt,.lyrics .vt:focus-visible{opacity:1;transition:opacity .15s}
 .vibetag i{font-style:normal;color:var(--ly-key,var(--acc))}
 .vibetag small{font-size:10px;font-weight:600;color:#9aa1b2;text-transform:uppercase;letter-spacing:.06em}
 .vtpick{display:flex;flex-wrap:wrap;gap:6px;width:100%}
@@ -316,8 +347,6 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .vtnudge{display:flex;align-items:center;gap:6px;width:100%}
 .vtnudge .by{min-width:84px;text-align:center}
 .vtnudge span{font-size:12px;font-weight:700;color:#cfd4df;font-variant-numeric:tabular-nums}
-.vibetag.plain .vt{opacity:0}
-.lyrics:hover .vibetag.plain .vt,.vibetag.plain.open .vt,.vibetag.plain .vt:focus-visible{opacity:.8}
 .mvon .vibetag,.mvon .vtnudge{justify-content:center}
 @media(prefers-reduced-motion:reduce){.w,.edit .w,.cur.out,.lyrics .prev,.lyrics .next{animation:none}.cur.out{display:none}.card{transition:none}}
 @media(prefers-reduced-motion:reduce){.lyrics.vb .w,.lyrics.vb .cur.out,.v-chill .curwrap,.v-dreamy .curwrap,.cur.ghost{animation:none}}

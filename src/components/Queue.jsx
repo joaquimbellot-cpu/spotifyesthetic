@@ -1,8 +1,8 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { getPlaylistTracks } from '../spotify/api.js'
+import { getLiked, getPlaylistTracks } from '../spotify/api.js'
 import { PlaylistBar } from './PlaylistBar.jsx'
 import { AddButton, UpNext } from './UpNext.jsx'
-import { pickImage } from '../util.js'
+import { pickImage, songsAround } from '../util.js'
 import { useFloat, useShrink } from '../sideList.js'
 
 // The songs of the playlist. Drawn again only when the songs or the current
@@ -27,13 +27,20 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
   const [tracks, setTracks] = useState(null)
   const [blocked, setBlocked] = useState(false)
   const [round, setRound] = useState(0)
+  const shownId = useRef(null)
 
   useEffect(() => {
     if (!pl) return
     let live = true
     let again = 0
-    setTracks(null); setBlocked(false)
-    getPlaylistTracks(pl.id, { version: pl.snapshot_id, onPart: (t) => live && setTracks(t) })
+    // Liked or unliked a song while Liked Songs is open: only that one changes.
+    const more = pl.liked && shownId.current === pl.id
+    shownId.current = pl.id
+    if (!more) setTracks(null)
+    setBlocked(false)
+    const onPart = (t) => live && !more && setTracks(t)
+    const load = pl.liked ? getLiked({ onPart }) : getPlaylistTracks(pl.id, { version: pl.snapshot_id, onPart })
+    load
       .then((t) => live && setTracks(t))
       .catch((e) => {
         if (!live) return
@@ -43,8 +50,12 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
   }, [pl?.id, pl?.snapshot_id, round])
 
   const now = useRef(null)
-  now.current = { p, uri: pl?.uri }
-  const play = useCallback((uri) => now.current.p.playContext(now.current.uri, uri), [])
+  now.current = { p, pl, tracks }
+  const play = useCallback((uri) => {
+    const { p, pl, tracks } = now.current
+    if (pl.liked) p.playUris(songsAround(tracks, uri), uri)
+    else p.playContext(pl.uri, uri)
+  }, [])
 
   const browse = <button className="chip browse" onClick={openLib}>Browse · L</button>
 
@@ -70,14 +81,15 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
           <PlaylistBar shown={shown || playlists} selected={selected} onSelect={onSelect} onEdit={onEditBar} covers={covers} />
           {pl && (
             <div className="list">
-              {blocked && (
+              {blocked && pl.liked && <p className="muted">Spotify didn't share your Liked Songs right now.</p>}
+              {blocked && !pl.liked && (
                 <div className="blocked">
                   <p>Spotify didn't share this playlist's song list, but you can still play it.</p>
                   <button className="chip" onClick={() => play()}>Play “{pl.name}”</button>
                 </div>
               )}
               {tracks === null && <p className="muted">Loading songs…</p>}
-              {tracks?.length === 0 && !blocked && <p className="muted">No songs in this playlist yet.</p>}
+              {tracks?.length === 0 && !blocked && <p className="muted">{pl.liked ? 'No liked songs yet. Press the heart on a song you like.' : 'No songs in this playlist yet.'}</p>}
               {tracks?.length > 0 && <Songs tracks={tracks} current={p.track?.uri} onPlay={play} compact={compact} waiting={up.waiting} onAdd={up.add} />}
             </div>
           )}

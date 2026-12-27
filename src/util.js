@@ -129,3 +129,9 @@ export function useLoad(load) {
     return () => { live = false; clearTimeout(timer); window.removeEventListener('online', online) }
   }, [])
 }
+
+// Spotify takes a limited list of songs at a time: the ones around `uri`.
+export function songsAround(songs, uri) {
+  const from = Math.max(0, songs.findIndex((t) => t.uri === uri) - 10)
+  return songs.slice(from, from + 100).map((t) => t.uri)
+}
