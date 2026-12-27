@@ -23,21 +23,29 @@ const LOUD = new Set(('love hate fire burn burning heart broken break fight scre
   'liebe herz feuer immer amore cuore fuoco sempre fogo coracao').split(' '))
 
 // Sung to fill a gap. These never stand out, however long they are held.
-const FILLER = /^(?:(?:ye+a*h*|yea+|o+h*|a+h*|u+h*|e+h*|a+y*|he+y*|ho+|wo+a*h*|wo+|mm+|hm+|huh|na+h*|la+|da+|du+|do+|ba+|ya+h*|yo+|ooh|ouais|hein|oye|gonna|wanna|gotta)+)$/
+const FILLER = /^(?:(?:ye+a*h*|yea+|o+h*|a+h*|u+h*|e+[hy]*|a+y*|he+y*|ho+|wh?o+a*h*|wo+|mm+|hm+|huh|na+h*|la+|da+|du+|do+h*|ba+|ya+h*|yo+|ooh|ouais|hein|oye|gonna|wanna|gotta)+)$/
 
 // Fewer hits are easier to look at, and each of them counts for more: this long
 // (ms) between two of them, and longer before the same word hits again.
-const REST = 7000, AGAIN = 40000
+const REST = 5000, AGAIN = 30000
 // Where nothing strong is sung for a while, the best word there may hit too.
-const QUIET = 13000
+const QUIET = 9000
 // Words that say little by themselves, however they are sung.
-const FLAT = new Set('how what who why where now here there all just like only some more too can could would will was one know say said cause way thing something'.split(' '))
+const FLAT = new Set('how what who why where now here there all just like only some more too can could would will was one know say said cause way thing something dont cant wont aint didnt'.split(' '))
+const SHORT = /^\W*(?:i|you|he|she|we|they|it|that|there|what|who)['’](?:ll|ve|re|d|m|s)\W*$/i // I'll, you've
+
+// These can carry a pause, the other small words can't.
+const ONE = /^(?:me|you|us|it|her|him|toi|moi|ti|mi)$/
+const say = (w) => 170 + 48 * Math.min(letters(w.text), 12) // about how long it takes to say (ms)
+const part = (list, p) => [...list].sort((a, b) => a - b)[Math.floor(list.length * p)] ?? Infinity
 
 // How strong each word of the song is, line by line:
 //   0 ordinary   1 a strong word   2 the last one of a verse
 // The whole song is looked at first. The ends of verses get their place, then the
-// strongest words that are far enough from any other. A verse ends where nobody
-// sings for a while after the line. `lang` is the song's language: "die" and
+// strongest words that are far enough from any other. A word is strong by what it
+// says, by how it is sung, and by the silence right after it: a pause that is longer
+// than usual in this song, however small. A verse ends where nobody sings for a
+// while after the line. `lang` is the song's language: "die" and
 // "hell" are everyday words in German.
 export function strengths(song, lang = 'en') {
   const out = song.map((l) => Array(l.words.length).fill(0))
@@ -46,6 +54,14 @@ export function strengths(song, lang = 'en') {
   const pause = (n) => (n + 1 < sung.length ? song[sung[n + 1]].words[0].t - song[sung[n]].words.at(-1).t : Infinity)
   const usual = sung.slice(1).map((_, n) => pause(n)).filter((g) => g > 0).sort((a, b) => a - b)
   const long = Math.max(3200, (usual[usual.length >> 1] || 1500) * 2.2)
+  // The silence after a word, and how long it has to be to stand out in this song:
+  // inside a line about one in twelve does, at the end of one about one in three.
+  const after = (n, k) => {
+    const line = song[sung[n]], w = line.words[k], next = line.words[k + 1] || song[sung[n + 1]]?.words[0]
+    return next ? next.t - w.t - say(w) : Infinity
+  }
+  const inLine = sung.flatMap((i, n) => (song[i].timed ? song[i].words.slice(1).map((_, k) => after(n, k)) : []))
+  const breath = Math.max(250, part(inLine, 0.92)), stop = Math.max(500, part(sung.map((i, n) => after(n, song[i].words.length - 1)), 0.65))
   sung.forEach((i, n) => {
     const line = song[i], count = line.words.length
     const ends = pause(n) > long || !song[i + 1] || song[i + 1].rest
@@ -56,17 +72,18 @@ export function strengths(song, lang = 'en') {
       const inside = aside > 0 || /[([]/.test(w.text)
       aside = Math.max(0, aside + (w.text.match(/[([]/g)?.length || 0) - (w.text.match(/[)\]]/g)?.length || 0))
       if (!b || inside || FILLER.test(b)) return
-      const held = line.timed ? w.d / (170 + 48 * Math.min(letters(w.text), 12)) : 1 // how much longer than it takes to say
+      const held = line.timed ? w.d / say(w) : 1 // how much longer than it takes to say
       const next = last ? (n + 1 < sung.length ? song[sung[n + 1]].words[0].t : Infinity) : line.words[k + 1].t
-      const score = (LOUD.has(plain(w.text)) && (lang === 'en' || !/^(die|hell)$/.test(b)) ? 2 : 0) + (held > 1.9 ? 1.2 : 0) + (held > 3 ? 0.6 : 0) +
+      const still = after(n, k), least = last ? stop : breath, waits = still >= least && (last || line.timed)
+      const score = (waits ? (last ? 1.1 : 1.5) + Math.min(0.5, (still / least - 1) * 0.5) : 0) + (LOUD.has(plain(w.text)) && (lang === 'en' || !/^(die|hell)$/.test(b)) ? 2 : 0) + (held > 1.9 ? 1.2 : 0) + (held > 3 ? 0.6 : 0) +
         (shouts && b.length > 2 && w.text === w.text.toUpperCase() && w.text !== w.text.toLowerCase() ? 1.5 : 0) + (/!/.test(w.text) ? 0.8 : 0) +
-        (b.length > 8 ? 0.8 : 0) + (last ? 0.7 : 0) - (isSmall(w.text) ? 3 : FLAT.has(b) ? 1 : 0) - (next - w.t < 320 ? 1 : 0)
+        (b.length > 8 ? 0.8 : 0) + (last ? 0.7 : 0) - (isSmall(w.text) || SHORT.test(w.text) ? (waits && ONE.test(b) ? 0.8 : 3) : FLAT.has(b) ? 1 : 0) - (next - w.t < 320 ? 1 : 0)
       all.push({ i, k, b, t: w.t, score: last && ends ? 10 + (isSmall(w.text) ? 0 : 1) : score, end: last && ends })
     })
   })
   const hits = []
   all.sort((a, b) => b.score - a.score || a.t - b.t)
-  for (const [least, rest] of [[2, REST], [0.7, QUIET]]) for (const w of all) {
+  for (const [least, rest] of [[1.6, REST], [0.6, QUIET]]) for (const w of all) {
     if (w.score < least || hits.some((h) => Math.abs(h.t - w.t) < (!w.end && h.b === w.b ? AGAIN : rest))) continue
     hits.push(w)
     out[w.i][w.k] = w.end ? 2 : 1

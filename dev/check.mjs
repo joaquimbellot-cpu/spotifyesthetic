@@ -620,7 +620,11 @@ const CHECKS = {
     // A song full of strong words: only some of them hit, never two close together.
     const loud = buildSong(Array.from({ length: 40 }, (_, k) => ({ time: k * 3000, text: ['Love is a fire burning forever', 'Oh yeah yeah', 'I will never cry alone', 'Dream of heaven tonight'][k % 4] })))
     const hits = strengths(loud).flatMap((l, i) => l.flatMap((x, k) => (x ? [[loud[i].words[k].t, loud[i].words[k].text]] : [])))
-    is('but not too many of them', [hits.length, Math.min(...hits.slice(1).map((h, n) => h[0] - hits[n][0]))], ([n, gap]) => n >= 6 && n <= 17 && gap >= 7000)
+    is('but not too many of them', [hits.length, Math.min(...hits.slice(1).map((h, n) => h[0] - hits[n][0]))], ([n, gap]) => n >= 6 && n <= 24 && gap >= 5000)
+    // The same plain words, once sung evenly and once with a small breath after "table".
+    const sung = (breath) => buildSong(Array.from({ length: 12 }, (_, i) => ({ time: i * 4000, end: i * 4000 + 2900 + breath * (i === 6), at: [0, 400, 850, 1200, 1700, 2150, 2550].map((t, k) => t + (i === 6 && k > 1 ? breath : 0)), text: 'put table round and green lamps there' })))
+    const table = (breath) => strengths(sung(breath))[6][1]
+    is('a word hits right before a small pause that is long for the song', [table(0), table(450)], [0, 1])
     is('and never a yeah', hits.filter((h) => /^(oh|yeah)$/i.test(h[1])), [])
     is('Constellation has a nearly black sky', luminance(lookFor(STYLES.find((x) => x.id === 'stars'), {}, null).colour), (x) => x < 0.002)
 
@@ -675,14 +679,17 @@ const CHECKS = {
     }
     const deep = async () => {
       const { page, errors, close } = await open({ lines, paused: true, position: 3000, settings: { mode: 'lyr', lyStyle: 'deep', video: false } })
-      const size = async (ms) => { await go(page, ms); await sleep(500); return page.evaluate(() => { const w = document.querySelector('.lystage .grp:last-child'), on = [...w.querySelectorAll('.wd.on')].at(-1); return [on.textContent, w.className, Math.round(parseFloat(getComputedStyle(w).fontSize)), getComputedStyle(w).color] }) }
+      const size = async (ms) => { await go(page, ms); await sleep(500); return page.evaluate(() => { const w = document.querySelector('.lystage .grp:last-child'), on = [...w.querySelectorAll('.wd.on')].at(-1); return [on.textContent, w.className, Math.round(parseFloat(getComputedStyle(on).fontSize)), getComputedStyle(on).color] }) }
       await page.waitForSelector('#lyr .wd')
       const plain = await size(4100), verse = await size(12700)
-      is('Tunnel: the last word of a verse is far bigger, in the highlight colour', [plain, verse], ([a, b]) => a[0] === 'table' && a[1] === 'grp' && b[0] === 'along' && b[1] === 'grp hit h2' && b[2] > a[2] * 1.7 && a[3] !== b[3])
-      // Nothing jumps around: the words being sung are always in the middle.
+      is('Tunnel: the last word of a verse is far bigger, in the highlight colour', [plain, verse], ([a, b]) => a[0] === 'table' && a[1] === 'grp' && b[0] === 'along' && b[1] === 'grp end' && b[2] > a[2] * 1.7 && a[3] !== b[3])
+      // Nothing jumps around: one phrase at a time, always in the middle.
       const mid = []
-      for (let ms = 600; ms < 13000; ms += 900) { await go(page, ms); await sleep(60); mid.push(await page.evaluate(() => { const b = document.querySelector('.lystage .grp:last-child')?.style.transform; return !b || b.includes('* 0),calc(var(--u) * 0),') || b.replace(/\s/g, '').includes('*0.0),calc(var(--u)*0.0)') })) }
-      is('the words being sung stay in the middle', mid.filter((x) => !x), [])
+      for (let ms = 600; ms < 13000; ms += 1100) {
+        await go(page, ms); await sleep(700)
+        mid.push(...await page.evaluate(() => [...document.querySelectorAll('.lystage .grp')].filter((e) => getComputedStyle(e).opacity > 0).map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left + b.width / 2 - innerWidth / 2), Math.round(b.top + b.height / 2 - innerHeight / 2)].join() })))
+      }
+      is('the words being sung stay in the middle, by themselves', [mid.length <= 12, [...new Set(mid)]], [true, ['0,0']])
       is('no errors in Tunnel', errors, [])
       await close()
     }

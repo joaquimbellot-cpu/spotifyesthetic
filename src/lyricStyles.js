@@ -19,7 +19,7 @@ export const STYLES = [
   { id: 'type', name: 'Typewriter', about: 'Typed letter by letter on a dark page', bg: 'black', early: true, lead: 40, tile: 190, font: '"Special Elite"' },
   { id: 'neon', name: 'Neon', about: 'Glass tubes that flicker on, with a soft light moving around the screen', bg: 'black', early: true, lead: 90, tile: 135, font: '"Tilt Neon"' },
   { id: 'stars', name: 'Constellation', about: 'Each line is drawn from star to star, in the dark with a few faint stars', bg: 'night', max: 7, lead: 120, tile: 155, font: '"Josefin Sans"' },
-  { id: 'deep', name: 'Tunnel', about: 'Words come in and sink away, and now and then a strong one hits', bg: 'deep', lead: 110, font: '"Big Shoulders Display"' },
+  { id: 'deep', name: 'Tunnel', about: 'One short phrase at a time, and now and then a word grows', bg: 'deep', lead: 110, font: '"Big Shoulders Display"' },
 ]
 export const styleOf = (id) => STYLES.find((s) => s.id === id) || STYLES[0]
 
