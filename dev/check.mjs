@@ -620,7 +620,11 @@ const CHECKS = {
     // A song full of strong words: only some of them hit, never two close together.
     const loud = buildSong(Array.from({ length: 40 }, (_, k) => ({ time: k * 3000, text: ['Love is a fire burning forever', 'Oh yeah yeah', 'I will never cry alone', 'Dream of heaven tonight'][k % 4] })))
     const hits = strengths(loud).flatMap((l, i) => l.flatMap((x, k) => (x ? [[loud[i].words[k].t, loud[i].words[k].text]] : [])))
-    is('but not too many of them', [hits.length, Math.min(...hits.slice(1).map((h, n) => h[0] - hits[n][0]))], ([n, gap]) => n >= 6 && n <= 17 && gap >= 7000)
+    is('but not too many of them', [hits.length, Math.min(...hits.slice(1).map((h, n) => h[0] - hits[n][0]))], ([n, gap]) => n >= 6 && n <= 24 && gap >= 5000)
+    // The same plain words, once sung evenly and once with a small breath after "table".
+    const sung = (breath) => buildSong(Array.from({ length: 12 }, (_, i) => ({ time: i * 4000, end: i * 4000 + 2900 + breath * (i === 6), at: [0, 400, 850, 1200, 1700, 2150, 2550].map((t, k) => t + (i === 6 && k > 1 ? breath : 0)), text: 'put table round and green lamps there' })))
+    const table = (breath) => strengths(sung(breath))[6][1]
+    is('a word hits right before a small pause that is long for the song', [table(0), table(450)], [0, 1])
     is('and never a yeah', hits.filter((h) => /^(oh|yeah)$/i.test(h[1])), [])
     is('Constellation has a nearly black sky', luminance(lookFor(STYLES.find((x) => x.id === 'stars'), {}, null).colour), (x) => x < 0.002)
 
