@@ -224,25 +224,19 @@
 
 /* Tunnel */
 .ls-deep{--own:"Big Shoulders Display";--ownw:700}
-.ls-deep .frame:has(.wd){display:block;perspective:calc(var(--u) * 60);inset:0}
-.ls-deep .grp{position:absolute;left:50%;top:50%;max-width:none;white-space:nowrap;font-family:var(--font,"Big Shoulders Display"),Impact,sans-serif;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,uppercase);line-height:1;font-size:min(calc(var(--u) * 11),calc(80cqw / var(--n) / var(--wide,.5)));transition:transform .7s cubic-bezier(.12,.7,.2,1),opacity .3s ease-out}
-/* will-change: drawn once at its own size, not at the size it comes in from (that took 70 MB) */
-.ls-deep .wd,.ls-deep .hit em{will-change:transform}
-/* the words that are next are there already, faintly: one picture for all of them */
-.ls-deep .wd{opacity:.17;animation:lsIn .3s ease-out both}
-.ls-deep .wd.on{animation:lsFly .32s cubic-bezier(.2,.7,.25,1) both}
+.ls-deep .frame:has(.wd){display:block;inset:0}
+/* --n: the letters of its longest word, --m: all of them; at most three rows */
+.ls-deep .grp{position:absolute;left:50%;top:50%;width:max-content;max-width:86cqw;transform:translate(-50%,-50%);text-align:center;text-wrap:balance;font-family:var(--font,"Big Shoulders Display"),Impact,sans-serif;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,uppercase);line-height:1.04;font-size:min(calc(var(--u) * 9.5),calc(80cqw / var(--n) / var(--wide,.5)),calc(190cqw / var(--m) / var(--wide,.5)));transition:transform .8s cubic-bezier(.3,.5,.3,1),opacity .22s ease-out}
+/* the one before sinks away */
+.ls-deep .grp.gone{transform:translate(-50%,-50%) translateY(calc(var(--u) * -7)) scale(.72);opacity:0}
+/* the words that are next are there already, faintly */
+.ls-deep .wd{opacity:.16;transition:opacity .38s ease-out;animation:lsIn .4s ease-out}
+.ls-deep .wd.on{opacity:1}
 .ls-deep.quiet .grp{opacity:0!important}
-@keyframes lsFly{from{opacity:.17;transform:scale(1.1)}}
-/* h1 a strong word, h2 the last one of a verse */
-.ls-deep .hit{color:var(--k);font-size:min(calc(var(--u) * var(--big)),calc(84cqw / var(--n) / var(--wide,.5)))}
-.ls-deep .h1{--big:18}.ls-deep .h2{--big:25}
-.ls-deep .hit .wd.on{text-shadow:0 0 .22em color-mix(in srgb,var(--k) 30%,transparent);animation:lsHit .5s cubic-bezier(.2,.7,.3,1) both,lsCreep 4s .4s linear both}
-/* its outline drifts past you */
-.ls-deep .hit em{position:absolute;inset:0;font-style:inherit;opacity:0;animation:lsEcho 1.1s calc(.08s + var(--j) * .18s) cubic-bezier(.1,.6,.4,1) both}
-.ls-deep .hit em::before{content:attr(data-w);color:transparent;-webkit-text-stroke:.014em var(--k)}
-@keyframes lsHit{0%{opacity:0;transform:scale(1.38)}55%{opacity:1;transform:scale(.98)}}
-@keyframes lsCreep{to{scale:1.05}}
-@keyframes lsEcho{0%{opacity:0;transform:scale(1)}18%{opacity:.5}to{opacity:0;transform:scale(1.55)}}
+/* a strong word grows to its size where it stands */
+.ls-deep .hit{color:var(--k);font-size:1.5em;line-height:.92;transform:scale(.68);transform-origin:50% 82%;transition:opacity .3s ease-out,transform .6s cubic-bezier(.2,1.25,.4,1)}
+.ls-deep .hit.on{transform:none}
+.ls-deep .end{font-size:min(calc(var(--u) * 13.5),calc(56cqw / var(--n) / var(--wide,.5)))}
 
 @media(prefers-reduced-motion:reduce){
   .ls *,.ls *::before,.ls *::after{animation:none!important;transition:none!important}
