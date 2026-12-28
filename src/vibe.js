@@ -9,6 +9,7 @@
 //   - the artist's genres, when Spotify still returns them (it often doesn't)
 //   - a few words in the song title
 // Everything here runs once per song, never per frame.
+import { rgbToHsl } from './lyricStyles.js'
 import { api } from './spotify/api.js'
 
 export const VIBES = {
@@ -112,16 +113,6 @@ export function readArt(url) {
     img.onerror = () => resolve(null)
     img.src = url
   })
-}
-
-export function rgbToHsl(r, g, b) {
-  r /= 255; g /= 255; b /= 255
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2
-  if (max === min) return [0, 0, l]
-  const d = max - min
-  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4
-  return [h * 60, s, l]
 }
 
 export function artStats(d) {

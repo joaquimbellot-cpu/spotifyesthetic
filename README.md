@@ -10,6 +10,8 @@ Press **L** (or **/**) to open your library: search songs, artists, albums and p
 
 In Aesthetic mode the buttons at the top (**Lyrics**, **Focus**, **Style**) disappear after a few seconds. Move the mouse to the top of the screen to see them; their keys always work.
 
+Without a music video, the background takes the album cover's colours: strongest at the edges of the screen, and fading into the middle. A black and white cover has no colours to give, so it borrows your clock colour (**Style → Clock colour**), or a soft blue if your clock is white.
+
 Click the album cover and it grows into the whole background, like on a phone's lock screen. Click the middle of the screen or press **Esc** to make it small again.
 
 The songs at the side of Aesthetic mode float. Leave them alone and they shrink to a few round covers around the song that's playing; move the mouse to the left edge of the screen and they grow back. Press **H** (or the **✕** above them) to take them away completely, and **H** or **Songs** at the top to bring them back. If you'd rather have them big all the time, switch off **Style → Make them small when I'm not using them**.
@@ -23,7 +25,7 @@ Press **S** there (or **Lyric style**) to choose how the words are shown, with t
 - **Style**: Edit, Poster, Karaoke, Wall, Messages, Typewriter, Neon, Constellation and Tunnel. **Match each song** picks the one that suits the song's mood.
   - In **Messages** each line arrives as a text message and its words light up as they're sung. Now and then a word gets a small reaction, and about once a minute something drifts by: a few dollars when they sing about money, petals for flowers. It knows words in English, Spanish, French, Portuguese, Italian and German.
   - In **Neon** a soft glow in the song's colours goes all the way around the screen. The colours slowly turn, and it swells a little on the strong words.
-  - In **Tunnel** a strong word, or the last one of a verse, hits harder than the others: about every ten seconds, and best of all right before a small pause in the singing.
+  - In **Tunnel** a strong word, or the last one of a verse, hits harder than the others: about every ten seconds, and best of all right before a small pause in the singing. When a line sets two opposites against each other ("it felt so **wrong**, and then so **right**"), the first one hits in a second colour and waits for the other, and they light up together.
 - **Text**: size, font and capitals.
 - **Colours**: the words, the highlighted word and the background (the album cover, a colour, black, or the music video if you've added a YouTube key). On **Auto** they come from the album cover.
 - **Timing**: the words follow the sound itself and come 0.2 seconds early, just before they are sung, which is easier to follow. Move them earlier or later, for this song or for all of them, and keep the computer's screen on while music plays.
