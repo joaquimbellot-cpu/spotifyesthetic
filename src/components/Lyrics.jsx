@@ -141,7 +141,7 @@ export function Lyrics({ p, edit, offsetMs = 0, vibeOn = true }) {
   const autoNow = auto && auto.uri === p.track?.uri ? auto.vibe : null
   const vibe = vibeOn ? (pick || auto?.vibe || null) : null
   const colors = vibe ? vibeColors(vibe, auto?.art) : null
-  const vstyle = colors ? { '--ly-main': colors.main, '--ly-key': colors.key, '--ly-glow': colors.glow, '--ly-dim': colors.dim } : undefined
+  const vstyle = colors ? { '--ly-main0': colors.main, '--ly-key0': colors.key, '--ly-glow': colors.glow, '--ly-dim': colors.dim } : undefined
   const cls = `lyrics${edit ? ' edit' : ''}${vibe ? ` vb v-${vibe}` : ''}`
   const tag = p.track && (
     <VibeTag uri={p.track.uri} auto={autoNow} pick={pick} vibes={vibeOn} nudge={nudge}
