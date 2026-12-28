@@ -123,6 +123,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // commands go straight to it instead of through the Web API.
   const [sdkActive, setSdkActive] = useState(false)
   const [s, setS] = useState(() => ({ track: null, upcoming: null, paused: true, position: 0, at: Date.now(), volume: savedVolume(), device: null, context: null, shuffle: false, repeat: 'off' }))
+  // What you last chose to play yourself, as opposed to what came by itself.
+  const [chosen, setChosen] = useState(null) // { context, uri }
   const playerRef = useRef(null)
   const deviceRef = useRef(null)
   // The device id once Spotify lists it (commands sent before that get a 404).
@@ -566,23 +568,23 @@ export function usePlayer(output, { fallbackContext } = {}) {
 
   const controls = {
     playContext: (contextUri, offsetUri) => run(async () => {
-      wake(); wantPlay()
+      wake(); wantPlay(); setChosen({ context: contextUri, uri: offsetUri })
       await startPlaying({ contextUri, offsetUri })
     }),
     playUris: (uris, offsetUri) => run(async () => {
-      wake(); wantPlay()
+      wake(); wantPlay(); setChosen({ context: null, uri: offsetUri })
       await send((id) => sp.play({ deviceId: id, uris, offsetUri }))
     }),
     // One song: play it from its album, so the music carries on after it
     // (on its own it would play once and stop).
     playTrack: (uri, albumUri) => run(async () => {
-      wake(); wantPlay()
+      wake(); wantPlay(); setChosen({ context: albumUri || null, uri })
       const ctx = albumUri || await sp.getTrack(uri.split(':')[2]).then((t) => t?.album?.uri).catch(() => null)
       if (ctx) await startPlaying({ contextUri: ctx, offsetUri: uri }, [uri])
       else await send((id) => sp.play({ deviceId: id, uris: [uri] }))
     }),
     shuffleContext: (contextUri, total = 0) => run(async () => {
-      wake(); wantPlay()
+      wake(); wantPlay(); setChosen({ context: contextUri })
       await send((id) => sp.play({ deviceId: id, contextUri, offsetPosition: total > 1 ? Math.floor(Math.random() * total) : undefined }))
       await sp.setShuffle(true).catch(() => {})
     }),
@@ -603,7 +605,10 @@ export function usePlayer(output, { fallbackContext } = {}) {
         try { return await sp.transfer(id, true) } catch (e) {
           // ...or, if it has nothing to carry on with, start the selected playlist.
           if (!isDeviceMissing(e) || !fallbackRef.current) throw e
-          return sp.play({ deviceId: id, contextUri: fallbackRef.current })
+          // (Liked Songs has no address of its own: it gives its songs)
+          const from = typeof fallbackRef.current === 'function' ? { uris: await fallbackRef.current() } : { contextUri: fallbackRef.current }
+          if (from.uris?.length === 0) throw e
+          return sp.play({ deviceId: id, ...from })
         }
       })
     }),
@@ -664,5 +669,5 @@ export function usePlayer(output, { fallbackContext } = {}) {
     return Math.min(p, s.track.duration)
   }
 
-  return { ...s, local, deviceId, connection, sdkError, inAppFailed, clearError: () => setSdkError(null), positionNow, refresh, ...controls }
+  return { ...s, chosen, local, deviceId, connection, sdkError, inAppFailed, clearError: () => setSdkError(null), positionNow, refresh, ...controls }
 }

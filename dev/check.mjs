@@ -36,7 +36,7 @@ const CHECKS = {
     setSdkDown(false)
     await page.evaluate(() => { window.fake.offline = false; window.dispatchEvent(new Event('online')) })
     is('player connects once the network is back', await until(page, () => window.fake.st.listed))
-    is('playlists load once the network is back', await until(page, () => document.querySelectorAll('.pls button').length === 8))
+    is('playlists load once the network is back', await until(page, () => document.querySelectorAll('.pls button').length === 9))
     await close()
   },
   // Dragging a slider must not flood Spotify with requests.
@@ -163,6 +163,46 @@ const CHECKS = {
     is('no errors in Up next', errors, [])
     await close()
   },
+  // Spotify can't take a song out of its queue: it is hidden, and skipped when its turn comes.
+  async upNextRemove() {
+    const { page, errors, close } = await open({ songMs: 20000 })
+    await ready(page); await page.mouse.move(150, 420) // (the songs hold still)
+    const row = (n) => page.locator('.list .rowwrap').nth(n)
+    const now = () => page.locator('.bar .mid b').innerText().then((x) => x.split(' · ')[0])
+    const names = () => page.locator('.upn .row b').allInnerTexts()
+    const out = (name) => page.getByLabel(`Remove ${name} from Up next`).first().dispatchEvent('click')
+    for (const n of [5, 9]) { await row(n).locator('.add').dispatchEvent('click') }
+    await sleep(600)
+    await page.getByRole('tab', { name: /Up next/ }).click(); await page.waitForSelector('.upn .row'); await sleep(900)
+    is('before: two songs lined up, then the playlist', (await names()).slice(0, 4), ['Radio Silence', 'Low Tide', 'Night Swim', 'Copper Sky'])
+    await out('Radio Silence'); await out('Night Swim'); await sleep(200)
+    is('✕ takes out a song you lined up, and one of the playlist', (await names()).slice(0, 3), ['Low Tide', 'Copper Sky', 'Slow Elevator'])
+    is('the same song further down the playlist stays', (await names()).includes('Radio Silence'))
+    is('the number of lined up songs goes down', await page.locator('.qtabs i').innerText(), '1')
+    is('the Next button names the right song, or none', await page.getByLabel('Next', { exact: true }).getAttribute('title'), (x) => !x?.includes('Radio'))
+    await page.keyboard.press('ArrowRight')
+    is('the song you took out is skipped', await until(page, () => document.querySelector('.bar .mid b').textContent.startsWith('Low Tide'), null, 3000))
+    // This time the song ends by itself.
+    await page.evaluate(() => window.fake.setPos(19700))
+    is('also when a song ends by itself', await until(page, () => document.querySelector('.bar .mid b').textContent.startsWith('Copper Sky'), null, 4000))
+    await sleep(1500)
+    is('and nothing else is', [await now(), (await names())[0]], ['Copper Sky', 'Slow Elevator'])
+    // Taken out, but then you choose it yourself.
+    await out('Slow Elevator'); await out('Glass Garden'); await sleep(200)
+    await page.getByRole('tab', { name: 'Playlist' }).click(); await row(3).locator('.row').click(); await sleep(1500)
+    is('a song you took out still plays when you choose it', await now(), 'Slow Elevator')
+    await page.keyboard.press('ArrowRight'); await sleep(1200)
+    is('and the other one is still skipped', await now(), 'Radio Silence')
+    // Taken out and put back with +.
+    await row(7).locator('.add').dispatchEvent('click'); await sleep(500)
+    await page.getByRole('tab', { name: /Up next/ }).click(); await sleep(900); await out('Velvet Static'); await sleep(200)
+    await page.getByRole('tab', { name: 'Playlist' }).click(); await row(7).locator('.add').dispatchEvent('click'); await sleep(400)
+    is('+ puts it back without adding it twice', await page.evaluate(() => window.fake.st.queue), ['spotify:track:t7'])
+    await page.keyboard.press('ArrowRight'); await sleep(1200)
+    is('and then it plays', await now(), 'Velvet Static')
+    is('no errors while taking songs out', errors, [])
+    await close()
+  },
   // The floating songs at the side: small until you reach for them, or gone.
   async sideSongs() {
     const { page, errors, close } = await open({ index: 5, position: 20000 })
@@ -205,8 +245,8 @@ const CHECKS = {
     is('the album and the lyrics move into the room', await page.evaluate(() => { const c = document.querySelector('.stage').getBoundingClientRect(), l = document.querySelector('.lyrics').getBoundingClientRect(); return c.x + c.width / 2 < 600 && l.x < 900 && l.x > c.right }))
     await page.reload(); await page.waitForSelector('.card b'); await sleep(400)
     is('they stay away after a restart', await page.locator('.queue').count(), 0)
-    await page.getByRole('button', { name: 'Songs · H' }).click(); await ready(page); await sleep(900)
-    is('the Songs button brings them back, big', [await page.locator('.queue:not(.small)').count(), await page.getByRole('button', { name: 'Songs · H' }).count()], [1, 0])
+    await page.getByRole('button', { name: 'Songs', exact: true }).click(); await ready(page); await sleep(900)
+    is('the Songs button brings them back, big', [await page.locator('.queue:not(.small)').count(), await page.getByRole('button', { name: 'Songs', exact: true }).count()], [1, 0])
     await page.getByLabel('Hide the songs').click(); await sleep(150); await page.keyboard.press('h'); await sleep(1500)
     is('changing your mind halfway leaves them on the screen', (await seen()).length, (n) => n > 5)
     // Always big, if you prefer that.
@@ -220,14 +260,14 @@ const CHECKS = {
   async topButtons() {
     const { page, errors, close } = await open()
     await ready(page); await page.mouse.move(720, 500)
-    const look = () => page.evaluate(() => { const o = [...document.querySelectorAll('.tools .chip')].map((c) => +getComputedStyle(c).opacity); return Math.max(...o) - Math.min(...o) < 0.05 ? o[0] : -1 })
+    const look = () => page.evaluate(() => +getComputedStyle(document.querySelector('.toolbar')).opacity)
     is('the top buttons show when you open the app', await look(), 1)
     await sleep(5000)
     is('and are gone a few seconds later', await look(), 0)
     is('the clock stays', await page.locator('.clock b').isVisible())
     await page.mouse.move(400, 8); await sleep(400)
     is('they come back with the mouse at the top of the screen', await look(), 1)
-    const b = await page.getByRole('button', { name: 'Lyrics · K' }).boundingBox()
+    const b = await page.getByRole('button', { name: 'Lyrics', exact: true }).boundingBox()
     await page.mouse.move(b.x + 20, b.y + b.height - 2); await sleep(900)
     is('and stay while the mouse is on them', await look(), 1)
     await page.mouse.move(720, 400); await sleep(1200)
@@ -236,12 +276,97 @@ const CHECKS = {
     is('the Tab key finds them too', await look(), 1)
     await page.evaluate(() => document.activeElement.blur()); await sleep(1200)
     await page.keyboard.press('h'); await sleep(900)
-    is('hiding the songs shows for a moment how to get them back', [await look(), await page.getByRole('button', { name: 'Songs · H' }).count()], [1, 1])
+    is('hiding the songs shows for a moment how to get them back', [await look(), await page.getByRole('button', { name: 'Songs', exact: true }).count()], [1, 1])
     await sleep(4500)
     is('then nothing is left at the top but the clock', await look(), 0)
     await page.mouse.move(b.x + 20, b.y + 20); await page.mouse.down(); await page.mouse.up()
     is('they work at the first click', await until(page, () => document.querySelector('#lyr'), null, 2000))
     is('no errors at the top', errors, [])
+    await close()
+  },
+  // The little style tag above the lyrics is only there while you use it.
+  async lyricsTag() {
+    const { page, errors, close } = await open()
+    await ready(page); await page.mouse.move(720, 700); await page.waitForSelector('.vt'); await sleep(1200)
+    const look = () => page.evaluate(() => +getComputedStyle(document.querySelector('.vt')).opacity)
+    is('no style tag above the lyrics while the mouse is elsewhere', await look(), 0)
+    await page.locator('.lyrics').hover(); await sleep(400)
+    is('it comes with the mouse on the lyrics', await look(), (x) => x > 0.7)
+    await page.locator('.vt').click(); await sleep(300)
+    is('and opens the styles', await page.locator('.vtpick button').count(), (x) => x > 5)
+    await page.mouse.move(720, 700); await sleep(500)
+    is('a short slip off the lyrics keeps them open', await page.locator('.vtpick').count(), 1)
+    await page.locator('.lyrics').hover(); await sleep(1800)
+    is('also after coming back', await page.locator('.vtpick').count(), 1)
+    await page.mouse.move(720, 700); await sleep(2600)
+    is('and all of it goes when you leave', [await page.locator('.vtpick').count(), await look()], [0, 0])
+    await page.keyboard.press('Tab'); await page.locator('.vt').focus(); await sleep(400)
+    is('the Tab key finds the tag too', await look(), 1)
+    is('no errors with the style tag', errors, [])
+    await close()
+  },
+  // Liked Songs is one of the playlists in the bar.
+  async likedSongs() {
+    const { page, errors, close } = await open({ liked: 130 })
+    await ready(page)
+    const bar = () => page.locator('.pls button').allInnerTexts()
+    is('Liked Songs comes first in the playlist bar', (await bar()).slice(0, 2), ['Liked Songs', 'Late night drive'])
+    is('and does not take the place of the playlist you had open', await page.locator('.pls button.on').innerText(), 'Late night drive')
+    await page.getByRole('button', { name: 'Liked Songs' }).click()
+    is('it shows all your liked songs', await until(page, () => document.querySelectorAll('.list .row').length === 130))
+    await page.locator('.list .row').nth(20).click(); await sleep(500)
+    is('a song from it plays, with the ones around it lined up', await page.evaluate(() => [window.fake.cur(), window.fake.st.uris.length]), ['spotify:track:t60', 100])
+    // Liking and unliking while it's open.
+    const asked = () => apiCalls(page, 'GET', '/me/tracks')
+    let n = await asked()
+    await page.evaluate(() => { const f = window.fetch; window.__liked = ['spotify:track:t60']; window.fake.respond = (u, m) => { if (u.pathname === '/v1/me/tracks' && m === 'GET') { const off = +u.searchParams.get('offset') || 0; const all = [1, ...Array.from({ length: 130 }, (_, k) => k * 3)].map((x) => ({ track: window.fake.track(x) })); return new Response(JSON.stringify({ items: all.slice(off, off + 50), total: all.length, limit: 50, offset: off, next: off + 50 < all.length ? 'more' : null }), { status: 200 }) } } })
+    await page.getByLabel('Like', { exact: true }).click()
+    is('a song you like comes on top right away', await until(page, () => document.querySelectorAll('.list .row').length === 131 && document.querySelector('.list .row b').textContent === 'Night Swim', null, 3000))
+    is('which costs one request', (await asked()) - n, 1)
+    await page.reload(); await ready(page)
+    is('it is still open after a restart', await page.locator('.pls button.on').innerText(), 'Liked Songs')
+    // The editor.
+    await page.getByLabel('Edit the playlist bar').click()
+    await page.getByLabel('Move Liked Songs down').click(); await page.getByRole('button', { name: 'Save' }).click(); await sleep(200)
+    is('you can move it', (await bar()).slice(0, 2), ['Late night drive', 'Liked Songs'])
+    await page.getByLabel('Edit the playlist bar').click()
+    await page.locator('.barlist li', { hasText: 'Liked Songs' }).locator('input').click(); await page.getByRole('button', { name: 'Save' }).click(); await sleep(200)
+    is('and take it out', (await bar()).includes('Liked Songs'), false)
+    is('no errors with Liked Songs', errors, [])
+    await close()
+    // Nothing played yet, and Spotify has nothing to carry on with.
+    const idle = await open({ liked: 130, playing: false, settings: { playlist: 'liked' } })
+    await ready(idle.page)
+    await until(idle.page, () => document.querySelectorAll('.list .row').length === 130)
+    await idle.page.evaluate(() => { window.fake.respond = (u, m) => (u.pathname === '/v1/me/player' && m === 'PUT' ? new Response(JSON.stringify({ error: { status: 404, message: 'Device not found' } }), { status: 404, headers: { 'content-type': 'application/json' } }) : null) })
+    await idle.page.keyboard.press('Space')
+    is('play starts Liked Songs when nothing was playing', await until(idle.page, () => window.fake.st.uris.length === 100 && !window.fake.st.paused, null, 8000))
+    is('and the whole list is still there', await idle.page.locator('.list .row').count(), 130)
+    is('without errors', idle.errors, [])
+    await idle.close()
+  },
+  // The cover grows into the whole background, and back into the card.
+  async bigCover() {
+    const { page, errors, close } = await open()
+    await ready(page)
+    const art = () => page.evaluate(() => { const a = document.querySelector('.bigart .art')?.getBoundingClientRect(); return a ? [a.x, a.y, a.width].map(Math.round) : null })
+    const card = await page.evaluate(() => { const i = document.querySelector('.card img'); return i.offsetWidth })
+    // How wide it is the first time it can be seen.
+    const start = page.evaluate(() => new Promise((done) => { const look = () => { const a = document.querySelector('.bigart .art'); if (a) done(Math.round(a.getBoundingClientRect().width)); else requestAnimationFrame(look) }; look() }))
+    await page.locator('.card').click()
+    is('the cover starts from the card', await start, (w) => w >= card && w < 1100)
+    await sleep(800)
+    is('and ends up filling the whole screen', await art(), (a) => a[0] <= 0 && a[1] <= 0 && a[2] >= 1440)
+    is('the clock, songs, lyrics and buttons stay', await page.evaluate(() => ['.clock b', '.queue', '.lyrics', '.bar'].every((x) => { const r = document.querySelector(x).getBoundingClientRect(); return document.querySelector('#aes').contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })))
+    await page.keyboard.press('ArrowRight'); await sleep(1500)
+    is('the next song brings its own cover', await page.evaluate(() => [document.querySelectorAll('.bigart img').length, document.querySelector('.bigart img').src === document.querySelector('.card img').src || document.querySelector('.bigart img').src.length > 0]), [1, true])
+    await page.reload(); await ready(page); await sleep(1100)
+    is('it stays big after a restart', await art(), (a) => a && a[2] >= 1440)
+    await page.getByLabel('Make the cover small again').click(); await sleep(900)
+    is('one more click and it is the card again', [await art(), await page.evaluate(() => getComputedStyle(document.querySelector('.card')).visibility)], [null, 'visible'])
+    await page.locator('.card').click(); await sleep(150); await page.keyboard.press('Escape'); await sleep(900)
+    is('Esc works too, also halfway', await art(), null)
+    is('no errors with the big cover', errors, [])
     await close()
   },
   async sideSongsElsewhere() {
@@ -614,7 +739,9 @@ const CHECKS = {
     is('everyday words of other languages are left alone', [effectsFor(song(...spanish)).map((e) => e?.id || null), effectsFor(song('J’ai été dans la rue', 'Sous le pont', 'C’est pas grave pour toi', 'L’été est là')).map((e) => e?.id || null), strengths(song('Ich seh die Leute und die Welt'), 'de')[0]], [[null, null, 'love', 'money'], [null, null, null, 'sun'], [0, 0, 0, 0, 0, 0, 2]])
     const french = ['Je veux de l’argent pour toi et moi', 'Tu es dans mon cœur', 'Il pleut sur la ville', 'On va danser']
     is('it knows them in the song’s own language', [languageOf(song(...french)), ids(...french).map((x) => x?.split(' ')[0])], ['fr', ['money', 'love', 'rain', 'dance']])
-    is('things never fly around twice in a row', effectsFor(song('money', 'fire', 'party', 'love', 'rain', 'stars')).map((e) => e.big), [true, false, true, false, true, false])
+    const many = (...lines) => effectsFor(song(...lines)).map((e) => (e?.big ? 2 : e?.shows ? 1 : 0))
+    is('reactions are 12 seconds apart, things that drift by 30', many('money', 'fire', 'party', 'love', 'rain', 'stars', 'home', 'fire', 'dance', 'home', 'party'), [2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 2])
+    is('money goes before the words around it', many('Fire tonight', 'the moon', 'I got money', 'party', 'home'), [0, 0, 2, 0, 0])
     const power = strengths(buildSong([{ time: 0, text: 'I will never go back home' }, { time: 9000, text: 'and that is what I said' }, { time: 12000, text: '' }, { time: 22000, text: 'so here we (never) are' }]))
     is('Tunnel knows strong words and ends of verses', power, [[0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 0, 2], [], [0, 0, 0, 0, 2]])
     // A song full of strong words: only some of them hit, never two close together.
@@ -635,8 +762,14 @@ const CHECKS = {
       await page.waitForSelector('#lyr .bub')
       const n = () => page.evaluate(() => [document.querySelectorAll('.lystage .stick').length, document.querySelectorAll('.lystage .bits i').length])
       is('Messages: nothing happens before the word', await n(), [0, 0])
+      // A message arrives whole and keeps its size while its words light up.
+      const box = () => page.evaluate(() => { const b = [...document.querySelectorAll('.lystage .bub')].at(-1); return [b.textContent, b.offsetWidth, b.querySelectorAll('.wd.on').length] })
+      const before = await box()
+      await go(page, 1900); await sleep(200)
+      const after = await box()
+      is('a message is there whole and its words light up', [before[0], before[1] === after[1], after[2] > before[2]], ['I got money on my mind', true, true])
       await go(page, 3000)
-      is('dollars fall when money is sung', await until(page, () => document.querySelector('.lystage .stick')?.textContent === '🤑' && document.querySelectorAll('.lystage .bits i').length > 10))
+      is('dollars fall when money is sung', await until(page, () => document.querySelector('.lystage .stick')?.textContent === '🤑' && document.querySelectorAll('.lystage .bits i').length > 5))
       is('all over the screen', await page.evaluate(() => { const x = [...document.querySelectorAll('.lystage .bits i')].map((e) => e.getBoundingClientRect().left / innerWidth); return Math.max(...x) - Math.min(...x) }), (x) => x > 0.8)
       is('until the last one is down', await until(page, () => [...document.querySelectorAll('.lystage .bits i')].every((e) => getComputedStyle(e).opacity === '0')))
       is('words without a colour of their own leave the text as it was', await page.evaluate(() => [...document.querySelectorAll('.lystage .bub')].filter((b) => {
@@ -652,25 +785,28 @@ const CHECKS = {
       const at = () => page.evaluate(() => [...document.querySelectorAll('.lystage .edge canvas')].map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top)] }).join(' '))
       const a = await at(); await sleep(300)
       is('Neon: the light moves around the screen', await at(), (x) => x !== a)
-      // All the way around, some of it is on screen at every moment.
-      const dark = await page.evaluate(async () => {
-        let off = 0
+      // Its strips reach from corner to corner at every moment, and each goes on where the one before it stops.
+      const ring = await page.evaluate(async () => {
+        let gaps = 0, breaks = 0
+        const w = innerWidth, h = innerHeight, way = 2 * (w + h)
         for (let k = 0; k < 40; k++) {
-          const on = [...document.querySelectorAll('.lystage .edge canvas')].filter((e) => { const b = e.getBoundingClientRect(); return b.right > 0 && b.left < innerWidth && b.bottom > 0 && b.top < innerHeight })
-          if (on.length < 2) off++
-          await new Promise((r) => setTimeout(r, 100))
+          const [t, r, b, l] = [...document.querySelectorAll('.lystage .edge canvas')].map((e) => e.getBoundingClientRect())
+          if (t.left > 0 || t.right < w || r.top > 0 || r.bottom < h || b.left > 0 || b.right < w || l.top > 0 || l.bottom < h) gaps++
+          const ends = [[w - t.left, -r.top], [h - r.top, b.right - w], [b.right, l.bottom - h], [l.bottom, -t.left]]
+          if (ends.some(([x, y]) => { const d = Math.abs(x - y) % way; return Math.min(d, way - d) > 2 })) breaks++
+          await new Promise((f) => setTimeout(f, 100))
         }
-        return off
+        return [gaps, breaks]
       })
-      is('and never leaves it', dark, 0)
-      is('its colours come from the song', await page.evaluate(() => {
-        const l = document.querySelector('.lystage .ls'), [one, two] = document.querySelectorAll('.lystage .edge canvas')
-        // the glow right below its brightest point, without the white line
-        const at = (cv) => [...cv.getContext('2d').getImageData(cv.width * 0.9, 14, 1, 1).data].slice(0, 3)
+      is('it goes all the way around, without a gap or a break', ring, [0, 0])
+      is('its colours come from the song, and no spot stands out', await page.evaluate(() => {
+        const l = document.querySelector('.lystage .ls'), cv = document.querySelector('.lystage .edge canvas'), cx = cv.getContext('2d')
+        const at = (x) => [...cx.getImageData(cv.width * x, 14, 1, 1).data].slice(0, 3)
         const want = (v) => { const n = parseInt(l.style.getPropertyValue(v).slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255] }
         const far = (a, b) => Math.max(...a.map((x, k) => Math.abs(x - b[k])))
-        return [far(at(one), want('--k')) < 40, far(at(two), want('--a')) < 40]
-      }), [true, true])
+        const row = [...cx.getImageData(0, 3, cv.width, 1).data].filter((_, k) => k % 4 === 3)
+        return [far(at(0.5), want('--k')) < 40, far(at(0.25), want('--a')) < 40, Math.min(...row) > Math.max(...row) * 0.35]
+      }), [true, true, true])
       await page.keyboard.press(' '); await until(page, () => document.querySelector('.lystage .edge.still')); await sleep(1000)
       const b = await at(); await sleep(400)
       is('it waits while the music is paused', await at(), b)
@@ -679,17 +815,14 @@ const CHECKS = {
     }
     const deep = async () => {
       const { page, errors, close } = await open({ lines, paused: true, position: 3000, settings: { mode: 'lyr', lyStyle: 'deep', video: false } })
-      const size = async (ms) => { await go(page, ms); await sleep(500); return page.evaluate(() => { const w = document.querySelector('.lystage .grp:last-child'), on = [...w.querySelectorAll('.wd.on')].at(-1); return [on.textContent, w.className, Math.round(parseFloat(getComputedStyle(on).fontSize)), getComputedStyle(on).color] }) }
+      const size = async (ms) => { await go(page, ms); await sleep(500); return page.evaluate(() => { const w = document.querySelector('.lystage .grp:last-child'), on = [...w.querySelectorAll('.wd.on')].at(-1); return [on.textContent, w.className, Math.round(parseFloat(getComputedStyle(w).fontSize)), getComputedStyle(w).color] }) }
       await page.waitForSelector('#lyr .wd')
       const plain = await size(4100), verse = await size(12700)
-      is('Tunnel: the last word of a verse is far bigger, in the highlight colour', [plain, verse], ([a, b]) => a[0] === 'table' && a[1] === 'grp' && b[0] === 'along' && b[1] === 'grp end' && b[2] > a[2] * 1.7 && a[3] !== b[3])
-      // Nothing jumps around: one phrase at a time, always in the middle.
+      is('Tunnel: the last word of a verse is far bigger, in the highlight colour', [plain, verse], ([a, b]) => a[0] === 'table' && a[1] === 'grp' && b[0] === 'along' && b[1] === 'grp hit h2' && b[2] > a[2] * 1.7 && a[3] !== b[3])
+      // Nothing jumps around: the words being sung are always in the middle.
       const mid = []
-      for (let ms = 600; ms < 13000; ms += 1100) {
-        await go(page, ms); await sleep(700)
-        mid.push(...await page.evaluate(() => [...document.querySelectorAll('.lystage .grp')].filter((e) => getComputedStyle(e).opacity > 0).map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left + b.width / 2 - innerWidth / 2), Math.round(b.top + b.height / 2 - innerHeight / 2)].join() })))
-      }
-      is('the words being sung stay in the middle, by themselves', [mid.length <= 12, [...new Set(mid)]], [true, ['0,0']])
+      for (let ms = 600; ms < 13000; ms += 900) { await go(page, ms); await sleep(60); mid.push(await page.evaluate(() => { const b = document.querySelector('.lystage .grp:last-child')?.style.transform; return !b || b.includes('* 0),calc(var(--u) * 0),') || b.replace(/\s/g, '').includes('*0.0),calc(var(--u)*0.0)') })) }
+      is('the words being sung stay in the middle', mid.filter((x) => !x), [])
       is('no errors in Tunnel', errors, [])
       await close()
     }

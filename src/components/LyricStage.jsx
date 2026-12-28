@@ -178,29 +178,30 @@ function Wall({ s, song, onSeek }) {
   )
 }
 
-// ---- Messages: lines as chat bubbles; the other person answers every so often,
-// and some words make something happen (effects.js) ----
+// ---- Messages: each line arrives as one message and its words light up as they
+// are sung. Now and then a word gets a little reaction, and once in a while
+// something drifts by as well (effects.js) ----
 function useSides(song) {
   return useMemo(() => {
     let me = false, n = 0
     return song.map((l, i) => {
       if (l.rest) { n = 9; return me }
-      if (i && (n >= 2 || (n === 1 && rnd(i) > 0.55))) { me = !me; n = 0 }
+      if (i && (n >= 3 || (n === 2 && rnd(i) > 0.5))) { me = !me; n = 0 }
       n++
       return me
     })
   }, [song])
 }
-const MANY = { rain: 16, float: 9, burst: 13, drip: 7, spark: 8, cross: 3 }
-// What flies around a message, or over the whole screen. It plays once.
+const MANY = { rain: 7, float: 3, drip: 3, spark: 4, cross: 1 }
+// What drifts around a message, or over the whole screen. It plays once.
 const Bits = memo(function Bits({ fx, seed }) {
-  const n = fx.move === 'cross' ? Math.min(MANY.cross, fx.bits.length) : MANY[fx.move]
+  const n = MANY[fx.move]
   return (
     <span className={`bits m-${fx.move}${/plane|rocket/.test(fx.id) ? ' up' : ''}`} aria-hidden="true">
       {Array.from({ length: n }, (_, j) => {
         const r = (x) => rnd(seed * 17 + j * 5 + x)
         const turn = ((j + 0.5) / n) * Math.PI * 2 + r(0.2)
-        return <i key={j} style={{ '--j': j, '--x': (((j + r(0.1)) / n) * 100).toFixed(1), '--dx': (Math.cos(turn) * (0.6 + r(0.3) * 0.6)).toFixed(2), '--dy': (Math.sin(turn) * (0.6 + r(0.4) * 0.6)).toFixed(2), '--s': (0.7 + r(0.5) * 0.7).toFixed(2), '--w': r(0.6).toFixed(2), '--r': `${Math.round((r(0.7) - 0.5) * 80)}deg` }}>{fx.bits[j % fx.bits.length]}</i>
+        return <i key={j} style={{ '--j': j, '--x': (((j + 0.2 + r(0.1) * 0.6) / n) * 100).toFixed(1), '--dx': (Math.cos(turn) * (0.6 + r(0.3) * 0.6)).toFixed(2), '--dy': (Math.sin(turn) * (0.6 + r(0.4) * 0.6)).toFixed(2), '--s': (0.75 + r(0.5) * 0.4).toFixed(2), '--w': r(0.6).toFixed(2), '--r': `${Math.round((r(0.7) - 0.5) * 40)}deg` }}>{fx.bits[j % fx.bits.length]}</i>
       })}
     </span>
   )
@@ -210,18 +211,20 @@ function Chat({ s, song }) {
   const sides = useSides(song)
   const effects = useMemo(() => effectsFor(song), [song])
   const ref = useRef(null)
-  const high = useRef(0)
+  const newest = useRef(null)
   const lines = []
-  for (let i = s.i; i >= 0 && lines.length < 9; i--) if (!song[i].rest) lines.unshift(i)
+  for (let i = s.i; i >= 0 && lines.length < 7; i--) if (!song[i].rest) lines.unshift(i)
   const sung = (i) => (i === s.i ? s.k : song[i].words.length)
   const flying = lines.slice(-4).filter((i) => effects[i]?.big && sung(i) > effects[i].at)
-  // New bubbles push the others up smoothly.
+  // A new message pushes the others up slowly. When the next one comes before it
+  // has settled, the two pushes add up, so nothing jumps.
   useLayoutEffect(() => {
-    const el = ref.current
-    const h = el.offsetHeight, by = h - high.current
-    high.current = h
-    if (by > 0 && by < h && el.animate && !calm()) el.animate([{ transform: `translate3d(0,${by}px,0)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' })
-  })
+    const el = ref.current, was = newest.current
+    newest.current = el.lastElementChild
+    if (!was?.isConnected || was === newest.current || !el.animate || calm()) return
+    const by = el.offsetHeight - was.offsetTop - was.offsetHeight
+    if (by > 0) el.animate([{ transform: `translate3d(0,${by}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: 650, easing: 'cubic-bezier(.25,.8,.3,1)', composite: 'add' })
+  }, [s.i, song])
   return (
     <>
       <div className="frame">
@@ -229,10 +232,10 @@ function Chat({ s, song }) {
           {lines.map((i, n) => {
             const k = sung(i)
             const nextI = lines[n + 1]
-            const fx = effects[i] && k > effects[i].at ? effects[i] : null
+            const fx = effects[i]?.shows && k > effects[i].at ? effects[i] : null
             return (
-              <p key={i} dir={dir(song[i])} className={`bub ${sides[i] ? 'me' : 'you'}${nextI === undefined || sides[nextI] !== sides[i] ? ' tail' : ''}${fx ? ` t-${fx.id}${fx.bubble ? ` fx-${fx.bubble}` : ''}` : ''}`}>
-                {k ? inOrder(song[i].words.slice(0, k), (w, j) => <W key={j} text={w.text} on />, gaps(song[i].words)) : <span className="typing" aria-hidden="true"><i /><i /><i /></span>}
+              <p key={i} dir={dir(song[i])} className={`bub ${sides[i] ? 'me' : 'you'}${nextI === undefined || sides[nextI] !== sides[i] ? ' tail' : ''}${fx?.big ? ` t-${fx.id}` : ''}${fx?.bubble ? ` fx-${fx.bubble}` : ''}`}>
+                {inOrder(song[i].words, (w, j) => <W key={j} text={w.text} on={j < k} />, gaps(song[i].words))}
                 {fx && <span className="stick" aria-hidden="true">{fx.icon}</span>}
                 {flying.includes(i) && !OVER.includes(fx.move) && <Bits fx={fx} seed={i} />}
               </p>
@@ -386,41 +389,61 @@ const StarLine = memo(function StarLine({ line, i, k, out }) {
   )
 })
 
-// ---- Tunnel: one short phrase at a time, always in the same place. Its words
-// come into light where they stand, and it sinks away when the next one comes.
-// Now and then a word grows in the highlight colour; the last one of a verse has
-// the screen to itself (strong.js). Nothing else moves, so it is easy to look at ----
+// ---- Tunnel: a few words at a time, always in the same place, that sink away
+// when the next ones come. Now and then a strong one hits (strong.js) ----
 
-//   [{ from, words, hits, end }]   from: how many words the song has before it
-function phrases(song) {
+// Words that are sung quickly come in together: a new picture for every one of
+// them is too much to look at for long. A word that hits is by itself.
+//   [{ from, words, hit, i }]   from: how many words the song has before it
+function clusters(song) {
   const strong = strengths(song, languageOf(song))
+  const size = (g) => g.words.reduce((n, w) => n + letters(w.text) + 1, -1)
   return song.flatMap((line, i) => {
     const out = []
     line.words.forEach((w, k) => {
-      const g = out.at(-1), hit = strong[i][k], before = line.words[k - 1], n = letters(w.text) * (hit ? 1.5 : 1) + 1
-      // A phrase stops at a breath, after a strong word, or when it is full.
-      const goes = g && hit !== 2 && !g.hits.at(-1) && g.size + n < 28 && w.t - g.words[0].t < 2200 && !(line.timed && g.words.length > 1 && w.t - before.t > 900)
-      if (goes) { g.words.push(w); g.hits.push(hit); g.size += n } else out.push({ from: line.from + k, words: [w], hits: [hit], size: n, end: hit === 2, line })
+      const g = out.at(-1), hit = strong[i][k]
+      if (g && !hit && !g.hit && g.words.length < 4 && size(g) + letters(w.text) < 16 && w.t - g.words[0].t < 850) g.words.push(w)
+      else out.push({ from: line.from + k, words: [w], hit, i, line })
     })
     // One quick word left over goes with the ones before it.
     for (let n = out.length - 1; n > 0; n--) {
-      const g = out[n], o = out[n - 1], till = out[n + 1]?.words[0].t ?? g.words.at(-1).t + g.words.at(-1).d
-      if (!g.end && !o.hits.at(-1) && till - g.words[0].t < 700 && o.size + g.size < 34) { o.words.push(...g.words); o.hits.push(...g.hits); o.size += g.size; out.splice(n, 1) }
+      const g = out[n], o = out[n - 1], end = out[n + 1]?.words[0].t ?? g.words.at(-1).t + g.words.at(-1).d
+      if (!g.hit && !o.hit && end - g.words[0].t < 420 && size(o) + size(g) < 19) { o.words.push(...g.words); out.splice(n, 1) }
     }
     return out
   })
 }
 function Tunnel({ s, song }) {
-  const all = useMemo(() => phrases(song), [song])
+  const all = useMemo(() => clusters(song), [song])
   const at = s.i < 0 ? -1 : song[s.i].from + s.k - 1
   const now = useMemo(() => all.findLastIndex((g) => g.from <= at), [all, at])
+  const hit = all[now]?.hit || 0
+  const cam = useRef(null)
+  // The whole picture comes a little closer with it.
+  useLayoutEffect(() => {
+    if (!hit || calm()) return
+    cam.current?.animate?.([{ transform: 'none' }, { transform: `scale(${hit === 2 ? 1.05 : 1.03})`, offset: 0.25 }, { transform: 'none' }], { duration: 600 + hit * 150, easing: 'ease-in-out' })
+  }, [now, hit])
+  // The new words are always in the middle. The old ones sink away above them, or
+  // below, a whole line the same way, each clear of the one in front of it.
+  const some = all.slice(Math.max(0, now - 4), now + 1), tall = [11, 18, 25] // as --big in the CSS
+  const edge = [0, 0].fill(tall[hit] * 0.46 + 1.4), place = []
+  for (let n = some.length - 2, age = 1; n >= 0; n--, age++) {
+    const g = some[n], side = g.i % 2, near = 1 + age * 0.5, half = (tall[g.hit] * 0.46) / near
+    place[n] = { x: (rnd(g.i) - 0.5) * 7 * near, y: (side ? 1 : -1) * (edge[side] + half) * near }
+    edge[side] += half * 2 + 1.2
+  }
   return (
-    <div className="frame">
-      {all.slice(Math.max(0, now - 1), now + 1).map((g) => (
-        <p key={g.from} dir={dir(g.line)} className={`grp${g.end ? ' end' : ''}${g !== all[now] ? ' gone' : ''}`} style={{ '--n': Math.max(3, ...g.words.map((w, j) => letters(w.text) * (g.hits[j] === 1 ? 1.5 : 1))), '--m': Math.ceil(g.size) }}>
-          {inOrder(g.words, (w, j) => <W key={j} text={w.text} on={g.from + j <= at} cls={(g.hits[j] ? 'hit' : '') + (w.glue ? ' g' : '')} />, gaps(g.words))}
-        </p>
-      ))}
+    <div ref={cam} className="frame">
+      {some.map((g, n) => {
+        const age = some.length - 1 - n, w = g.words[0], { x, y } = place[n] || { x: 0, y: 0 }
+        return (
+          <p key={g.from} dir={dir(g.line)} className={`grp${g.hit ? ` hit h${g.hit}` : ''}`} style={{ transform: `translate(-50%,-50%) translate3d(calc(var(--u) * ${x.toFixed(1)}),calc(var(--u) * ${y.toFixed(1)}),calc(var(--u) * ${-age * 30}))`, opacity: age ? [0, 0.3, 0.16, 0.07, 0][age] * (hit ? 0.6 : 1) : 1, '--n': Math.max(g.hit ? 3 : 4, letters(g.words.map((x) => x.text).join(' '))) }}>
+            {!age && Array.from({ length: g.hit }, (_, j) => <em key={j} aria-hidden="true" data-w={w.text} style={{ '--j': j }} />)}
+            {inOrder(g.words, (x, j) => <W key={j} text={x.text} on={g.from + j <= at} cls={x.glue ? 'g' : ''} />, gaps(g.words))}
+          </p>
+        )
+      })}
     </div>
   )
 }

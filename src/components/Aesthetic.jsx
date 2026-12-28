@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { BgArt } from './BgArt.jsx'
+import { BigArt } from './BigArt.jsx'
 import { Clock } from './Clock.jsx'
 import { Buttons, ConnBadge, Progress } from './Controls.jsx'
 import { Icon } from './Icons.jsx'
@@ -8,6 +9,9 @@ import { Queue } from './Queue.jsx'
 import { VideoBg } from './VideoBg.jsx'
 import { hasYoutubeKey } from '../youtube.js'
 import { useStays } from '../sideList.js'
+
+// One of the buttons at the top. Its key is in the tooltip.
+const Tool = ({ icon, name, hint, onClick }) => <button className="tool" onClick={onClick} title={hint} aria-label={name}><Icon name={icon} /><span>{name}</span></button>
 
 export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, toLyrics, queueProps, windowShown, flipSongs, editingBar }) {
   // Video layout on/off. While the next song's video is being found or loaded,
@@ -25,6 +29,9 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
   const mv = useVideo && mvOn
   const t = p.track
   const songsThere = useStays(set.songs)
+  // The cover as the whole background. A music video is one already.
+  const big = Boolean(set.bigArt && !mv && t?.image)
+  const setBig = (bigArt) => { onLeave(); setSet((s) => ({ ...s, bigArt })) }
 
   // Tilt the album card toward the mouse without re-rendering anything.
   const onMove = (e) => {
@@ -43,30 +50,35 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
       <BgArt src={t?.thumb || t?.image} />
       {useVideo && <VideoBg p={p} offsetSec={set.videoOffset} onStatus={onVideoStatus} sharp={set.videoSharp} />}
       {mv && <div className="mvshade" />}
+      <BigArt src={t?.image} open={big} card={cardRef} />
       {set.glow && <div className="glow" />}
-      <main id="aes" className={`${mv ? 'mvon' : ''}${set.songs ? '' : ' nosongs'}${set.lyrics ? '' : ' nolyrics'}`} aria-label="Aesthetic mode">
+      <main id="aes" className={`${mv ? 'mvon' : ''}${set.songs ? '' : ' nosongs'}${set.lyrics ? '' : ' nolyrics'}${big ? ' big' : ''}`} aria-label="Aesthetic mode">
         <div className="top">
           <Clock />
           {/* The buttons show for a moment, also after hiding the songs, then only with the mouse at the top. */}
           <div className="tools" key={set.songs}>
             <ConnBadge p={p} output={set.output} />
-            {!set.songs && <button className="chip" onClick={flipSongs}>Songs · H</button>}
-            <button className="chip" onClick={toLyrics}>Lyrics · K</button>
-            <button className="chip" onClick={toFocus}>Focus mode · F</button>
-            <button className="chip" onClick={openSettings}>Style</button>
+            <div className="toolbar">
+              {!set.songs && <Tool icon="songs" name="Songs" hint="Bring the songs back (H)" onClick={flipSongs} />}
+              <Tool icon="mic" name="Lyrics" hint="Only the lyrics (K)" onClick={toLyrics} />
+              <Tool icon="focus" name="Focus" hint="Focus mode (F)" onClick={toFocus} />
+              <Tool icon="tune" name="Style" hint="Style and settings" onClick={openSettings} />
+            </div>
           </div>
         </div>
         {/* It stays big while there is no song yet, because then you have to pick one. */}
         {songsThere && <Queue p={p} covers {...queueProps} float={{ shrink: set.songsShrink, hold: !t || editingBar, leaving: !set.songs, onHide: flipSongs }} />}
-        <section className="stage" onPointerMove={onMove} onPointerLeave={onLeave}>
+        <section className="stage" onPointerMove={big ? undefined : onMove} onPointerLeave={onLeave}>
           {t ? (
-            <div className="card" ref={cardRef}>
+            <div className="card" ref={cardRef} role="button" tabIndex={big ? -1 : 0} aria-label="Fill the screen with the cover" title="Fill the screen with the cover"
+              onClick={() => setBig(true)} onKeyDown={(e) => { if (e.key === 'Enter') setBig(true) }}>
               <img src={t.cover || t.image} alt="" />
               <b>{t.name}</b><span>{t.artists}</span>
             </div>
           ) : (
             <div className="card empty"><b>Nothing playing</b><span>{set.songs ? 'Pick a playlist on the left' : 'Press L to pick something'}</span></div>
           )}
+          {big && <button className="unbig" onClick={() => setBig(false)} aria-label="Make the cover small again" title="Make the cover small again (Esc)" />}
         </section>
         {set.lyrics ? <Lyrics p={p} edit={mv || set.editStyle} vibeOn={set.vibe} offsetMs={-set.lyricsDelay * 1000} /> : <section className="lyrics" />}
         <div className="bar">

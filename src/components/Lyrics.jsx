@@ -57,15 +57,26 @@ const BACK = 400
 // Small tag that says which vibe the lyrics are showing; click it to pick
 // another one for this song (remembered), go back to the automatic guess, or
 // move this song's lyrics a bit earlier or later when they don't fit the singing.
-// With vibes switched off it only has the timing, and hides until you point at
-// the lyrics.
+// With vibes switched off it only has the timing. It hides until you point at the
+// lyrics, and closes by itself a moment after the mouse has left them.
 function VibeTag({ uri, auto, pick, onPick, nudge, onNudge, vibes }) {
   const [open, setOpen] = useState(false)
   const cur = vibes ? pick || auto : null
+  const ref = useRef(null)
   useEffect(() => { setOpen(false) }, [uri])
+  useEffect(() => {
+    const box = open && ref.current?.closest('.lyrics')
+    if (!box) return
+    let id
+    const back = () => clearTimeout(id)
+    const away = (e) => { back(); if (e.pointerType === 'mouse') id = setTimeout(() => setOpen(false), 1500) }
+    box.addEventListener('pointerenter', back)
+    box.addEventListener('pointerleave', away)
+    return () => { back(); box.removeEventListener('pointerenter', back); box.removeEventListener('pointerleave', away) }
+  }, [open])
   if (!cur && !onNudge) return null
   return (
-    <div className={`vibetag${open ? ' open' : ''}${cur ? '' : ' plain'}`}>
+    <div ref={ref} className={`vibetag${open ? ' open' : ''}${cur ? '' : ' plain'}`}>
       <button className="vt" onClick={() => setOpen((o) => !o)} aria-expanded={open} title={cur ? 'Lyrics style and timing for this song' : 'Lyrics timing for this song'}>
         {cur ? <><i aria-hidden="true">{VIBES[cur].icon}</i>{VIBES[cur].label}{!pick && <small>auto</small>}</> : 'Timing'}
       </button>

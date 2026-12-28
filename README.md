@@ -8,20 +8,22 @@ A Spotify music player for your computer (Linux, Windows or Mac) with three scre
 
 Press **L** (or **/**) to open your library: search songs, artists, albums and playlists, see what you played recently, and browse your playlists by cover. Press **F** to switch between Aesthetic and Focus. **Space** plays or pauses, and the **arrow keys** skip. Your keyboard's media keys work too.
 
-In Aesthetic mode the buttons at the top (**Lyrics**, **Focus mode**, **Style**) disappear after a few seconds. Move the mouse to the top of the screen to see them; their keys always work.
+In Aesthetic mode the buttons at the top (**Lyrics**, **Focus**, **Style**) disappear after a few seconds. Move the mouse to the top of the screen to see them; their keys always work.
+
+Click the album cover and it grows into the whole background, like on a phone's lock screen. Click the middle of the screen or press **Esc** to make it small again.
 
 The songs at the side of Aesthetic mode float. Leave them alone and they shrink to a few round covers around the song that's playing; move the mouse to the left edge of the screen and they grow back. Press **H** (or the **✕** above them) to take them away completely, and **H** or **Songs** at the top to bring them back. If you'd rather have them big all the time, switch off **Style → Make them small when I'm not using them**.
 
-**Up next** (on the left, next to **Playlist**) shows which songs are coming. To line a song up without stopping the music, point at it and press **+**, in a playlist, your library or the search results (**Shift + Enter** adds the top result). The bar at the bottom has shuffle and repeat.
+**Up next** (on the left, next to **Playlist**) shows which songs are coming. To line a song up without stopping the music, point at it and press **+**, in a playlist, your library or the search results (**Shift + Enter** adds the top result). To take a song out, point at it in **Up next** and press **✕**. The bar at the bottom has shuffle and repeat.
 
 ### The lyrics screen
 
 Press **S** there (or **Lyric style**) to choose how the words are shown, with the song still playing next to it. Point at a style to see it move.
 
 - **Style**: Edit, Poster, Karaoke, Wall, Messages, Typewriter, Neon, Constellation and Tunnel. **Match each song** picks the one that suits the song's mood.
-  - In **Messages** some words set something off: money makes it rain dollars, fire heats the message up, a phone call makes it buzz. It knows words in English, Spanish, French, Portuguese, Italian and German.
-  - In **Neon** a light in the song's colours glows softly around the screen, and swells a little on the strong words.
-  - In **Tunnel** a strong word, or the last one of a verse, grows in the highlight colour: about every ten seconds, and best of all right before a small pause in the singing. The rest stays still, one short phrase at a time.
+  - In **Messages** each line arrives as a text message and its words light up as they're sung. Now and then a word gets a small reaction, and about once a minute something drifts by: a few dollars when they sing about money, petals for flowers. It knows words in English, Spanish, French, Portuguese, Italian and German.
+  - In **Neon** a soft glow in the song's colours goes all the way around the screen. The colours slowly turn, and it swells a little on the strong words.
+  - In **Tunnel** a strong word, or the last one of a verse, hits harder than the others: about every ten seconds, and best of all right before a small pause in the singing.
 - **Text**: size, font and capitals.
 - **Colours**: the words, the highlighted word and the background (the album cover, a colour, black, or the music video if you've added a YouTube key). On **Auto** they come from the album cover.
 - **Timing**: the words come 0.2 seconds early, which is easier to follow. Move them earlier or later, for this song or for all of them, and keep the computer's screen on while music plays.
@@ -115,9 +117,9 @@ npm start
 
 - **Where the sound comes from:** under **Style → Play sound on**, choose **This app** (plays in Chrome) or **Spotify app** (remote-controls the Spotify desktop app, which needs to be open).
 - **Playlists made by others:** Spotify lets apps list the songs of playlists made by people. Some of its own (its mixes, for example) can only be played, not listed.
-- **Up next:** Spotify lets apps add songs to the queue but not remove or reorder them. You can do that in Spotify's own app.
-- **Lyrics** come from [LRCLIB](https://lrclib.net), a free database. Some songs won't have any. For about 6 songs in 10 it also knows when every single word is sung, and the words then come in exactly on time; for the rest the app spreads them over the line. If a song's words come too early or too late, click the little tag above the lyrics and press **Earlier** or **Later** (it's remembered for that song). If all songs are early, which happens with wireless headphones, set **Style → Lyrics delay**.
-- **Lyrics match each song's vibe** (hype, party, chill, sad, love, dark or dreamy): font, colours and how the words come in. Spotify no longer shares a song's mood or tempo with new apps, so the app guesses from how fast the words come, what they say, the album cover's colours and the artist's genres (from Spotify, or [MusicBrainz](https://musicbrainz.org) when Spotify has none). If a guess is wrong, click the little tag above the lyrics and pick another look; it's remembered for that song. Turn it off under **Style**.
+- **Up next:** Spotify lets apps add songs to the queue but not remove or reorder them. A song you take out here is hidden and skipped the moment its turn comes, so you may hear a split second of it, and Spotify's own app still lists it. This only works while the player is open. To reorder songs, use Spotify's own app.
+- **Lyrics** come from [LRCLIB](https://lrclib.net), a free database. Some songs won't have any. For about 6 songs in 10 it also knows when every single word is sung, and the words then come in exactly on time; for the rest the app spreads them over the line. If a song's words come too early or too late, point at the lyrics, click the little tag that shows above them and press **Earlier** or **Later** (it's remembered for that song). If all songs are early, which happens with wireless headphones, set **Style → Lyrics delay**.
+- **Lyrics match each song's vibe** (hype, party, chill, sad, love, dark or dreamy): font, colours and how the words come in. Spotify no longer shares a song's mood or tempo with new apps, so the app guesses from how fast the words come, what they say, the album cover's colours and the artist's genres (from Spotify, or [MusicBrainz](https://musicbrainz.org) when Spotify has none). If a guess is wrong, point at the lyrics, click the little tag that shows above them and pick another look; it's remembered for that song. Turn it off under **Style**.
 - **Music videos** are found on YouTube automatically, once per song (results are remembered). If a video is out of sync, change **Video timing** under **Style**. Putting lyrics over a YouTube video goes against YouTube's embed rules, so keep this app for yourself and don't publish it.
 - The free YouTube key allows about 100 new song look-ups a day.
 

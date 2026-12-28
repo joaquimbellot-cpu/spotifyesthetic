@@ -65,12 +65,14 @@ const slim = (t) => ({
 
 // Every song of a long list, up to `max`. The first 50 are handed to `onPart`
 // as soon as they arrive; the other pages are then fetched a few at a time.
-async function allSongs(path, pick, { max = 1000, onPart } = {}) {
+async function allSongs(path, pick, { max = 1000, onPart, known } = {}) {
   const LIMIT = 50
   const get = (offset) => api(path, { query: { limit: LIMIT, offset } })
   const songs = (page) => (page?.items || []).map(pick).filter((t) => t?.uri && (!t.type || t.type === 'track')).map(slim)
   const first = await get(0)
   const pages = [songs(first)]
+  const have = known?.(pages[0], first?.total)
+  if (have) return have
   if (!first?.next) return pages[0]
   onPart?.(pages[0])
   const count = Math.ceil(Math.min(first.total ?? max, max) / LIMIT)
@@ -143,11 +145,30 @@ export async function songOrder(context) {
 
 export const isSaved = (uri) => api('/me/library/contains', { query: { uris: uri } }).then((r) => Boolean(r?.[0]))
 export const save = (uri) => api('/me/library', { method: 'PUT', query: { uris: uri } })
-export const unsave = (uri) => api('/me/library', { method: 'DELETE', query: { uris: uri } })
+export const unsave = (uri) => api('/me/library', { method: 'DELETE', query: { uris: uri } }).then(() => {
+  const songs = likedSongs?.songs.filter((t) => t.uri !== uri)
+  if (songs && songs.length === likedSongs.songs.length - 1) likedSongs = { songs, total: likedSongs.total - 1 }
+})
 
 // Search across songs, albums, playlists and artists (Spotify allows 10 per type).
 export const search = (q) => api('/search', { query: { q, type: 'track,album,playlist,artist', limit: 10 } })
-export const getLiked = (opts) => allSongs('/me/tracks', (x) => x.track, opts)
+
+// Liked Songs can be a very long list. It is remembered, and the first page
+// tells whether it still fits: songs liked since then come on top of it.
+let likedSongs = null // { songs, total }
+export async function getLiked(opts) {
+  let total = 0
+  const songs = await allSongs('/me/tracks', (x) => x.track, { ...opts, known: (top, n) => {
+    total = n
+    const old = likedSongs?.songs
+    const k = old?.length ? top.findIndex((t) => t.uri === old[0].uri) : -1
+    // (the same number of songs, and the same ones from there on)
+    if (k < 0 || n !== likedSongs.total + k || top.slice(k).some((t, i) => t.uri !== old[i]?.uri)) return null
+    return [...top.slice(0, k), ...old]
+  } })
+  likedSongs = { songs, total }
+  return songs
+}
 export const getAlbumTracks = (id) => api(`/albums/${id}/tracks`, { query: { limit: 50 } }).then((d) => d?.items || [])
 export const setShuffle = (on, deviceId) => api('/me/player/shuffle', { method: 'PUT', query: { state: on, device_id: deviceId } })
 export const setRepeat = (state, deviceId) => api('/me/player/repeat', { method: 'PUT', query: { state, device_id: deviceId } })
