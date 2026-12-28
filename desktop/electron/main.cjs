@@ -18,6 +18,13 @@ const tray = require('./tray.cjs')
 // Let the in-app player start sound without a click inside the window first,
 // so Play from the top-bar/tray mini player or right after launch works too.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+// Fewer processes: run the network and sound services inside the app's main
+// process instead of each in a process of its own. Each separate process costs
+// 20-25 MB just to exist; together this saves about 40 MB (desktop/memtest).
+// (Checked that sound still comes out on Linux: the memory test can write the
+// app's audio to a file.)
+app.commandLine.appendSwitch('enable-features', 'NetworkServiceInProcess2')
+app.commandLine.appendSwitch('disable-features', 'AudioServiceOutOfProcess')
 
 const DIST = path.join(__dirname, '..', 'dist')
 // 5173 matches the Redirect URI already saved in the Spotify dashboard
