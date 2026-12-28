@@ -7,7 +7,8 @@ import { USUAL, readLyricsfile, wordLines } from '../src/lyrics.js'
 import { buildSong, placeAt, splitLines } from '../src/sung.js'
 import { STYLES, contrast, lookFor, luminance } from '../src/lyricStyles.js'
 import { effectsFor, languageOf } from '../src/effects.js'
-import { strengths } from '../src/strong.js'
+import { opposites } from '../src/opposites.js'
+import { bare, strengths } from '../src/strong.js'
 import { sungWords } from '../src/words.js'
 import { H, N, W, backdrop, toLab } from '../src/backdrop.js'
 
@@ -796,6 +797,34 @@ const CHECKS = {
     const table = (breath) => strengths(sung(breath))[6][1]
     is('a word hits right before a small pause that is long for the song', [table(0), table(450)], [0, 1])
     is('and never a yeah', hits.filter((h) => /^(oh|yeah)$/i.test(h[1])), [])
+    const against = (...lines) => { const x = song(...lines); return opposites(x, languageOf(x)).map(({ a, b }) => [a, b].map(({ i, k }) => bare(x[i].words[k].text)).join(' ')) }
+    is('opposites that answer each other are found', [
+      against('It felt so wrong and then so right'), against('You were hot, then you were cold'), against('I waited all day', 'I waited all night'), against('Up and down the stairs'),
+      against('I am tired but I am happy'), against('The lamp is not broken, just sleeping'),
+    ], [['wrong right'], ['hot cold'], ['day night'], ['up down'], ['tired happy'], ['broken sleeping']])
+    is('in the other languages too', [
+      against('Yo te quiero en la calle', 'De día y de noche', 'pero no me ves'), against('Je suis dans la rue', 'le jour et la nuit', 'avec toi'), against('Você não me vê', 'de dia e de noite', 'na minha rua'),
+      against('Non lo so perché', 'di giorno e di notte', 'sei con me'), against('Ich bin auf der Straße', 'bei Tag und bei Nacht', 'und du bist nicht da'),
+    ], [['dia noche'], ['jour nuit'], ['dia noite'], ['giorno notte'], ['tag nacht']])
+    is('but not words that only happen to be near each other', [
+      against('You were wrong and I need you right now'), against('Come on, the table is where I go'), against('Nothing but a table'), against('The day we met', 'the chairs were blue', 'and the lamp was green', 'and so was the night'),
+    ], [[], [], [], []])
+    is('nor words that only look like one', [
+      against('I’ll stay healthy and strong'), against('Oh baby, not tonight'), against('I’m not sure, but yeah'), against('You’re wrong, I’m right here'), against('She fell asleep beside a rose'),
+      against('Je suis dans la rue', 'et je ne veux pas mourir', 'avec toi'), against('Come and stay with me (go away)'),
+    ], Array(7).fill([]))
+    is('small words stuck to them don’t matter', [against('I’m right and you’re wrong'), against('Je suis dans la rue', 'l’amour et la haine', 'avec toi')], [['right wrong'], ['lamour haine']])
+    const list = song('Hot and cold, yes and no, in and out, up and down', 'The table and the chair')
+    is('a list of them doesn’t hit all the time', strengths(list, 'en', opposites(list))[0].filter(Boolean).length, 4)
+    const pair = song('It felt so wrong and then so right', 'The table and the chair', 'It felt so wrong and then so right', 'The lamp', 'The door', 'It felt so wrong and then so right')
+    is('the same two not again right away', opposites(pair).map(({ a, b }) => [a.i, a.k, b.i, b.k]), [[0, 3, 0, 7], [5, 3, 5, 7]])
+    const calm = song('It felt so wrong and then so right', 'And I will never go home')
+    is('both hit, and the next strong word waits', [strengths(calm, 'en', opposites(calm)), strengths(calm)], ([a, b]) => a[0].join('') === '00010001' && !a[1].includes(1) && b[0].join('') !== '00010001')
+    is('the two have colours that are clearly different', Array.from({ length: 24 }, (_, k) => k * 15).flatMap((h) => [0, 20, 90, 180].flatMap((d) => [null, 'colour', 'black'].flatMap((lyBg) => [null, '#ffd23f', '#5b9bff'].map((lyKey) => [h, d, lyBg, lyKey])))).filter(([h, d, lyBg, lyKey]) => {
+      const l = lookFor(STYLES.find((x) => x.id === 'deep'), { lyBg, lyKey }, { colors: [{ h: h + d, s: 0.6, l: 0.5 }, { h, s: 0.6, l: 0.5 }] })
+      const [a, b] = [l.key, l.versus].map((c) => { const n = parseInt(c.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255] })
+      return Math.hypot(...a.map((x, k) => x - b[k])) < 80 || contrast(l.versus, l.colour || '#1b1c22') < 3
+    }), [])
     is('Constellation has a nearly black sky', luminance(lookFor(STYLES.find((x) => x.id === 'stars'), {}, null).colour), (x) => x < 0.002)
 
     const lines = ['I got money on my mind', 'The table and the chair', 'Nothing on the wall', 'We walk along', '', 'Under the lamp']
@@ -869,6 +898,25 @@ const CHECKS = {
       is('no errors in Tunnel', errors, [])
       await close()
     }
+    const versus = async () => {
+      const { page, errors, close } = await open({ lines: ['It felt so wrong and then so right', 'The table and the chair', 'Nothing on the wall'], paused: true, position: 700, width: 1440, height: 900, settings: { mode: 'lyr', lyStyle: 'deep', lySize: 150, video: false } })
+      await page.waitForSelector('#lyr .wd')
+      const see = async (ms) => {
+        await go(page, ms); await sleep(900)
+        return page.evaluate(() => {
+          const l = document.querySelector('.lystage .ls').style, rgb = (v) => { const n = parseInt(l.getPropertyValue(v).slice(1), 16); return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})` }
+          const of = (c) => { const p = document.querySelector(`.lystage .${c}`); if (!p) return null; const s = getComputedStyle(p), b = p.getBoundingClientRect(); return { text: p.textContent, seen: +s.opacity, size: parseFloat(s.fontSize), own: s.color === rgb(c === 'v0' ? '--v' : '--k'), color: s.color, top: b.top, bottom: b.bottom, mid: (b.top + b.bottom) / 2 / innerHeight } }
+          return { a: of('v0'), b: of('v1'), now: document.querySelector('.lystage .grp:last-child').textContent.replace(/\u00a0/g, ' ') }
+        })
+      }
+      const first = await see(1700), wait = await see(2300), both = await see(2800), after = await see(4100)
+      is('Tunnel: the first of two opposites hits by itself, in the other colour', [first.a, first.b], ([a, b]) => a?.text === 'wrong' && a.seen === 1 && a.own && !b)
+      is('it waits, dimmed, while the words between are sung', wait, ({ a, b, now }) => now === 'and then so' && a.seen > 0.35 && a.seen < 0.5 && a.mid < 0.45 && !b)
+      is('the second one hits, and the first lights up right above it', both, ({ a, b }) => b?.text === 'right' && b.seen === 1 && b.own && a.seen > 0.9 && a.color !== b.color && a.size === b.size && a.mid < b.mid && b.top - a.bottom < a.size * 0.3 && b.mid < 0.62)
+      is('then they sink away together', after, ({ a, b, now }) => now.startsWith('The') && a.seen === b.seen && a.seen < 0.5 && a.mid < b.mid && b.mid < 0.45 && a.top > 0)
+      is('no errors with opposites', errors, [])
+      await close()
+    }
     const gone = async () => {
       const { page, errors, close } = await open({ position: 8600, settings: { mode: 'lyr', lyStyle: 'wheel', video: false } })
       await page.waitForSelector('#lyr .ls-edit .wd.on'); await page.keyboard.press('s')
@@ -876,7 +924,7 @@ const CHECKS = {
       is('and nothing breaks', errors, [])
       await close()
     }
-    await few(2, [chat, neon, deep, gone])
+    await few(2, [chat, neon, deep, versus, gone])
   },
   async lyricsScreenEmpty() {
     const none = await open({ lyrics: 'none', settings: { mode: 'lyr' } })
