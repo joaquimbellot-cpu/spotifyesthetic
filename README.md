@@ -10,6 +10,8 @@ Press **L** (or **/**) to open your library: search songs, artists, albums and p
 
 In Aesthetic mode the buttons at the top (**Lyrics**, **Focus**, **Style**) disappear after a few seconds. Move the mouse to the top of the screen to see them; their keys always work.
 
+Without a music video, the background takes the album cover's colours: strongest at the edges of the screen, and fading into the middle. A black and white cover has no colours to give, so it borrows your clock colour (**Style → Clock colour**).
+
 Click the album cover and it grows into the whole background, like on a phone's lock screen. Click the middle of the screen or press **Esc** to make it small again.
 
 The songs at the side of Aesthetic mode float. Leave them alone and they shrink to a few round covers around the song that's playing; move the mouse to the left edge of the screen and they grow back. Press **H** (or the **✕** above them) to take them away completely, and **H** or **Songs** at the top to bring them back. If you'd rather have them big all the time, switch off **Style → Make them small when I'm not using them**.

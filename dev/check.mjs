@@ -9,6 +9,7 @@ import { STYLES, contrast, lookFor, luminance } from '../src/lyricStyles.js'
 import { effectsFor, languageOf } from '../src/effects.js'
 import { strengths } from '../src/strong.js'
 import { sungWords } from '../src/words.js'
+import { H, N, W, backdrop, toLab } from '../src/backdrop.js'
 
 const results = []
 const is = (name, got, want = true) => {
@@ -344,6 +345,42 @@ const CHECKS = {
     is('and the whole list is still there', await idle.page.locator('.list .row').count(), 130)
     is('without errors', idle.errors, [])
     await idle.close()
+  },
+  // Aesthetic mode's background: colour everywhere, also with a black cover.
+  async colours() {
+    // A cover of one colour, with a mark of another one in the middle.
+    const cover = (all, mark) => { const d = new Uint8ClampedArray(N * N * 4); for (let i = 0; i < N * N; i++) d.set([...(mark && Math.hypot((i % N) - N / 2, Math.floor(i / N) - N / 2) < 1.5 ? mark : all), 255], i * 4); return d }
+    const dot = (data, u, v) => { const o = (Math.floor(v * H) * W + Math.floor(u * W)) * 4, [L, a, b] = toLab(data[o], data[o + 1], data[o + 2]); return { L, C: Math.hypot(a, b), h: ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360, hex: `#${[...data.slice(o, o + 3)].map((x) => x.toString(16).padStart(2, '0')).join('')}` } }
+    const BLUE = '#5b9bff', PINK = '#ff6b9a'
+    const covers = { black: cover([0, 0, 0]), 'nearly black': cover([9, 9, 11]), grey: cover([120, 121, 120]), white: cover([255, 255, 255]), 'black with a red mark': cover([10, 10, 10], [200, 25, 30]), yellow: cover([250, 215, 40]), brown: cover([90, 60, 40]), blue: cover([20, 50, 200]), 'no cover': null }
+    const all = Object.entries(covers).map(([name, d]) => [name, backdrop(d, BLUE)])
+    is('the middle has colour with every cover', all.filter(([, x]) => dot(x.data, 0.5, 0.5).C < 0.05).map(([n]) => n), [])
+    is('and is a softer shade of the edge', all.filter(([, x]) => { const m = dot(x.data, 0.5, 0.5).L; return m < 0.25 || m > dot(x.data, 0.02, 0.5).L - 0.08 }).map(([n]) => n), [])
+    is('white words can be read everywhere', all.filter(([, x]) => { for (let u = 0.01; u < 1; u += 0.07) for (let v = 0.01; v < 1; v += 0.07) if (contrast('#ffffff', dot(x.data, u, v).hex) < 4.5) return true; return false }).map(([n]) => n), [])
+    is('a black cover with a red mark turns red', dot(backdrop(covers['black with a red mark'], BLUE).data, 0.5, 0.5).h, (h) => h < 45 || h > 345)
+    is('a black and white cover takes the clock colour', [BLUE, PINK].map((c) => dot(backdrop(covers.black, c).data, 0.5, 0.5).h), ([b, p]) => b > 230 && b < 290 && (p > 340 || p < 30))
+    is('also when that is white', dot(backdrop(covers.black, '#f2f2f2').data, 0.5, 0.5).C, (c) => c > 0.05)
+
+    // In the app: one black cover, one red, one green.
+    const { page, ctx, errors, close } = await open({ settings: { video: false } })
+    const flat = { 0: '#050505', 1: '#c01820', 2: '#18a040' }
+    await ctx.route('https://i.scdn.co/**', (r) => { const n = +r.request().url().split('/').pop().split('-')[0]; return n === 3 ? r.abort() : r.fulfill({ contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="${flat[n] || '#777'}"/></svg>` }) })
+    await page.reload(); await ready(page)
+    const middle = () => page.evaluate(() => { const c = document.querySelector('.cbg'); return [...c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data].slice(0, 3) })
+    const settled = async (test) => { for (let i = 0; i < 60; i++) { const c = await middle(); if (test(c)) return true; await sleep(100) } return middle() }
+    const blue = ([r, g, b]) => b > r + 25 && b > g + 15, red = ([r, g, b]) => r > g + 40 && r > b + 30, green = ([r, g, b]) => g > r + 25 && g > b + 15
+    is('in the app a black cover gives the clock colour', await settled(blue))
+    is('and so do the glow and the song that is playing', await page.evaluate(() => { const v = (x) => getComputedStyle(document.querySelector(x)).getPropertyValue('--acc'); return [v('.glow') === v('.row.on'), v('.glow') !== v('body')] }), [true, true])
+    await page.evaluate(() => window.fake.skip(1))
+    is('the next song brings its own colour', await settled(red))
+    await page.evaluate(() => { window.fake.skip(1); setTimeout(() => window.fake.skip(-1), 120); setTimeout(() => window.fake.skip(1), 260) })
+    await sleep(1600)
+    is('skipping quickly ends with the last one', green(await middle()))
+    await page.evaluate(() => window.fake.skip(1))
+    is('a cover that does not load gives the clock colour', await settled(blue))
+    is('it fills the whole screen', await page.evaluate(() => { const r = document.querySelector('.cbg').getBoundingClientRect(); return [r.x, r.y, r.width === innerWidth, r.height === innerHeight] }), [0, 0, true, true])
+    is('no errors with the colours', errors, [])
+    await close()
   },
   // The cover grows into the whole background, and back into the card.
   async bigCover() {
