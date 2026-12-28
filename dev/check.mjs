@@ -7,8 +7,10 @@ import { USUAL, readLyricsfile, wordLines } from '../src/lyrics.js'
 import { buildSong, placeAt, splitLines } from '../src/sung.js'
 import { STYLES, contrast, lookFor, luminance } from '../src/lyricStyles.js'
 import { effectsFor, languageOf } from '../src/effects.js'
-import { strengths } from '../src/strong.js'
+import { opposites } from '../src/opposites.js'
+import { bare, strengths } from '../src/strong.js'
 import { sungWords } from '../src/words.js'
+import { H, N, W, backdrop, toLab } from '../src/backdrop.js'
 
 const results = []
 const is = (name, got, want = true) => {
@@ -344,6 +346,48 @@ const CHECKS = {
     is('and the whole list is still there', await idle.page.locator('.list .row').count(), 130)
     is('without errors', idle.errors, [])
     await idle.close()
+  },
+  // Aesthetic mode's background: colour everywhere, also with a black cover.
+  async colours() {
+    // A cover of one colour, with a mark of another one in the middle.
+    const cover = (all, mark) => { const d = new Uint8ClampedArray(N * N * 4); for (let i = 0; i < N * N; i++) d.set([...(mark && Math.hypot((i % N) - N / 2, Math.floor(i / N) - N / 2) < 1.5 ? mark : all), 255], i * 4); return d }
+    const dot = (data, u, v) => { const o = (Math.floor(v * H) * W + Math.floor(u * W)) * 4, [L, a, b] = toLab(data[o], data[o + 1], data[o + 2]); return { L, C: Math.hypot(a, b), h: ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360, hex: `#${[...data.slice(o, o + 3)].map((x) => x.toString(16).padStart(2, '0')).join('')}` } }
+    const BLUE = '#5b9bff', PINK = '#ff6b9a'
+    const covers = { black: cover([0, 0, 0]), 'nearly black': cover([9, 9, 11]), grey: cover([120, 121, 120]), white: cover([255, 255, 255]), 'black with a red mark': cover([10, 10, 10], [200, 25, 30]), yellow: cover([250, 215, 40]), brown: cover([90, 60, 40]), blue: cover([20, 50, 200]), lime: cover([198, 255, 58]), 'yellow on blue': cover([30, 60, 180], [250, 215, 40]), 'pink on green': cover([40, 130, 60], [240, 120, 180]), 'red on teal': cover([20, 120, 120], [220, 50, 50]), 'no cover': null }
+    const all = Object.entries(covers).map(([name, d]) => [name, backdrop(d, BLUE)])
+    is('the middle has colour with every cover', all.filter(([, x]) => dot(x.data, 0.5, 0.5).C < 0.05).map(([n]) => n), [])
+    is('and is a softer shade of the edge', all.filter(([, x]) => { const m = dot(x.data, 0.5, 0.5).L; return m < 0.25 || m > dot(x.data, 0.02, 0.5).L - 0.08 }).map(([n]) => n), [])
+    is('white words can be read everywhere', all.filter(([, x]) => { for (let u = 0.01; u < 1; u += 0.07) for (let v = 0.01; v < 1; v += 0.07) if (contrast('#ffffff', dot(x.data, u, v).hex) < 4.5) return true; return false }).map(([n]) => n), [])
+    is('a black cover with a red mark turns red', dot(backdrop(covers['black with a red mark'], BLUE).data, 0.5, 0.5).h, (h) => h < 45 || h > 345)
+    is('lime stays green instead of brown', dot(backdrop(covers.lime, BLUE).data, 0.5, 0.5).h, (h) => h > 120 && h < 150)
+    is('black with a tint nobody sees counts as black', backdrop(cover([0, 2, 1]), BLUE).own, false)
+    is('a black and white cover takes the clock colour', [BLUE, PINK].map((c) => dot(backdrop(covers.black, c).data, 0.5, 0.5).h), ([b, p]) => b > 230 && b < 290 && (p > 340 || p < 30))
+    is('also when that is white', dot(backdrop(covers.black, '#f2f2f2').data, 0.5, 0.5).C, (c) => c > 0.05)
+
+    // In the app: one black cover, one red, one green.
+    const { page, ctx, errors, close } = await open({ settings: { video: false } })
+    const flat = { 0: '#050505', 1: '#c01820', 2: '#18a040' }
+    await ctx.route('https://i.scdn.co/**', (r) => { const n = +r.request().url().split('/').pop().split('-')[0]; return n === 3 ? r.abort() : r.fulfill({ contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="${flat[n] || '#777'}"/></svg>` }) })
+    await page.reload(); await ready(page)
+    const middle = () => page.evaluate(() => { const c = document.querySelector('.cbg'); return [...c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data].slice(0, 3) })
+    const settled = async (test) => { for (let i = 0; i < 60; i++) { const c = await middle(); if (test(c)) return true; await sleep(100) } return middle() }
+    const blue = ([r, g, b]) => b > r + 25 && b > g + 15, red = ([r, g, b]) => r > g + 40 && r > b + 30, green = ([r, g, b]) => g > r + 25 && g > b + 15
+    is('in the app a black cover gives the clock colour', await settled(blue))
+    is('and so do the glow and the song that is playing', await page.evaluate(() => { const v = (x) => getComputedStyle(document.querySelector(x)).getPropertyValue('--acc'); return [v('.glow') === v('.row.on'), v('.glow') !== v('body')] }), [true, true])
+    await page.getByLabel('Shuffle').click(); await page.waitForSelector('.mode.on')
+    const seen = await page.evaluate(() => { const cx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); cx.fillStyle = getComputedStyle(document.querySelector('.mode.on')).color; cx.fillRect(0, 0, 1, 1); const c = document.querySelector('.cbg'), hex = (d) => `#${[...d].slice(0, 3).map((x) => x.toString(16).padStart(2, '0')).join('')}`; return [hex(cx.getImageData(0, 0, 1, 1).data), hex(c.getContext('2d').getImageData(c.width * 0.22, c.height * 0.93, 1, 1).data)] })
+    is('shuffle that is on stands out from a background of its own colour', contrast(...seen), (c) => c > 3.5)
+    await page.getByLabel('Shuffle').click()
+    await page.evaluate(() => window.fake.skip(1))
+    is('the next song brings its own colour', await settled(red))
+    await page.evaluate(() => { window.fake.skip(1); setTimeout(() => window.fake.skip(-1), 120); setTimeout(() => window.fake.skip(1), 260) })
+    await sleep(1600)
+    is('skipping quickly ends with the last one', green(await middle()))
+    await page.evaluate(() => window.fake.skip(1))
+    is('a cover that does not load gives the clock colour', await settled(blue))
+    is('it fills the whole screen', await page.evaluate(() => { const r = document.querySelector('.cbg').getBoundingClientRect(); return [r.x, r.y, r.width === innerWidth, r.height === innerHeight] }), [0, 0, true, true])
+    is('no errors with the colours', errors, [])
+    await close()
   },
   // The cover grows into the whole background, and back into the card.
   async bigCover() {
@@ -753,6 +797,34 @@ const CHECKS = {
     const table = (breath) => strengths(sung(breath))[6][1]
     is('a word hits right before a small pause that is long for the song', [table(0), table(450)], [0, 1])
     is('and never a yeah', hits.filter((h) => /^(oh|yeah)$/i.test(h[1])), [])
+    const against = (...lines) => { const x = song(...lines); return opposites(x, languageOf(x)).map(({ a, b }) => [a, b].map(({ i, k }) => bare(x[i].words[k].text)).join(' ')) }
+    is('opposites that answer each other are found', [
+      against('It felt so wrong and then so right'), against('You were hot, then you were cold'), against('I waited all day', 'I waited all night'), against('Up and down the stairs'),
+      against('I am tired but I am happy'), against('The lamp is not broken, just sleeping'),
+    ], [['wrong right'], ['hot cold'], ['day night'], ['up down'], ['tired happy'], ['broken sleeping']])
+    is('in the other languages too', [
+      against('Yo te quiero en la calle', 'De día y de noche', 'pero no me ves'), against('Je suis dans la rue', 'le jour et la nuit', 'avec toi'), against('Você não me vê', 'de dia e de noite', 'na minha rua'),
+      against('Non lo so perché', 'di giorno e di notte', 'sei con me'), against('Ich bin auf der Straße', 'bei Tag und bei Nacht', 'und du bist nicht da'),
+    ], [['dia noche'], ['jour nuit'], ['dia noite'], ['giorno notte'], ['tag nacht']])
+    is('but not words that only happen to be near each other', [
+      against('You were wrong and I need you right now'), against('Come on, the table is where I go'), against('Nothing but a table'), against('The day we met', 'the chairs were blue', 'and the lamp was green', 'and so was the night'),
+    ], [[], [], [], []])
+    is('nor words that only look like one', [
+      against('I’ll stay healthy and strong'), against('Oh baby, not tonight'), against('I’m not sure, but yeah'), against('You’re wrong, I’m right here'), against('She fell asleep beside a rose'),
+      against('Je suis dans la rue', 'et je ne veux pas mourir', 'avec toi'), against('Come and stay with me (go away)'),
+    ], Array(7).fill([]))
+    is('small words stuck to them don’t matter', [against('I’m right and you’re wrong'), against('Je suis dans la rue', 'l’amour et la haine', 'avec toi')], [['right wrong'], ['lamour haine']])
+    const list = song('Hot and cold, yes and no, in and out, up and down', 'The table and the chair')
+    is('a list of them doesn’t hit all the time', strengths(list, 'en', opposites(list))[0].filter(Boolean).length, 4)
+    const pair = song('It felt so wrong and then so right', 'The table and the chair', 'It felt so wrong and then so right', 'The lamp', 'The door', 'It felt so wrong and then so right')
+    is('the same two not again right away', opposites(pair).map(({ a, b }) => [a.i, a.k, b.i, b.k]), [[0, 3, 0, 7], [5, 3, 5, 7]])
+    const calm = song('It felt so wrong and then so right', 'And I will never go home')
+    is('both hit, and the next strong word waits', [strengths(calm, 'en', opposites(calm)), strengths(calm)], ([a, b]) => a[0].join('') === '00010001' && !a[1].includes(1) && b[0].join('') !== '00010001')
+    is('the two have colours that are clearly different', Array.from({ length: 24 }, (_, k) => k * 15).flatMap((h) => [0, 20, 90, 180].flatMap((d) => [null, 'colour', 'black'].flatMap((lyBg) => [null, '#ffd23f', '#5b9bff'].map((lyKey) => [h, d, lyBg, lyKey])))).filter(([h, d, lyBg, lyKey]) => {
+      const l = lookFor(STYLES.find((x) => x.id === 'deep'), { lyBg, lyKey }, { colors: [{ h: h + d, s: 0.6, l: 0.5 }, { h, s: 0.6, l: 0.5 }] })
+      const [a, b] = [l.key, l.versus].map((c) => { const n = parseInt(c.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255] })
+      return Math.hypot(...a.map((x, k) => x - b[k])) < 80 || contrast(l.versus, l.colour || '#1b1c22') < 3
+    }), [])
     is('Constellation has a nearly black sky', luminance(lookFor(STYLES.find((x) => x.id === 'stars'), {}, null).colour), (x) => x < 0.002)
 
     const lines = ['I got money on my mind', 'The table and the chair', 'Nothing on the wall', 'We walk along', '', 'Under the lamp']
@@ -826,6 +898,25 @@ const CHECKS = {
       is('no errors in Tunnel', errors, [])
       await close()
     }
+    const versus = async () => {
+      const { page, errors, close } = await open({ lines: ['It felt so wrong and then so right', 'The table and the chair', 'Nothing on the wall'], paused: true, position: 700, width: 1440, height: 900, settings: { mode: 'lyr', lyStyle: 'deep', lySize: 150, video: false } })
+      await page.waitForSelector('#lyr .wd')
+      const see = async (ms) => {
+        await go(page, ms); await sleep(900)
+        return page.evaluate(() => {
+          const l = document.querySelector('.lystage .ls').style, rgb = (v) => { const n = parseInt(l.getPropertyValue(v).slice(1), 16); return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})` }
+          const of = (c) => { const p = document.querySelector(`.lystage .${c}`); if (!p) return null; const s = getComputedStyle(p), b = p.getBoundingClientRect(); return { text: p.textContent, seen: +s.opacity, size: parseFloat(s.fontSize), own: s.color === rgb(c === 'v0' ? '--v' : '--k'), color: s.color, top: b.top, bottom: b.bottom, mid: (b.top + b.bottom) / 2 / innerHeight } }
+          return { a: of('v0'), b: of('v1'), now: document.querySelector('.lystage .grp:last-child').textContent.replace(/\u00a0/g, ' ') }
+        })
+      }
+      const first = await see(1700), wait = await see(2300), both = await see(2800), after = await see(4100)
+      is('Tunnel: the first of two opposites hits by itself, in the other colour', [first.a, first.b], ([a, b]) => a?.text === 'wrong' && a.seen === 1 && a.own && !b)
+      is('it waits, dimmed, while the words between are sung', wait, ({ a, b, now }) => now === 'and then so' && a.seen > 0.35 && a.seen < 0.5 && a.mid < 0.45 && !b)
+      is('the second one hits, and the first lights up right above it', both, ({ a, b }) => b?.text === 'right' && b.seen === 1 && b.own && a.seen > 0.9 && a.color !== b.color && a.size === b.size && a.mid < b.mid && b.top - a.bottom < a.size * 0.3 && b.mid < 0.62)
+      is('then they sink away together', after, ({ a, b, now }) => now.startsWith('The') && a.seen === b.seen && a.seen < 0.5 && a.mid < b.mid && b.mid < 0.45 && a.top > 0)
+      is('no errors with opposites', errors, [])
+      await close()
+    }
     const gone = async () => {
       const { page, errors, close } = await open({ position: 8600, settings: { mode: 'lyr', lyStyle: 'wheel', video: false } })
       await page.waitForSelector('#lyr .ls-edit .wd.on'); await page.keyboard.press('s')
@@ -833,7 +924,7 @@ const CHECKS = {
       is('and nothing breaks', errors, [])
       await close()
     }
-    await few(2, [chat, neon, deep, gone])
+    await few(2, [chat, neon, deep, versus, gone])
   },
   async lyricsScreenEmpty() {
     const none = await open({ lyrics: 'none', settings: { mode: 'lyr' } })

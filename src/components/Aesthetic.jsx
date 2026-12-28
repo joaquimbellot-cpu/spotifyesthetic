@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
-import { BgArt } from './BgArt.jsx'
 import { BigArt } from './BigArt.jsx'
 import { Clock } from './Clock.jsx'
+import { ColourBg } from './ColourBg.jsx'
 import { Buttons, ConnBadge, Progress } from './Controls.jsx'
 import { Icon } from './Icons.jsx'
 import { Lyrics } from './Lyrics.jsx'
@@ -21,6 +21,10 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
     if (st === 'playing') setMvOn(true)
     else if (st === 'none') setMvOn(false)
   }, [])
+  // The glow at the edge is the start of the background's colour. A black and
+  // white cover has no accent of its own, so everything else takes it too.
+  const [tone, setTone] = useState(null)
+  const glow = tone ? { '--acc': tone.glow } : undefined
   const cardRef = useRef(null)
   const raf = useRef(0)
   // While the window is minimized or hidden, nobody sees the video: let the
@@ -47,12 +51,12 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
 
   return (
     <>
-      <BgArt src={t?.thumb || t?.image} />
+      <ColourBg src={t?.thumb || t?.image} tint={set.clock} onTone={setTone} />
       {useVideo && <VideoBg p={p} offsetSec={set.videoOffset} onStatus={onVideoStatus} sharp={set.videoSharp} />}
       {mv && <div className="mvshade" />}
       <BigArt src={t?.image} open={big} card={cardRef} />
-      {set.glow && <div className="glow" />}
-      <main id="aes" className={`${mv ? 'mvon' : ''}${set.songs ? '' : ' nosongs'}${set.lyrics ? '' : ' nolyrics'}${big ? ' big' : ''}`} aria-label="Aesthetic mode">
+      {set.glow && <div className={`glow${tone?.many ? ' many' : ''}`} style={glow} />}
+      <main id="aes" className={`${mv ? 'mvon' : ''}${set.songs ? '' : ' nosongs'}${set.lyrics ? '' : ' nolyrics'}${big ? ' big' : ''}`} aria-label="Aesthetic mode" style={tone?.own ? undefined : glow}>
         <div className="top">
           <Clock />
           {/* The buttons show for a moment, also after hiding the songs, then only with the mouse at the top. */}

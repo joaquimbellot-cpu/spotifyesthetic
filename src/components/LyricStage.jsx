@@ -8,6 +8,7 @@ import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef } fro
 import { splitLines, useSung } from '../sung.js'
 import { letters } from '../words.js'
 import { effectsFor, languageOf } from '../effects.js'
+import { opposites } from '../opposites.js'
 import { isSmall, keyWord, strengths } from '../strong.js'
 import { EdgeLight } from './EdgeLight.jsx'
 import { inOrder } from './inOrder.jsx'
@@ -390,15 +391,20 @@ const StarLine = memo(function StarLine({ line, i, k, out }) {
 })
 
 // ---- Tunnel: a few words at a time, always in the same place, that sink away
-// when the next ones come. Now and then a strong one hits (strong.js) ----
+// when the next ones come. Now and then a strong one hits (strong.js), and two
+// opposites answer each other (opposites.js) ----
 
 // Words that are sung quickly come in together: a new picture for every one of
 // them is too much to look at for long. A word that hits is by itself.
-//   [{ from, words, hit, i }]   from: how many words the song has before it
+//   [{ from, words, hit, i, side, twin }]
+//   from  how many words the song has before it
+//   side  0 the first of two opposites, 1 the second   twin  where the other one is
+//   between  the words sung between those two: where the second one is
+const clean = (t) => (/\p{L}\.\p{L}/u.test(t) ? t : t.replace(/^["“«(\[]+|[,.;:…"”»)\]]+$/gu, '')) // “hot,” is hot, a.m. stays a.m.
 function clusters(song) {
-  const strong = strengths(song, languageOf(song))
+  const lang = languageOf(song), pairs = opposites(song, lang), strong = strengths(song, lang, pairs)
   const size = (g) => g.words.reduce((n, w) => n + letters(w.text) + 1, -1)
-  return song.flatMap((line, i) => {
+  const all = song.flatMap((line, i) => {
     const out = []
     line.words.forEach((w, k) => {
       const g = out.at(-1), hit = strong[i][k]
@@ -412,34 +418,72 @@ function clusters(song) {
     }
     return out
   })
+  for (const { a, b } of pairs) {
+    const [x, y] = [a, b].map(({ i, k }) => all.findIndex((g) => g.from === song[i].from + k))
+    const words = [x, y].map((n) => ({ ...all[n].words[0], text: clean(all[n].words[0].text) }))
+    const wide = Math.max(3, ...words.map((w) => letters(w.text))) // both get the same size
+    Object.assign(all[x], { words: [words[0]], side: 0, twin: y, wide }); Object.assign(all[y], { words: [words[1]], side: 1, twin: x, wide })
+    for (let n = x + 1; n < y; n++) all[n].between = y
+  }
+  return all
 }
+
+const FADE = [1, 0.3, 0.16, 0.07, 0], PAIR = [1, 0.45, 0.2, 0.08, 0]
+const TALL = [11, 18, 25] // as --big in the CSS
+// Where every word on screen is: { x, y, em, deep, seen }, from the newest back.
+// The new words are always in the middle. The old ones sink away above them, or
+// below, a whole line the same way, each clear of the one in front of it.
+// The first of two opposites waits above until the second one comes, then lights
+// up again right over it, and they sink away together.
+function places(all, now) {
+  const out = new Map(), hit = all[now].hit, edge = [0, 0].fill(TALL[hit] * 0.46 + 1.4)
+  const near = (deep) => 1 + deep * 0.5, x = (g, deep) => (rnd(g.i) - 0.5) * 7 * near(deep)
+  const put = (n, deep, seen, down) => {
+    const g = all[n], half = (TALL[g.hit] * 0.46) / near(deep)
+    out.set(n, { x: x(g, deep), y: (down ? 1 : -1) * (edge[down] + half) * near(deep), em: 0, deep, seen })
+    edge[down] += half * 2 + 1.2
+  }
+  out.set(now, { x: 0, y: 0, em: 0, deep: 0, seen: 1 })
+  if (all[now].between) put(all[all[now].between].twin, 1, 0.42, 0)
+  for (let n = now, age = 0; n >= Math.max(0, now - 4); n--, age++) {
+    const g = all[n], dim = age && hit ? 0.6 : 1
+    if (g.side === 1 && !age) {
+      out.set(n, { x: 0, y: 0, em: 0.2, deep: 0, seen: 1 }) // a little lower, to leave room above it
+      out.set(g.twin, { x: 0, y: 0, em: -0.76 * near(0.3), deep: 0.3, seen: 0.95 })
+      edge[0] += TALL[1] / near(0.3)
+    } else if (g.side === 1) {
+      // They are stacked by how big they really are (em), so both fit at any text size.
+      const [d, e] = [age + 1, age + 1.2], seen = PAIR[age] * dim
+      out.set(n, { x: x(g, d), y: -edge[0] * near(d), em: -0.46, deep: d, seen })
+      out.set(g.twin, { x: x(g, e), y: -(edge[0] + 0.5) * near(e), em: -0.92 * (near(e) / near(d)) - 0.46, deep: e, seen })
+      edge[0] += TALL[1] * 0.92 * (1 / near(d) + 1 / near(e)) + 1.7
+    } else if (age && g.side !== 0) put(n, age, g.between <= now ? 0 : FADE[age] * dim, g.between ? 1 : g.i % 2)
+  }
+  return out
+}
+
 function Tunnel({ s, song }) {
   const all = useMemo(() => clusters(song), [song])
   const at = s.i < 0 ? -1 : song[s.i].from + s.k - 1
   const now = useMemo(() => all.findLastIndex((g) => g.from <= at), [all, at])
-  const hit = all[now]?.hit || 0
+  // The whole picture comes a little closer with a word that hits: with two
+  // opposites only once, on the second one. A push that comes before the last one
+  // is over adds to it, so nothing jumps.
+  const { hit = 0, side } = all[now] || {}, push = hit === 2 || side === 1 ? 1.05 : hit && side !== 0 ? 1.03 : 0
   const cam = useRef(null)
-  // The whole picture comes a little closer with it.
   useLayoutEffect(() => {
-    if (!hit || calm()) return
-    cam.current?.animate?.([{ transform: 'none' }, { transform: `scale(${hit === 2 ? 1.05 : 1.03})`, offset: 0.25 }, { transform: 'none' }], { duration: 600 + hit * 150, easing: 'ease-in-out' })
-  }, [now, hit])
-  // The new words are always in the middle. The old ones sink away above them, or
-  // below, a whole line the same way, each clear of the one in front of it.
-  const some = all.slice(Math.max(0, now - 4), now + 1), tall = [11, 18, 25] // as --big in the CSS
-  const edge = [0, 0].fill(tall[hit] * 0.46 + 1.4), place = []
-  for (let n = some.length - 2, age = 1; n >= 0; n--, age++) {
-    const g = some[n], side = g.i % 2, near = 1 + age * 0.5, half = (tall[g.hit] * 0.46) / near
-    place[n] = { x: (rnd(g.i) - 0.5) * 7 * near, y: (side ? 1 : -1) * (edge[side] + half) * near }
-    edge[side] += half * 2 + 1.2
-  }
+    if (!push || calm()) return
+    cam.current?.animate?.([{ transform: 'none' }, { transform: `scale(${push})`, offset: 0.25 }, { transform: 'none' }], { duration: 600 + hit * 150, easing: 'ease-in-out', composite: 'add' })
+  }, [now, hit, push])
+  const some = now < 0 ? [] : [...places(all, now)].sort((a, b) => a[0] - b[0])
   return (
     <div ref={cam} className="frame">
-      {some.map((g, n) => {
-        const age = some.length - 1 - n, w = g.words[0], { x, y } = place[n] || { x: 0, y: 0 }
+      {some.map(([n, { x, y, em, deep, seen }]) => {
+        const g = all[n], w = g.words[0]
+        const move = `translate(-50%,-50%) translate3d(calc(var(--u) * ${x.toFixed(1)}),calc(var(--u) * ${y.toFixed(1)}${em ? ` + ${em.toFixed(2)}em` : ''}),calc(var(--u) * ${(-deep * 30).toFixed(1)}))`
         return (
-          <p key={g.from} dir={dir(g.line)} className={`grp${g.hit ? ` hit h${g.hit}` : ''}`} style={{ transform: `translate(-50%,-50%) translate3d(calc(var(--u) * ${x.toFixed(1)}),calc(var(--u) * ${y.toFixed(1)}),calc(var(--u) * ${-age * 30}))`, opacity: age ? [0, 0.3, 0.16, 0.07, 0][age] * (hit ? 0.6 : 1) : 1, '--n': Math.max(g.hit ? 3 : 4, letters(g.words.map((x) => x.text).join(' '))) }}>
-            {!age && Array.from({ length: g.hit }, (_, j) => <em key={j} aria-hidden="true" data-w={w.text} style={{ '--j': j }} />)}
+          <p key={g.from} dir={dir(g.line)} className={`grp${g.hit ? ` hit h${g.hit}` : ''}${g.side >= 0 ? ` vs v${g.side}` : ''}`} style={{ transform: move, opacity: seen, '--n': g.wide || Math.max(g.hit ? 3 : 4, letters(g.words.map((x) => x.text).join(' '))) }}>
+            {n === now && Array.from({ length: g.hit }, (_, j) => <em key={j} aria-hidden="true" data-w={w.text} style={{ '--j': j }} />)}
             {inOrder(g.words, (x, j) => <W key={j} text={x.text} on={g.from + j <= at} cls={x.glue ? 'g' : ''} />, gaps(g.words))}
           </p>
         )
@@ -468,7 +512,7 @@ export const LyricStage = memo(function LyricStage({ style, song: whole, now, wa
   const s = useSung(song, now, wake, style)
   const Draw = DRAW[style.id]
   const vars = {
-    '--size': size / 100, '--t': look.text, '--k': look.key, '--ok': look.onKey, '--a': look.alt,
+    '--size': size / 100, '--t': look.text, '--k': look.key, '--ok': look.onKey, '--a': look.alt, '--v': look.versus,
     '--b': look.colour || '#101116',
     ...(font ? { '--font': font.id, '--fw': font.w, '--fst': font.italic ? 'italic' : 'normal', '--wide': font.wide || 0.85 } : null),
     ...(textCase ? { '--case': textCase } : null),

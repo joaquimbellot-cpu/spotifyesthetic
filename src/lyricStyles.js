@@ -19,7 +19,7 @@ export const STYLES = [
   { id: 'type', name: 'Typewriter', about: 'Typed letter by letter on a dark page', bg: 'black', early: true, lead: 40, tile: 190, font: '"Special Elite"' },
   { id: 'neon', name: 'Neon', about: 'Glass tubes that flicker on, with a soft glow all around the screen', bg: 'black', early: true, lead: 90, tile: 135, font: '"Tilt Neon"' },
   { id: 'stars', name: 'Constellation', about: 'Each line is drawn from star to star, in the dark with a few faint stars', bg: 'night', max: 7, lead: 120, tile: 155, font: '"Josefin Sans"' },
-  { id: 'deep', name: 'Tunnel', about: 'Words come in and sink away, and now and then a strong one hits', bg: 'deep', lead: 110, font: '"Big Shoulders Display"' },
+  { id: 'deep', name: 'Tunnel', about: 'Words come in and sink away, strong ones hit, and opposites answer each other', bg: 'deep', lead: 110, font: '"Big Shoulders Display"' },
 ]
 export const styleOf = (id) => STYLES.find((s) => s.id === id) || STYLES[0]
 
@@ -58,6 +58,16 @@ export function hslToRgb(h, s, l) {
 }
 const hex = (rgb) => `#${rgb.map((x) => x.toString(16).padStart(2, '0')).join('')}`
 const hsl = (h, s, l) => hex(hslToRgb(((h % 360) + 360) % 360, clamp(s, 0, 1), clamp(l, 0, 1)))
+
+export function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2
+  if (max === min) return [0, 0, l]
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return [h * 60, s, l]
+}
 
 export const hexToRgb = (colour) => { const n = parseInt(colour.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255] }
 
@@ -124,6 +134,11 @@ export function lookFor(style, set, art) {
   const light = luminance(on) > 0.2 // where black text starts to read better than white
   const text = set.lyText || (light ? INK : '#ffffff')
   const key = set.lyKey || (style.plain ? text : readable(b.h, clamp(b.s + 0.2, 0.7, 1), light ? 0.42 : 0.62, on, light ? 3.2 : 4.5))
+  const alt = set.lyText || readable(a.h, clamp(a.s + 0.2, 0.7, 1), light ? 0.4 : 0.66, on, light ? 3.2 : 4.5)
+  // The word that the highlighted one is the opposite of: in the other colour of the
+  // cover, or across the colour wheel if that one looks too much like the highlight.
+  const [hue, much] = rgbToHsl(...hexToRgb(key))
+  const same = much > 0.15 && Math.abs(((((a.h - hue) % 360) + 540) % 360) - 180) < 55
   return {
     bg,
     colour,
@@ -131,7 +146,8 @@ export function lookFor(style, set, art) {
     text,
     key,
     onKey: luminance(key) > 0.2 ? INK : '#ffffff', // words on top of the highlight
-    alt: set.lyText || readable(a.h, clamp(a.s + 0.2, 0.7, 1), light ? 0.4 : 0.66, on, light ? 3.2 : 4.5),
+    alt,
+    versus: set.lyText || !same ? alt : readable(hue + 180, 0.75, light ? 0.4 : 0.7, on, light ? 3.2 : 4.5),
     own: Boolean(set.lyText || set.lyKey), // you picked the colours: nothing else changes them
   }
 }
