@@ -35,11 +35,17 @@ function shade(L, C, h) {
 const DEG = Math.PI / 180
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t) }
-const turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a)) // from a to b, the short way
-// Dark yellow and dark orange look like mud, so they lean to amber and rust.
-const warm = (h) => {
+// Dark yellow and dark orange look like mud, so they lean to amber; yellowish
+// greens lean to a real green.
+const clean = (h) => {
   const d = (((h / DEG) % 360) + 360) % 360
-  return (d < 42 || d > 140 ? d : d < 112 ? 42 + (d - 42) * 0.42 : 71.4 + (d - 112) * 2.45) * DEG
+  return (d < 42 || d > 140 ? d : d < 114 ? 42 + (d - 42) * 0.58 : 126 + (d - 114) * 0.54) * DEG
+}
+// From colour a to colour b around the colour circle: the short way, but blue and
+// orange meet through purple, like a sunset, and not through green.
+const way = (a, b) => {
+  const d = Math.atan2(Math.sin(b - a), Math.cos(b - a)), mid = (((a + d / 2) / DEG) % 360 + 360) % 360
+  return Math.abs(d) > 130 * DEG && mid > 80 && mid < 200 ? d - Math.sign(d) * 360 * DEG : d
 }
 // The same hue at its brightest (up to `top` strong), for the glow around the edge of the screen.
 function vivid(h, top) {
@@ -56,8 +62,8 @@ function vivid(h, top) {
 const GREY = 0.014
 // Less colour than this in a whole cover: it is a black and white one.
 const HARDLY = 0.0012
-// How strongly the main colour takes over from the others.
-const PULL = 0.3
+// How strongly the main colour takes over in the middle of the screen.
+const MIDDLE = 1.5
 
 // `dots`: N × N pixels of the cover (RGBA), or null when there is none.
 // `tint`: a colour like #5b9bff for covers that have none of their own.
@@ -66,7 +72,7 @@ export function backdrop(dots, tint) {
   let light = 0, colour = 0
   for (let i = 0; dots && i < N * N; i++) {
     const [L, a, b] = toLab(dots[i * 4], dots[i * 4 + 1], dots[i * 4 + 2]), C = Math.hypot(a, b)
-    const w = Math.max(0, C - GREY)
+    const w = Math.max(0, C - GREY) * smooth(0.06, 0.12, L) // (in near black, a colour nobody can see)
     cells.push({ x: ((i % N) + 0.5) / N, y: (Math.floor(i / N) + 0.5) / N, L, C, w, a: a / (C || 1), b: b / (C || 1) })
     light += L / (N * N); colour += w / (N * N)
   }
@@ -87,15 +93,26 @@ export function backdrop(dots, tint) {
       }
       if (!best || best.w < first * 0.12) break
       if (!tones.length) { first = best.w; strong = best.C }
-      const t = { a: Math.cos(best.h), b: Math.sin(best.h), h: best.h }
-      tones.push(t)
-      for (const p of cells) if (!p.tone && p.a * t.a + p.b * t.b > 0.7) p.tone = tones.length
+      // Then the middle of all that is close to it, so a dot more or less doesn't matter.
+      let near
+      for (let k = 0; k < 4; k++) {
+        const cx = Math.cos(best.h), cy = Math.sin(best.h)
+        near = cells.filter((p) => !p.tone && p.w && p.a * cx + p.b * cy > 0.7)
+        best.h = Math.atan2(near.reduce((s, p) => s + p.b * p.w, 0), near.reduce((s, p) => s + p.a * p.w, 0))
+      }
+      tones.push({ h: best.h })
+      for (const p of near) p.tone = tones.length
     }
   } else {
     const [, a, b] = toLab(...[1, 3, 5].map((i) => parseInt(tint.slice(i, i + 2), 16)))
     const h = Math.hypot(a, b) > 0.03 ? Math.atan2(b, a) : 262 * DEG
-    tones.push({ a: Math.cos(h), b: Math.sin(h), h })
+    tones.push({ h })
     light = dots ? light : 0.3
+  }
+  for (const t of tones) {
+    t.gold = Math.exp(-((((t.h / DEG + 360) % 360 - 92) / 24) ** 2)) // yellow needs more light to look like yellow
+    t.show = clean(t.h)
+    t.way = way(tones[0].show, t.show)
   }
   const rich = clamp(0.62 + strong * 2.6, 0.7, 1)
 
@@ -115,18 +132,19 @@ export function backdrop(dots, tint) {
       if (p.tone) share[p.tone] += p.w * g
       lum += p.L * g; all += g
     }
-    // The main colour a little stronger, above all in the middle.
-    share[1] += colour * all * PULL * (1.6 - edge) + 1e-9
-    // Where two colours meet they mix softly, but in a narrow strip.
-    let a = 0, b = 0, sum = 0
-    tones.forEach((t, k) => { const q = share[k + 1] ** 2.2; a += t.a * q; b += t.b * q; sum += q })
-    a /= sum; b /= sum
-    const sure = clamp(Math.hypot(a, b) * 1.15 - 0.1, 0.12)
-    const h = warm(Math.atan2(b, a)) + (u - v) * 7 * DEG
-    const L = 0.285 + 0.04 * light + edge * 0.15 + (own ? clamp(lum / all - light, -0.3, 0.3) * 0.1 : 0)
-    const rgb = shade(L, (0.1 + edge * 0.05) * rich * sure, h)
+    // The main colour has the middle to itself; the others come in from the edges.
+    share[1] += colour * all * MIDDLE * (1 - edge) + 1e-9
+    let sum = 0, h = 0, gold = 0, apart = 0
+    tones.forEach((t, k) => { share[k + 1] **= 3; sum += share[k + 1] })
+    tones.forEach((t, k) => { const q = share[k + 1] / sum; h += t.way * q; gold += t.gold * q })
+    tones.forEach((t, k) => { apart += (t.way - h) ** 2 * share[k + 1] / sum })
+    // Where two very different colours meet they are a bit softer, never grey.
+    const soft = 1 - 0.66 * Math.min(1, Math.sqrt(apart) / (Math.PI / 2))
+    h += tones[0].show + (u - v) * 5 * DEG
+    const L = 0.285 + 0.035 * (1 - edge) ** 2 + 0.055 * gold + 0.04 * light + edge * 0.15 + (own ? clamp(lum / all - light, -0.3, 0.3) * 0.1 : 0)
+    const rgb = shade(L, (0.11 + edge * 0.04) * rich * soft, h)
     const o = (y * W + x) * 4
     data[o] = rgb[0]; data[o + 1] = rgb[1]; data[o + 2] = rgb[2]; data[o + 3] = 255
   }
-  return { data, own, glow: vivid(tones[0].h, own ? clamp(strong * 1.3, 0.09, 0.2) : 0.16) }
+  return { data, own, many: tones.length > 1, glow: vivid(tones[0].h, own ? clamp(strong * 1.3, 0.09, 0.2) : 0.16) }
 }

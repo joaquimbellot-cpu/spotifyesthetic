@@ -13,8 +13,8 @@ export function ColourBg({ src, tint, onTone }) {
     const cx = ref.current.getContext('2d')
     const show = (dots) => {
       if (!live) return
-      const { data, own, glow } = backdrop(dots, tint)
-      onTone({ own, glow })
+      const { data, ...tone } = backdrop(dots, tint)
+      onTone(tone)
       // From the last song's colours to this one's, also when that was still on its way.
       const img = new ImageData(W, H), from = shown.current?.slice()
       shown.current = img.data

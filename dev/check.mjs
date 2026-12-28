@@ -352,12 +352,14 @@ const CHECKS = {
     const cover = (all, mark) => { const d = new Uint8ClampedArray(N * N * 4); for (let i = 0; i < N * N; i++) d.set([...(mark && Math.hypot((i % N) - N / 2, Math.floor(i / N) - N / 2) < 1.5 ? mark : all), 255], i * 4); return d }
     const dot = (data, u, v) => { const o = (Math.floor(v * H) * W + Math.floor(u * W)) * 4, [L, a, b] = toLab(data[o], data[o + 1], data[o + 2]); return { L, C: Math.hypot(a, b), h: ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360, hex: `#${[...data.slice(o, o + 3)].map((x) => x.toString(16).padStart(2, '0')).join('')}` } }
     const BLUE = '#5b9bff', PINK = '#ff6b9a'
-    const covers = { black: cover([0, 0, 0]), 'nearly black': cover([9, 9, 11]), grey: cover([120, 121, 120]), white: cover([255, 255, 255]), 'black with a red mark': cover([10, 10, 10], [200, 25, 30]), yellow: cover([250, 215, 40]), brown: cover([90, 60, 40]), blue: cover([20, 50, 200]), 'no cover': null }
+    const covers = { black: cover([0, 0, 0]), 'nearly black': cover([9, 9, 11]), grey: cover([120, 121, 120]), white: cover([255, 255, 255]), 'black with a red mark': cover([10, 10, 10], [200, 25, 30]), yellow: cover([250, 215, 40]), brown: cover([90, 60, 40]), blue: cover([20, 50, 200]), lime: cover([198, 255, 58]), 'yellow on blue': cover([30, 60, 180], [250, 215, 40]), 'pink on green': cover([40, 130, 60], [240, 120, 180]), 'red on teal': cover([20, 120, 120], [220, 50, 50]), 'no cover': null }
     const all = Object.entries(covers).map(([name, d]) => [name, backdrop(d, BLUE)])
     is('the middle has colour with every cover', all.filter(([, x]) => dot(x.data, 0.5, 0.5).C < 0.05).map(([n]) => n), [])
     is('and is a softer shade of the edge', all.filter(([, x]) => { const m = dot(x.data, 0.5, 0.5).L; return m < 0.25 || m > dot(x.data, 0.02, 0.5).L - 0.08 }).map(([n]) => n), [])
     is('white words can be read everywhere', all.filter(([, x]) => { for (let u = 0.01; u < 1; u += 0.07) for (let v = 0.01; v < 1; v += 0.07) if (contrast('#ffffff', dot(x.data, u, v).hex) < 4.5) return true; return false }).map(([n]) => n), [])
     is('a black cover with a red mark turns red', dot(backdrop(covers['black with a red mark'], BLUE).data, 0.5, 0.5).h, (h) => h < 45 || h > 345)
+    is('lime stays green instead of brown', dot(backdrop(covers.lime, BLUE).data, 0.5, 0.5).h, (h) => h > 120 && h < 150)
+    is('black with a tint nobody sees counts as black', backdrop(cover([0, 2, 1]), BLUE).own, false)
     is('a black and white cover takes the clock colour', [BLUE, PINK].map((c) => dot(backdrop(covers.black, c).data, 0.5, 0.5).h), ([b, p]) => b > 230 && b < 290 && (p > 340 || p < 30))
     is('also when that is white', dot(backdrop(covers.black, '#f2f2f2').data, 0.5, 0.5).C, (c) => c > 0.05)
 
@@ -371,6 +373,10 @@ const CHECKS = {
     const blue = ([r, g, b]) => b > r + 25 && b > g + 15, red = ([r, g, b]) => r > g + 40 && r > b + 30, green = ([r, g, b]) => g > r + 25 && g > b + 15
     is('in the app a black cover gives the clock colour', await settled(blue))
     is('and so do the glow and the song that is playing', await page.evaluate(() => { const v = (x) => getComputedStyle(document.querySelector(x)).getPropertyValue('--acc'); return [v('.glow') === v('.row.on'), v('.glow') !== v('body')] }), [true, true])
+    await page.getByLabel('Shuffle').click(); await page.waitForSelector('.mode.on')
+    const seen = await page.evaluate(() => { const cx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); cx.fillStyle = getComputedStyle(document.querySelector('.mode.on')).color; cx.fillRect(0, 0, 1, 1); const c = document.querySelector('.cbg'), hex = (d) => `#${[...d].slice(0, 3).map((x) => x.toString(16).padStart(2, '0')).join('')}`; return [hex(cx.getImageData(0, 0, 1, 1).data), hex(c.getContext('2d').getImageData(c.width * 0.22, c.height * 0.93, 1, 1).data)] })
+    is('shuffle that is on stands out from a background of its own colour', contrast(...seen), (c) => c > 3.5)
+    await page.getByLabel('Shuffle').click()
     await page.evaluate(() => window.fake.skip(1))
     is('the next song brings its own colour', await settled(red))
     await page.evaluate(() => { window.fake.skip(1); setTimeout(() => window.fake.skip(-1), 120); setTimeout(() => window.fake.skip(1), 260) })
