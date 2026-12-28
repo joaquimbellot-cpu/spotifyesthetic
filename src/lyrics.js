@@ -119,11 +119,15 @@ export async function getLyrics(track) {
     let res = await fetch(`https://lrclib.net/api/get?${q}`)
     let data = res.ok ? await res.json() : null
     if (!data?.syncedLyrics) {
-      // Fall back to a looser search and pick the closest length.
+      // Fall back to a looser search and pick the closest length: another length
+      // is another version, often half a second off. Of those within a second,
+      // the ones that know every word go first.
       const target = track.duration / 1000
+      const off = (x) => Math.abs(x.duration - target)
+      const rank = (x) => (off(x) >= 1 ? off(x) : x.hasWordSync ? 0 : 0.5)
       res = await fetch(`https://lrclib.net/api/search?${new URLSearchParams({ track_name: track.name, artist_name: track.artist })}`)
       const list = res.ok ? await res.json() : []
-      data = list.filter((x) => x.syncedLyrics).sort((a, b) => Math.abs(a.duration - target) - Math.abs(b.duration - target))[0] || data
+      data = list.filter((x) => x.syncedLyrics).sort((a, b) => rank(a) - rank(b) || off(a) - off(b))[0] || data
     }
     // Word timing only from the song's own entry or, when it has none at all, the
     // closest one that the search above fell back to. Taking just the timing from

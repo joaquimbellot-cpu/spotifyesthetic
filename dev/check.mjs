@@ -5,6 +5,7 @@ import { open, sleep } from './harness.mjs'
 import { arrange } from '../src/upnext.js'
 import { USUAL, readLyricsfile, wordLines } from '../src/lyrics.js'
 import { buildSong, placeAt, splitLines } from '../src/sung.js'
+import { soundClock } from '../src/clock.js'
 import { STYLES, contrast, lookFor, luminance } from '../src/lyricStyles.js'
 import { effectsFor, languageOf } from '../src/effects.js'
 import { strengths } from '../src/strong.js'
@@ -25,6 +26,33 @@ const drag = async (page, box, from, to) => {
   await page.mouse.move(box.x + from, box.y + 11); await page.mouse.down()
   for (let i = 1; i <= 25; i++) { await page.mouse.move(box.x + from + ((to - from) * i) / 25, box.y + 11); await sleep(15) }
   await page.mouse.up()
+}
+
+// How far from its moment (0.2 s and `lead` before it is sung) each word lights up
+// on the lyrics screen, by the pretend Spotify's own sound. Smallest first.
+async function litOff(page, ms, lead) {
+  const seen = await page.evaluate(async (time) => {
+    const out = [], had = new Map(), end = performance.now() + time
+    while (performance.now() < end) {
+      const words = [...document.querySelectorAll('.ls .line:not(.out) .wd')]
+      const id = words.map((w) => w.textContent).join(' '), on = words.filter((w) => w.classList.contains('on')).length
+      // (a line that was already there when the watching began doesn't count)
+      if (!had.has(id)) had.set(id, had.size ? 0 : on)
+      for (let k = had.get(id); k < on; k++) out.push([id, k, window.fake.position()])
+      had.set(id, on)
+      await new Promise((r) => setTimeout(r, 8))
+    }
+    return out
+  }, ms)
+  // The same words and uneven timing as in fake-spotify.js; they come round every 24 s.
+  const L = ['The lamps along the river start to glow', 'I count the windows on the way back home', 'Your coat is still hanging by the door', 'And every road is quiet in the rain', 'Hold on hold on the night is young', 'We were paper boats on silver water', 'Say my name and turn the radio low', 'Nothing here is heavy anymore']
+  const off = seen.filter(([text]) => L.includes(text)).map(([text, k, at]) => {
+    const near = Math.round((at - 1000) / 3000), l = [near - 1, near, near + 1].find((n) => n >= 0 && L[n % 8] === text)
+    let t = 1000 + l * 3000
+    for (let j = 0; j < k; j++) t += 140 + ((j * 7 + l * 3) % 5) * 90
+    return Math.round(at - (t - USUAL - lead))
+  })
+  return off.sort((a, b) => a - b)
 }
 
 const CHECKS = {
@@ -728,6 +756,51 @@ const CHECKS = {
       await close()
     }))
   },
+  // The lyrics follow the sound, not the player's state, which is up to a quarter
+  // of a second behind it and counts on when the sound gets stuck.
+  async lyricsFollowSound() {
+    const onTime = (x) => x.length > 5 && x[0] > -60 && x[x.length >> 1] < 50 && x.at(-1) < 150
+    const start = async (o) => { const w = await open({ position: 19000, settings: { mode: 'lyr', lyStyle: 'edit', video: false }, ...o }); await w.page.waitForSelector('.ls .wd'); return w }
+    await Promise.all([
+      async () => {
+        const { page, errors, close } = await start({ behind: 250 })
+        is('words follow the sound, not the state that is a quarter second behind', await litOff(page, 5000, 80), onTime)
+        await page.evaluate(() => { window.stuck = window.fake.hang(2500) }); await sleep(1100)
+        const lit = () => page.evaluate(() => document.querySelector('.ls').innerText + document.querySelectorAll('.ls .wd.on').length)
+        const was = await lit(); await sleep(1300)
+        is('they wait while the sound is stuck', await lit(), was)
+        await page.evaluate(() => window.stuck); await sleep(900)
+        is('and are on time again after that', await litOff(page, 5000, 80), onTime)
+        // Two jumps in a row from another device, the first never heard.
+        await page.evaluate(() => { const f = window.fake; f.st.stuck = Date.now(); f.setPos(120000); f.emit() }); await sleep(600)
+        await page.evaluate(() => { const f = window.fake; f.setPos(60000); f.st.stuck = 0; f.emit() }); await sleep(600)
+        is('and after two jumps, one right after the other', await litOff(page, 4000, 80), onTime)
+        is('no errors while following the sound', errors, [])
+        await close()
+      },
+      async () => {
+        const { page, close } = await start({ behind: 250 })
+        await page.evaluate(() => { window.fake.setPos(90000); window.fake.emit() }); await sleep(700)
+        is('on time after a jump made on another device', await litOff(page, 5000, 80), onTime)
+        await page.keyboard.press(' '); await sleep(700); await page.keyboard.press(' '); await sleep(500)
+        is('and after a pause', await litOff(page, 5000, 80), onTime)
+        await close()
+      },
+      // A player that doesn't send those messages: its state has to do.
+      async () => {
+        const { page, close } = await start({ progress: false, behind: 100 })
+        is('without its messages the state is followed', (await litOff(page, 5000, 80)).map((x) => x - 100), onTime)
+        await close()
+      },
+      // Playing on another device: Spotify's answer is as old as the way back takes.
+      async () => {
+        const { page, close } = await start({ remote: { id: 'phone', name: 'Phone', type: 'Smartphone' }, settings: { mode: 'lyr', lyStyle: 'edit', video: false, output: 'spotify' }, latency: 40 })
+        await sleep(1500)
+        is('on another device too', await litOff(page, 5000, 80), onTime)
+        await close()
+      },
+    ].map((f) => f()))
+  },
   // What some words set off in Messages, the light in Neon, the hits in Tunnel.
   async lyricEffects() {
     const song = (...lines) => buildSong(lines.map((text, i) => ({ time: i * 3000, text })))
@@ -843,6 +916,31 @@ const CHECKS = {
     const idle = await open({ playing: false, settings: { mode: 'lyr' } })
     is('with nothing playing it says how to start', await until(idle.page, () => document.querySelector('.lynote')?.innerText.includes('Press L')))
     await idle.close()
+  },
+  // The sound's own clock (src/clock.js), with a made-up time.
+  async clock() {
+    let t = 0
+    const run = (c, from, ms, late = () => 0) => { const out = []; for (let k = 0; k < ms; k += 10) { t += 10; const d = late(k); if (k % 250 === d) c.heard(from + k - d); out.push((c.now() ?? NaN) - (from + k)) } return out }
+    const worst = (a) => Math.round(Math.max(...a.map(Math.abs)))
+    const c = soundClock(() => t)
+    is('clock: knows nothing before the first message', c.now(), null)
+    c.jump(0); run(c, 0, 1000)
+    is('clock: right after a second', worst(run(c, 1000, 3000)), 0)
+    is('clock: messages that are held up change nothing', worst(run(c, 4000, 3000, (k) => (k % 500 < 250 ? 0 : 120))), 0)
+    c.jump(60000)
+    is('clock: waits at a new place until it is heard', (t += 300, c.now()), 60000)
+    c.heard(7000)
+    is('clock: a message from before that is ignored', c.now(), 60000)
+    run(c, 60000, 800)
+    is('clock: right again there', worst(run(c, 60800, 2000)), 0)
+    t += 200 // the sound was gone for a moment
+    is('clock: a short stutter is made up for within a second', worst(run(c, 62800, 3000).slice(100)), 0)
+    is('clock: stays put when the sound is stuck', (t += 3000, c.now() - 65800), (x) => x < 950)
+    is('clock: and doesn’t run on however long that takes', (t += 20000, c.now() - 65800), (x) => x < 950)
+    run(c, 66000, 1000)
+    is('clock: right again when it comes back', worst(run(c, 67000, 2000)), 0)
+    c.jump(120000); t += 600
+    is('clock: moved again before it was heard: right within a second', worst(run(c, 60000, 3000).slice(100)), 0)
   },
   async pieces() {
     const lrc = buildSong([{ time: 0, text: 'one two three' }, { time: 3000, text: '' }, { time: 9000, text: '♪' }, { time: 12000, text: 'four' }])
