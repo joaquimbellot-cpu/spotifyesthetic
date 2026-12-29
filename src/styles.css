@@ -25,8 +25,8 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 /* aesthetic layout */
 #aes{--dim:#c8cedc;--soft:.45;position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:16px;padding:18px max(3vw,16px) 26px}
 .top{grid-column:1/-1;display:flex;justify-content:space-between;align-items:flex-start;position:relative;z-index:1;min-height:120px}
-.clock{position:absolute;left:50%;transform:translateX(-50%);text-align:center;color:var(--clock);pointer-events:none}
-.clock small{display:block;font-weight:600;font-size:14px;color:#d8e4ff}
+.clock{position:absolute;left:50%;transform:translateX(-50%);text-align:center;color:var(--clock);transition:color .9s;pointer-events:none}
+.clock small{display:block;font-weight:600;font-size:14px;color:color-mix(in srgb,var(--clock) 24%,#fff);transition:inherit}
 .clock b{font:200 clamp(64px,11vw,150px)/.85 "Big Shoulders Display",sans-serif;font-variant-numeric:tabular-nums}
 .tools{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
 #aes .tools{max-width:calc(50% - clamp(64px,11vw,150px)*.65 - 8px)} /* never over the clock */
@@ -451,9 +451,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;heigh
 .dlg>div{background:#12141a;border:1px solid #2a2e38;border-radius:18px;padding:22px;width:min(460px,100%);max-height:90%;overflow-y:auto}
 .dlg h3{margin:0 0 8px;font-size:20px}
 .dlg p{color:#c3c8d4;margin:.5em 0}
-.sw{display:flex;gap:8px;margin:8px 0 14px;flex-wrap:wrap}
-.sw button{width:36px;height:36px;min-height:36px;min-width:36px;border-radius:50%;background:var(--c);border:2px solid transparent}
-.sw button.on{border-color:#fff}
+.dlg .lysw{padding:4px 0 14px}
+.dlg h3+.opt{border-top:0}
 .opt{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-top:1px solid #22252d}
 .tog{width:52px;height:30px;min-height:30px;border-radius:999px;background:#2a2e38;position:relative;flex:none}
 .tog::after{content:"";position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .2s}
@@ -642,7 +641,7 @@ kbd{font:600 12px Manrope,sans-serif;background:rgba(255,255,255,.1);border:1px 
 .lysw .on{outline:2px solid #fff;outline-offset:2px}
 .lysw .pick{overflow:hidden;background:var(--c,conic-gradient(#ff4d4d,#ffe45c,#4be37a,#4bd0ff,#7a5bff,#ff5bd0,#ff4d4d))}
 .lysw .pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.lysw .pick:focus-within{outline:2px solid var(--clock);outline-offset:2px}
+.lysw .pick:not(.on):focus-within{outline:2px solid var(--clock);outline-offset:2px}
 .lybody .opt{border-top:0;border-bottom:1px solid #22252d;padding:12px 0}
 .lybody .step button{padding:0 10px;font-size:13px;font-weight:600}
 .lybody .by{min-width:78px;text-align:center;font-size:13px}

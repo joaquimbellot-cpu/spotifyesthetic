@@ -58,12 +58,22 @@ function vivid(h, top) {
   return `rgb(${best.map(Math.round).join(',')})`
 }
 
+// The same hue as light as it takes to read thin letters on `rgb`, for the clock.
+const bright = (rgb) => { const [r, g, b] = [...rgb].map((v) => lin(v / 255)); return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05 }
+function legible(h, C, rgb) {
+  let L = 0.76, c = shade(L, C, h)
+  while (L < 0.96 && bright(c) < bright(rgb) * READ) c = shade(L += 0.01, C, h)
+  return `rgb(${c.map(Math.round).join(',')})`
+}
+
 // How far the colour of a dot counts: grey ones and JPEG noise don't.
 const GREY = 0.014
 // Less colour than this in a whole cover: it is a black and white one.
 const HARDLY = 0.0012
 // How strongly the main colour takes over in the middle of the screen.
 const MIDDLE = 1.5
+// How much brighter than the background the clock is, at least (as in WCAG contrast).
+const READ = 5
 
 // `dots`: N × N pixels of the cover (RGBA), or null when there is none.
 // `tint`: a colour like #5b9bff for covers that have none of their own.
@@ -146,5 +156,7 @@ export function backdrop(dots, tint) {
     const o = (y * W + x) * 4
     data[o] = rgb[0]; data[o + 1] = rgb[1]; data[o + 2] = rgb[2]; data[o + 3] = 255
   }
-  return { data, own, many: tones.length > 1, glow: vivid(tones[0].h, own ? clamp(strong * 1.3, 0.09, 0.2) : 0.16) }
+  const top = (Math.floor(H * 0.12) * W + W / 2) * 4 // where the clock is
+  const much = own ? clamp(strong * 1.3, 0.09, 0.2) : 0.16
+  return { data, own, many: tones.length > 1, glow: vivid(tones[0].h, much), clock: legible(tones[0].h, much, data.slice(top, top + 3)) }
 }

@@ -25,6 +25,8 @@ export function Step({ label, k, by, set, setSet, earlier, later }) {
 
 export function Settings({ set, setSet, onClose, p, me, onLogout }) {
   const flip = (k) => () => setSet((s) => ({ ...s, [k]: !s[k] }))
+  const pickClock = (clock) => setSet((s) => ({ ...s, clock }))
+  const ownClock = !CLK.includes(set.clock)
   const [ytKey, setYtKey] = useState(getOwnYoutubeKey())
   const [, redraw] = useState(0)
   const saveKey = () => { setOwnYoutubeKey(ytKey); redraw((n) => n + 1) }
@@ -32,10 +34,15 @@ export function Settings({ set, setSet, onClose, p, me, onLogout }) {
     <div className="dlg open" role="dialog" aria-modal="true" aria-labelledby="setH" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div>
         <h3 id="setH">Style</h3>
-        <p>Clock colour</p>
-        <div className="sw">
-          {CLK.map((c) => <button key={c} style={{ '--c': c }} className={c === set.clock ? 'on' : ''} onClick={() => setSet((s) => ({ ...s, clock: c }))} aria-label={`Clock colour ${c}`} />)}
-        </div>
+        <Toggle label="Clock colour matches the song" on={set.clockSong} onClick={flip('clockSong')} />
+        {!set.clockSong && (
+          <div className="lysw" role="group" aria-label="Clock colour">
+            {CLK.map((c) => <button key={c} style={{ '--c': c }} className={c === set.clock ? 'on' : ''} aria-pressed={c === set.clock} onClick={() => pickClock(c)} aria-label={`Clock colour ${c}`} />)}
+            <label className={`pick${ownClock ? ' on' : ''}`} title="Pick any colour" style={ownClock ? { '--c': set.clock } : undefined}>
+              <input type="color" value={set.clock} onChange={(e) => pickClock(e.target.value)} aria-label="Clock colour: pick any colour" />
+            </label>
+          </div>
+        )}
         <Toggle label="Music video background" on={set.video} onClick={flip('video')} />
         {set.video && (!hasYoutubeKey() || getOwnYoutubeKey()) && (
           <div className="opt"><span>YouTube key</span>
