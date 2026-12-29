@@ -18,8 +18,8 @@ function paint(canvas, a, b, strong) {
     const reach = 1 + 0.14 * Math.sin(3 * u + 1) // here and there it falls a bit further into the screen
     for (let y = 0; y < H; y++) {
       const d = (y + 0.5) / H, far = d / reach
-      const rim = Math.exp(-((d / 0.035) ** 2)) // the edge itself: a fine, slightly white line
-      const glow = 0.32 * Math.exp(-far / 0.08) + 0.3 * Math.exp(-far / 0.26)
+      const rim = Math.exp(-((d / 0.06) ** 2)) // the edge itself: a fine, slightly white line
+      const glow = 0.32 * Math.exp(-far / 0.105) + 0.3 * Math.exp(-far / 0.26)
       const o = strong * even * (glow + 0.2 * rim) * (1 - d) ** 2, i = (y * W + x) * 4
       for (let k = 0; k < 3; k++) img.data[i + k] = c[k] + (255 - c[k]) * 0.3 * rim
       img.data[i + 3] = 255 * o
