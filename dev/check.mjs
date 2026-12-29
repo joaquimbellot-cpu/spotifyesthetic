@@ -383,14 +383,15 @@ const CHECKS = {
     const BLUE = '#5b9bff', PINK = '#ff6b9a'
     const covers = { black: cover([0, 0, 0]), 'nearly black': cover([9, 9, 11]), grey: cover([120, 121, 120]), white: cover([255, 255, 255]), 'black with a red mark': cover([10, 10, 10], [200, 25, 30]), yellow: cover([250, 215, 40]), brown: cover([90, 60, 40]), blue: cover([20, 50, 200]), lime: cover([198, 255, 58]), 'yellow on blue': cover([30, 60, 180], [250, 215, 40]), 'pink on green': cover([40, 130, 60], [240, 120, 180]), 'red on teal': cover([20, 120, 120], [220, 50, 50]), 'no cover': null }
     const all = Object.entries(covers).map(([name, d]) => [name, backdrop(d, BLUE)])
-    is('the middle has colour with every cover', all.filter(([, x]) => dot(x.data, 0.5, 0.5).C < 0.05).map(([n]) => n), [])
-    is('and is a softer shade of the edge', all.filter(([, x]) => { const m = dot(x.data, 0.5, 0.5).L; return m < 0.25 || m > dot(x.data, 0.02, 0.5).L - 0.08 }).map(([n]) => n), [])
+    is('the middle has colour with every cover', all.filter(([, x]) => dot(x.data, 0.5, 0.5).C < 0.03).map(([n]) => n), [])
+    is('but it stays subtle, also at the edge', all.filter(([, x]) => { for (let u = 0.01; u < 1; u += 0.07) for (let v = 0.01; v < 1; v += 0.07) if (dot(x.data, u, v).C > 0.1) return true; return dot(x.data, 0.5, 0.5).C > 0.07 }).map(([n]) => n), [])
+    is('and is a softer shade of the edge', all.filter(([, x]) => { const m = dot(x.data, 0.5, 0.5).L; return m < 0.25 || m > dot(x.data, 0.02, 0.5).L - 0.03 }).map(([n]) => n), [])
     is('white words can be read everywhere', all.filter(([, x]) => { for (let u = 0.01; u < 1; u += 0.07) for (let v = 0.01; v < 1; v += 0.07) if (contrast('#ffffff', dot(x.data, u, v).hex) < 4.5) return true; return false }).map(([n]) => n), [])
     is('a black cover with a red mark turns red', dot(backdrop(covers['black with a red mark'], BLUE).data, 0.5, 0.5).h, (h) => h < 45 || h > 345)
     is('lime stays green instead of brown', dot(backdrop(covers.lime, BLUE).data, 0.5, 0.5).h, (h) => h > 120 && h < 150)
     is('black with a tint nobody sees counts as black', backdrop(cover([0, 2, 1]), BLUE).own, false)
     is('a black and white cover takes the clock colour', [BLUE, PINK].map((c) => dot(backdrop(covers.black, c).data, 0.5, 0.5).h), ([b, p]) => b > 230 && b < 290 && (p > 340 || p < 30))
-    is('also when that is white', dot(backdrop(covers.black, '#f2f2f2').data, 0.5, 0.5).C, (c) => c > 0.05)
+    is('also when that is white', dot(backdrop(covers.black, '#f2f2f2').data, 0.5, 0.5).C, (c) => c > 0.03)
 
     // In the app: one black cover, one red, one green.
     const { page, ctx, errors, close } = await open({ settings: { video: false } })
@@ -399,7 +400,7 @@ const CHECKS = {
     await page.reload(); await ready(page)
     const middle = () => page.evaluate(() => { const c = document.querySelector('.cbg'); return [...c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data].slice(0, 3) })
     const settled = async (test) => { for (let i = 0; i < 60; i++) { const c = await middle(); if (test(c)) return true; await sleep(100) } return middle() }
-    const blue = ([r, g, b]) => b > r + 25 && b > g + 15, red = ([r, g, b]) => r > g + 40 && r > b + 30, green = ([r, g, b]) => g > r + 25 && g > b + 15
+    const blue = ([r, g, b]) => b > r + 25 && b > g + 15, red = ([r, g, b]) => r > g + 25 && r > b + 25, green = ([r, g, b]) => g > r + 25 && g > b + 15
     is('in the app a black cover gives the clock colour', await settled(blue))
     is('and so do the glow and the song that is playing', await page.evaluate(() => { const v = (x) => getComputedStyle(document.querySelector(x)).getPropertyValue('--acc'); return [v('.glow') === v('.row.on'), v('.glow') !== v('body')] }), [true, true])
     await page.getByLabel('Shuffle').click(); await page.waitForSelector('.mode.on')

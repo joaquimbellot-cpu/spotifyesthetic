@@ -21,6 +21,8 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .mvshade{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 55%,rgba(0,0,0,.1),rgba(0,0,0,.6) 75%),linear-gradient(180deg,rgba(0,0,0,.4),transparent 30%,transparent 70%,rgba(0,0,0,.55))}
 .glow{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 70px -10px var(--acc),inset 0 -40px 60px -30px var(--acc);opacity:.75;transition:box-shadow .8s,opacity .8s}
 .glow.many{opacity:.4} /* more colours than one at the edge: let them through */
+.glow.calm{opacity:.42} /* the background has the colour already */
+.glow.calm.many{opacity:.26}
 
 /* aesthetic layout */
 #aes{--dim:#c8cedc;--soft:.45;position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:16px;padding:18px max(3vw,16px) 26px}
