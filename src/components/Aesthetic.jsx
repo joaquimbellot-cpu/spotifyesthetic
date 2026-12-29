@@ -59,7 +59,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
       {useVideo && <VideoBg p={p} offsetSec={set.videoOffset} onStatus={onVideoStatus} sharp={set.videoSharp} />}
       {mv && <div className="mvshade" />}
       <BigArt src={t?.image} open={big} card={cardRef} />
-      {set.glow && <div className={`glow${tone?.many ? ' many' : ''}`} style={glow} />}
+      {set.glow && <div className={`glow${tone?.many ? ' many' : ''}${mv || big ? '' : ' calm'}`} style={glow} />}
       <main id="aes" className={`${mv ? 'mvon' : ''}${set.songs ? '' : ' nosongs'}${set.lyrics ? '' : ' nolyrics'}${big ? ' big' : ''}`} aria-label="Aesthetic mode" style={tone?.own ? undefined : glow}>
         <div className="top">
           <Clock colour={set.clockSong ? tone?.clock : undefined} />

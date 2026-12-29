@@ -151,8 +151,8 @@ export function backdrop(dots, tint) {
     // Where two very different colours meet they are a bit softer, never grey.
     const soft = 1 - 0.66 * Math.min(1, Math.sqrt(apart) / (Math.PI / 2))
     h += tones[0].show + (u - v) * 5 * DEG
-    const L = 0.285 + 0.035 * (1 - edge) ** 2 + 0.055 * gold + 0.04 * light + edge * 0.15 + (own ? clamp(lum / all - light, -0.3, 0.3) * 0.1 : 0)
-    const rgb = shade(L, (0.11 + edge * 0.04) * rich * soft, h)
+    const L = 0.23 + 0.03 * (1 - edge) ** 2 + 0.055 * gold + 0.04 * light + edge * 0.09 + (own ? clamp(lum / all - light, -0.3, 0.3) * 0.1 : 0)
+    const rgb = shade(L, (0.052 + edge * 0.03) * (1 + 0.25 * gold) * rich * soft, h)
     const o = (y * W + x) * 4
     data[o] = rgb[0]; data[o + 1] = rgb[1]; data[o + 2] = rgb[2]; data[o + 3] = 255
   }
