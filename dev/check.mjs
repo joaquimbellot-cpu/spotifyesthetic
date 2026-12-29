@@ -525,8 +525,13 @@ const CHECKS = {
     await page.keyboard.press('k'); await page.waitForSelector('#lyr .ls .wd.on')
     is('K opens a screen with only the lyrics', await page.evaluate(() => ['.queue', '.clock', '.card', '.ring', '.task'].filter((x) => document.querySelector(x))), [])
     is('the buttons fade when the mouse rests', await until(page, () => document.querySelector('#lyr.idle') && getComputedStyle(document.querySelector('.lybar')).opacity === '0'))
+    const seen = (sel) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((x) => { for (let e = x; e; e = e.parentElement) if (getComputedStyle(e).opacity === '0') return false; return x.offsetWidth }).map((x) => x.getAttribute('aria-label')), sel)
+    is('except back, pause and skip', await seen('#lyr button'), ['Previous', 'Pause', 'Next'])
+    const spot = () => page.evaluate(() => [...document.querySelectorAll('.lykeep button')].map((b) => { const r = b.getBoundingClientRect(); return [r.x, r.y, r.width] }))
+    const still = await spot()
     await page.mouse.move(400, 300); await page.mouse.move(420, 320)
     is('and come back when it moves', await until(page, () => !document.querySelector('#lyr.idle') && getComputedStyle(document.querySelector('.lybar')).opacity === '1'))
+    is('while the three bubbles stay where they were', await spot(), still)
     await page.keyboard.press('s')
     is('S opens the settings, with a preview of every style', await page.locator('.lytile').count(), STYLES.length)
     await page.getByRole('button', { name: 'Poster' }).click()
@@ -695,14 +700,18 @@ const CHECKS = {
     // A finger wakes the buttons without pressing the one that was under it.
     const cdp = await page.context().newCDPSession(page)
     const tap = async (sel) => { const b = await page.locator(sel).boundingBox(); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] }); await sleep(60); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(700) }
-    for (const sel of ['.lybar .pp', '.lybar .prog input', '.lytop .x']) {
+    for (const sel of ['.lybar .like', '.lybar .prog input', '.lytop .x']) {
       await until(page, () => document.querySelector('#lyr.idle'))
       const n = await jumps(); await tap(sel)
       is(`a tap on the hidden ${sel} only wakes the buttons`, [await paused(), await jumps() - n, await page.locator('#lyr:not(.idle)').count()], [false, 0, 1])
     }
-    await tap('.lybar .pp')
-    is('and the next tap presses it', await paused())
-    await tap('.lybar .pp')
+    // The three bubbles that stay work at the first tap.
+    await until(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep .pp')
+    is('a tap on the pause bubble pauses at once', await paused())
+    await tap('.lykeep .pp'); await until(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep button:last-child')
+    is('and one on the skip bubble skips', [await paused(), await page.evaluate(() => window.fake.st.i)], [false, 1])
+    await until(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep button:first-child'); await sleep(700)
+    is('and one on the back bubble goes back', await page.evaluate(() => window.fake.st.i), 0)
     // The title of the next song stays put while its lyrics come in.
     await page.keyboard.press('s'); await page.getByRole('button', { name: 'Edit', exact: true }).click(); await page.keyboard.press('s')
     await page.evaluate(() => { window.fake.sdk.length = 0; const seen = new Set(); window.titles = seen; const t = setInterval(() => { const e = document.querySelector('.intro'); if (e?.innerText.includes('Night Swim')) seen.add(e); if (document.querySelector('.ls-edit .wd.on') && seen.size) clearInterval(t) }, 8) })

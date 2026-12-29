@@ -6,7 +6,7 @@
 .lsi{--u:calc(min(1cqw,1.7cqh) * var(--size,1));position:absolute;inset:0;font-size:calc(var(--u) * 7)}
 .lsi p{margin:0}
 @container (max-aspect-ratio:1/1){.lsi{--u:calc(min(1.6cqw,1.7cqh) * var(--size,1))}}
-.ls .frame{position:absolute;inset:11cqh 7cqw;display:grid;place-items:center;align-content:center}
+.ls .frame{position:absolute;inset:11cqh 7cqw max(11cqh,var(--keep,0px));display:grid;place-items:center;align-content:center}
 .ls .frame>*{grid-area:1/1;max-width:100%}
 .ls .wd{display:inline-block;opacity:0;will-change:auto}
 .ls .wd.on{opacity:1}
@@ -42,7 +42,7 @@
 
 /* Poster */
 .ls-poster{--own:Anton;--ownw:400}
-.ls-poster .frame{inset:5cqh calc(50cqw - 46cqw * min(1,var(--size)))}
+.ls-poster .frame{inset:5cqh calc(50cqw - 46cqw * min(1,var(--size))) max(5cqh,var(--keep,0px))}
 .ls-poster .line{height:auto;font-size:0;font-family:var(--font,Anton),Impact,sans-serif;font-weight:var(--fw,400);font-style:var(--fst,normal);text-transform:var(--case,uppercase);line-height:1.04}
 .ls-poster .lr{display:block;width:max-content;margin:0 auto;white-space:nowrap}
 .ls-poster .wd+.wd,.ls-poster [dir]+.wd{margin-inline-start:.2em}
@@ -179,7 +179,7 @@
 
 /* Constellation */
 .ls-stars{--own:"Josefin Sans";--ownw:300}
-.ls-stars .sky{display:block;inset:9cqh 9cqw 13cqh}
+.ls-stars .sky{display:block;inset:9cqh 9cqw max(13cqh,var(--keep,0px))}
 .ls-stars .push{position:absolute;inset:0;max-width:none;font-family:var(--font,"Josefin Sans"),sans-serif;font-weight:var(--fw,300);font-style:var(--fst,normal);text-transform:var(--case,lowercase);letter-spacing:.09em;font-size:calc(var(--fs) * var(--fit,1));animation:lsPush 12s linear both}
 .ls-stars .ln{position:absolute;height:1px;transform-origin:0 50%;transform:rotate(var(--turn)) translateX(var(--g)) scaleX(0);background:linear-gradient(90deg,color-mix(in srgb,var(--t) 30%,transparent),color-mix(in srgb,var(--t) 12%,transparent) 50%,color-mix(in srgb,var(--t) 30%,transparent))}
 .ls-stars .ln.on{transform:rotate(var(--turn)) translateX(var(--g));animation:lsDraw .4s cubic-bezier(.3,.7,.2,1) both}
