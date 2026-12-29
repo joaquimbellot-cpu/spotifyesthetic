@@ -4,7 +4,7 @@ A Spotify music player for your computer (Linux, Windows or Mac) with three scre
 
 - **Aesthetic**: a big clock, your playlists, a floating album card, synced lyrics where each word lights up as it's sung, a frosted playback bar, and the song's music video playing behind everything.
 - **Focus**: a calm screen with a focus timer (25/5, 50/10 or 90/15 minutes, a long break every 4 sessions, **T** to start or pause), a line for what you're working on, and a quiet music strip. "Quiet breaks" pauses the music during breaks.
-- **Lyrics**: nothing but the words, full screen, lit one by one as they're sung. Press **K** to open it and **K** or **Esc** to go back. The buttons fade away when the mouse rests.
+- **Lyrics**: nothing but the words, full screen, lit one by one as they're sung. Press **K** to open it and **K** or **Esc** to go back. When the mouse rests the buttons fade away, except three bubbles at the bottom: back, play/pause and skip.
 
 Press **L** (or **/**) to open your library: search songs, artists, albums and playlists, see what you played recently, and browse your playlists by cover. Press **F** to switch between Aesthetic and Focus. **Space** plays or pauses, and the **arrow keys** skip. Your keyboard's media keys work too.
 

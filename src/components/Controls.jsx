@@ -4,21 +4,27 @@ import { fmt, useTick } from '../util.js'
 
 const REPEAT = { off: 'Repeat is off', context: 'Repeating the playlist or album', track: 'Repeating this song' }
 
-// `modes` adds shuffle and repeat.
-export function Buttons({ p, modes }) {
+export function Shuffle({ p }) {
+  return <button onClick={p.toggleShuffle} className={`mode${p.shuffle ? ' on' : ''}`} aria-label="Shuffle" aria-pressed={p.shuffle} title={p.shuffle ? 'Shuffle is on' : 'Shuffle is off'} disabled={!p.track}><Icon name="shuffle" /></button>
+}
+
+export function Repeat({ p }) {
   return (
-    <div className="ctl">
-      {modes && (
-        <button onClick={p.toggleShuffle} className={`mode${p.shuffle ? ' on' : ''}`} aria-label="Shuffle" aria-pressed={p.shuffle} title={p.shuffle ? 'Shuffle is on' : 'Shuffle is off'} disabled={!p.track}><Icon name="shuffle" /></button>
-      )}
+    <button onClick={p.cycleRepeat} className={`mode${p.repeat !== 'off' ? ' on' : ''}`} aria-label={REPEAT[p.repeat]} title={REPEAT[p.repeat]} disabled={!p.track}>
+      <Icon name="repeat" />{p.repeat === 'track' && <i aria-hidden="true">1</i>}
+    </button>
+  )
+}
+
+// `modes` adds shuffle and repeat.
+export function Buttons({ p, modes, className = '' }) {
+  return (
+    <div className={`ctl ${className}`}>
+      {modes && <Shuffle p={p} />}
       <button onClick={p.prev} aria-label="Previous"><Icon name="prev" /></button>
       <button onClick={p.toggle} className="pp" aria-label={p.paused ? 'Play' : 'Pause'}><Icon name={p.paused ? 'play' : 'pause'} /></button>
       <button onClick={p.next} aria-label="Next" title={p.upcoming?.name ? `Next: ${p.upcoming.name}` : undefined}><Icon name="next" /></button>
-      {modes && (
-        <button onClick={p.cycleRepeat} className={`mode${p.repeat !== 'off' ? ' on' : ''}`} aria-label={REPEAT[p.repeat]} title={REPEAT[p.repeat]} disabled={!p.track}>
-          <Icon name="repeat" />{p.repeat === 'track' && <i aria-hidden="true">1</i>}
-        </button>
-      )}
+      {modes && <Repeat p={p} />}
     </div>
   )
 }
