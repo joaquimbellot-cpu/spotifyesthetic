@@ -26,7 +26,7 @@ export const STYLES = [
 ].map((s) => ({ ...s, lead: TOUCH + s.rise }))
 // The same for the looks of the lyrics in Aesthetic mode: one for each vibe
 // (vibe.js), and the two without one.
-export const RISE = { hype: 50, party: 80, chill: 160, sad: 190, love: 150, dark: 115, dreamy: 145, plain: 85, edit: 60 }
+export const RISE = { hype: 50, party: 80, chill: 160, sad: 190, love: 150, dark: 115, dreamy: 175, plain: 85, edit: 90 }
 export const styleOf = (id) => STYLES.find((s) => s.id === id) || STYLES[0]
 
 // "Match each song": the style that suits the song's vibe (src/vibe.js).

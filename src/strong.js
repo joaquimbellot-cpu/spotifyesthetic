@@ -39,7 +39,12 @@ const ONE = /^(?:me|you|us|it|her|him|toi|moi|ti|mi)$/
 const say = (w) => 170 + 48 * Math.min(letters(w.text), 12) // about how long it takes to say (ms)
 // About when each word of every line is sung. In a line that comes in as a whole
 // (sung.js) that is a guess, good enough to tell what is close together.
-export const moments = (song) => song.map((l) => { let t = l.time; return l.words.map((w) => { const x = l.whole ? t : w.t; t += say(w); return x }) })
+export const moments = (song) => song.map((l, i) => {
+  if (!l.whole) return l.words.map((w) => w.t)
+  const quick = Math.min(0.85, (Math.max(300, (song[i + 1]?.time ?? Infinity) - l.time) * 0.8) / l.words.reduce((n, w) => n + say(w), 0))
+  let t = l.time
+  return l.words.map((w) => { const x = t; t += say(w) * quick; return x })
+})
 const part = (list, p) => [...list].sort((a, b) => a - b)[Math.floor(list.length * p)] ?? Infinity
 
 // Which words are inside brackets: somebody sings those in the background.

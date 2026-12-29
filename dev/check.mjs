@@ -827,7 +827,7 @@ const CHECKS = {
   async lyricWholeLines() {
     await few(3, STYLES.map((st) => async () => {
       const { page, errors, close } = await open({ position: 2500, words: false, settings: { mode: 'lyr', lyStyle: st.id, video: false } })
-      await page.waitForSelector('.ls .wd')
+      await page.waitForSelector('.ls .wd', { state: 'attached' })
       // When the first and the last word of each line light up.
       const seen = await page.evaluate(async (id) => {
         const out = new Map(), end = performance.now() + 7200
@@ -897,7 +897,7 @@ const CHECKS = {
       // A player that doesn't send those messages: its state has to do.
       async () => {
         const { page, close } = await start({ progress: false, behind: 100 })
-        // (now and then the app hears the exact place from the Web API too)
+        await sleep(900) // (the first time it waits a second for them)
         is('without its messages the state is followed', await litOff(page, 5000, EDIT), (x) => x.length > 5 && x[0] > -60 && x.at(-1) < 150)
         await close()
       },
@@ -1059,7 +1059,7 @@ const CHECKS = {
       const { page, errors, close } = await open({ lines, paused: true, position: 3000, settings: { mode: 'lyr', lyStyle: 'deep', video: false } })
       const size = async (ms) => { await go(page, ms); await sleep(500); return page.evaluate(() => { const w = document.querySelector('.lystage .grp:last-child'), on = [...w.querySelectorAll('.wd.on')].at(-1); return [on.textContent, w.className, Math.round(parseFloat(getComputedStyle(w).fontSize)), getComputedStyle(w).color] }) }
       await page.waitForSelector('#lyr .wd')
-      const plain = await size(4210), verse = await size(12810)
+      const plain = await size(4300), verse = await size(12810)
       is('Tunnel: the last word of a verse is far bigger, in the highlight colour', [plain, verse], ([a, b]) => a[0] === 'table' && a[1] === 'grp' && b[0] === 'along' && b[1] === 'grp hit h2' && b[2] > a[2] * 1.7 && a[3] !== b[3])
       // Nothing jumps around: the words being sung are always in the middle.
       const mid = []
@@ -1137,7 +1137,7 @@ const CHECKS = {
     c.heard(2000); t += 260; c.heard(2000); t += 200
     is('clock: messages with the same place mean the sound stands still', c.now(), 2000)
     const mute = soundClock(() => t)
-    mute.jump(5000); mute.loaded(); t += 1000
+    mute.jump(5000); mute.loaded(); t += 700
     is('clock: waits a moment for the first message ever', mute.now(), 5000)
     t += 1000
     is('clock: and gives up when this player sends none', [mute.now(), (mute.jump(9000), mute.now())], [null, null])

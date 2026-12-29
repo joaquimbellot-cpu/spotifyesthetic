@@ -14,7 +14,7 @@ const HOLD = 450 // no message for this long: the sound is stuck
 const FELL = 300 // this far behind after that: it really was, and not just the message
 const LOST = 4000 // not at the new place after this long: the jump didn't happen
 const NEAR = 400
-const SILENT = 1500 // playing for this long without a message: this player sends none
+const SILENT = 1000 // playing for this long without a message: this player sends none
 
 export function soundClock(clock = () => performance.now()) {
   let ahead = [] // the position minus the clock, for the last messages

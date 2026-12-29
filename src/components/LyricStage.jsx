@@ -410,7 +410,7 @@ function clusters(song) {
   const size = (g) => g.words.reduce((n, w) => n + letters(w.text) + 1, -1)
   const all = song.flatMap((line, i) => {
     if (line.whole) {
-      const rows = rowsFor(line.words, Math.min(4, Math.ceil(letters(line.text) / 17))), wide = (row) => size({ words: row.map((k) => line.words[k]) })
+      const rows = rowsFor(line.words, Math.min(4, Math.ceil(letters(line.text) / 20))), wide = (row) => size({ words: row.map((k) => line.words[k]) })
       const n = Math.max(...rows.map(wide)), top = [11, 10, 8.6, 7.4][rows.length - 1]
       const mark = line.words.map((_, k) => (pairs.some(({ a }) => a.i === i && a.k === k) ? 2 : strong[i][k] ? 1 : 0))
       return [{ from: line.from, words: line.words, hit: 0, i, line, rows, n, top, mark, tall: rows.length * Math.min(top, 160 / Math.max(6, n)) }]
@@ -448,12 +448,12 @@ const tall = (g) => g.tall || TALL[g.hit]
 // The first of two opposites waits above until the second one comes, then lights
 // up again right over it, and they sink away together.
 function places(all, now) {
-  const out = new Map(), hit = all[now].hit, edge = [0, 0].fill(tall(all[now]) * 0.46 + 1.4)
+  const out = new Map(), hit = all[now].hit, edge = [0, 0].fill(tall(all[now]) * 0.46 + (all[now].rows ? 3 : 1.4))
   const near = (deep) => 1 + deep * 0.5, x = (g, deep) => (rnd(g.i) - 0.5) * 7 * near(deep)
   const put = (n, deep, seen, down) => {
     const g = all[n], half = (tall(g) * 0.46) / near(deep)
     out.set(n, { x: x(g, deep), y: (down ? 1 : -1) * (edge[down] + half) * near(deep), em: 0, deep, seen })
-    edge[down] += half * 2 + 1.2
+    edge[down] += half * 2 + (g.rows ? 2.4 : 1.2)
   }
   out.set(now, { x: 0, y: 0, em: 0, deep: 0, seen: 1 })
   if (all[now].between) put(all[all[now].between].twin, 1, 0.42, 0)

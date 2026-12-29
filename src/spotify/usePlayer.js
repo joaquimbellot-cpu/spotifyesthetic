@@ -478,7 +478,9 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const refresh = useCallback(async ({ full = false } = {}) => {
     const id = deviceRef.current
     let st = id ? await sdkNow() : null
-    if (st && !full && tickRef.current++ % 4 !== 0) {
+    // (Music that went to another device can leave a state behind here.)
+    const dev = sRef.current.device?.id, here = !dev || dev === id
+    if (st && here && !full && tickRef.current++ % 4 !== 0) {
       setS((o) => withModes(o, { ...fromSdk(o, st), device: localDevice(id, o) }))
       return
     }
