@@ -392,6 +392,11 @@ const CHECKS = {
     is('a black and white cover takes the clock colour', [BLUE, PINK].map((c) => dot(backdrop(covers.black, c).data, 0.5, 0.5).h), ([b, p]) => b > 230 && b < 290 && (p > 340 || p < 30))
     is('also when that is white', dot(backdrop(covers.black, '#f2f2f2').data, 0.5, 0.5).C, (c) => c > 0.05)
 
+    const hexOf = (rgb) => `#${rgb.match(/\d+/g).map((x) => (+x).toString(16).padStart(2, '0')).join('')}`
+    const hueOf = (rgb) => { const [, a, b] = toLab(...rgb.match(/\d+/g).map(Number)); return ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360 }
+    is('the clock can be read on every cover’s colours', all.filter(([, x]) => [0.46, 0.5, 0.54].some((u) => [0.06, 0.12, 0.18].some((v) => contrast(hexOf(x.clock), dot(x.data, u, v).hex) < 4.2))).map(([n]) => n), [])
+    is('and has the same colour as the light at the edge', all.filter(([, x]) => Math.abs(((hueOf(x.clock) - hueOf(x.glow) + 540) % 360) - 180) > 12).map(([n]) => n), [])
+
     // In the app: one black cover, one red, one green.
     const { page, ctx, errors, close } = await open({ settings: { video: false } })
     const flat = { 0: '#050505', 1: '#c01820', 2: '#18a040' }
@@ -401,6 +406,9 @@ const CHECKS = {
     const settled = async (test) => { for (let i = 0; i < 60; i++) { const c = await middle(); if (test(c)) return true; await sleep(100) } return middle() }
     const blue = ([r, g, b]) => b > r + 25 && b > g + 15, red = ([r, g, b]) => r > g + 40 && r > b + 30, green = ([r, g, b]) => g > r + 25 && g > b + 15
     is('in the app a black cover gives the clock colour', await settled(blue))
+    const clock = () => page.evaluate(() => getComputedStyle(document.querySelector('.clock b')).color.match(/[\d.]+/g).map(Number))
+    const clockTurns = async (test) => { for (let i = 0; i < 40; i++) { if (test(await clock())) return true; await sleep(100) } return clock() }
+    is('and the clock is a light shade of it', await clockTurns(([r, g, b]) => b > 240 && r > 120 && r < 190))
     is('and so do the glow and the song that is playing', await page.evaluate(() => { const v = (x) => getComputedStyle(document.querySelector(x)).getPropertyValue('--acc'); return [v('.glow') === v('.row.on'), v('.glow') !== v('body')] }), [true, true])
     await page.getByLabel('Shuffle').click(); await page.waitForSelector('.mode.on')
     const seen = await page.evaluate(() => { const cx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); cx.fillStyle = getComputedStyle(document.querySelector('.mode.on')).color; cx.fillRect(0, 0, 1, 1); const c = document.querySelector('.cbg'), hex = (d) => `#${[...d].slice(0, 3).map((x) => x.toString(16).padStart(2, '0')).join('')}`; return [hex(cx.getImageData(0, 0, 1, 1).data), hex(c.getContext('2d').getImageData(c.width * 0.22, c.height * 0.93, 1, 1).data)] })
@@ -408,11 +416,33 @@ const CHECKS = {
     await page.getByLabel('Shuffle').click()
     await page.evaluate(() => window.fake.skip(1))
     is('the next song brings its own colour', await settled(red))
+    is('also to the clock', await clockTurns(([r, g, b]) => r > 240 && g < 190 && b < 190))
+    const first = await page.evaluate(async () => {
+      const key = (k) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k })), next = (sel) => new Promise((r) => { const f = () => (document.querySelector(sel) ? r() : requestAnimationFrame(f)); f() })
+      key('f'); await next('#foc'); key('f'); await next('#aes')
+      return getComputedStyle(document.querySelector('.clock b')).color.match(/[\d.]+/g).map(Number)
+    })
+    is('which is there at once when you come back from Focus', first, ([r, g, b]) => r > 240 && g < 190 && b < 190)
+    await page.getByLabel('Style').click()
+    is('no colours to pick while the clock follows the song', await page.locator('.dlg .lysw').count(), 0)
+    await page.getByLabel('Clock colour matches the song').click()
+    await page.getByLabel('Clock colour #c6ff3a').click()
+    is('a picked colour stays the same', await clockTurns((c) => c.join() === '198,255,58'))
+    await page.getByLabel('Clock colour: pick any colour').fill('#12ab9f')
+    is('it can be any colour', await clockTurns((c) => c.join() === '18,171,159'))
+    is('and is remembered', await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('player-settings')); return [s.clockSong, s.clock] }), [false, '#12ab9f'])
+    await page.getByLabel('Clock colour matches the song').click()
+    is('and back to the song’s colour', await clockTurns(([r, g, b]) => r > 240 && g < 190 && b < 190))
+    await page.getByLabel('Clock colour matches the song').click(); await page.getByLabel('Clock colour #5b9bff').click(); await page.getByLabel('Clock colour matches the song').click()
+    await page.getByRole('button', { name: 'Done' }).click()
     await page.evaluate(() => { window.fake.skip(1); setTimeout(() => window.fake.skip(-1), 120); setTimeout(() => window.fake.skip(1), 260) })
     await sleep(1600)
     is('skipping quickly ends with the last one', green(await middle()))
     await page.evaluate(() => window.fake.skip(1))
     is('a cover that does not load gives the clock colour', await settled(blue))
+    await page.evaluate(() => localStorage.setItem('player-settings', JSON.stringify({ video: false, clock: '#ff6b9a' })))
+    await page.reload(); await ready(page)
+    is('settings saved before this existed follow the song too', await page.evaluate(() => document.querySelector('.clock').style.getPropertyValue('--clock') !== ''))
     is('it fills the whole screen', await page.evaluate(() => { const r = document.querySelector('.cbg').getBoundingClientRect(); return [r.x, r.y, r.width === innerWidth, r.height === innerHeight] }), [0, 0, true, true])
     is('no errors with the colours', errors, [])
     await close()

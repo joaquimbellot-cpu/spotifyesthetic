@@ -10,7 +10,9 @@ Press **L** (or **/**) to open your library: search songs, artists, albums and p
 
 In Aesthetic mode the buttons at the top (**Lyrics**, **Focus**, **Style**) disappear after a few seconds. Move the mouse to the top of the screen to see them; their keys always work.
 
-Without a music video, the background takes the album cover's colours: strongest at the edges of the screen, and fading into the middle. A black and white cover has no colours to give, so it borrows your clock colour (**Style → Clock colour**), or a soft blue if your clock is white.
+Without a music video, the background takes the album cover's colours: strongest at the edges of the screen, and fading into the middle. A black and white cover has no colours to give, so it gets a soft blue, or the clock colour you last picked under **Style**.
+
+The clock takes the song's colour too, in a light shade that is easy to read. If you'd rather have one colour that never changes, turn off **Style → Clock colour matches the song** and pick one.
 
 Click the album cover and it grows into the whole background, like on a phone's lock screen. Click the middle of the screen or press **Esc** to make it small again.
 
