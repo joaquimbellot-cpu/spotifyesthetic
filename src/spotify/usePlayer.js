@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getToken } from './auth.js'
 import * as sp from './api.js'
-import { soundClock } from '../clock.js'
+import { pollClock, soundClock } from '../clock.js'
 import { pickImage } from '../util.js'
 
 function loadSdk() {
@@ -38,7 +38,7 @@ const REPEAT = ['off', 'context', 'track']
 // country ("relinking"); the in-app player and the Web API don't always agree on
 // which of the two ids to report. Always use the original one, so the app doesn't
 // think the song changed when it didn't.
-const toTrack = (t) => t && {
+export const toTrack = (t) => t && {
   uri: t.linked_from?.uri || t.uri,
   id: t.linked_from?.id || t.id,
   name: t.name,
@@ -161,6 +161,9 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // Where the sound of the in-app player is: more exact than its state (clock.js).
   const clockRef = useRef(null)
   const sound = (clockRef.current ||= soundClock())
+  // And the sound of another device, by what the Web API says.
+  const farRef = useRef(null)
+  const far = (farRef.current ||= pollClock())
 
   // The same goes for shuffle and repeat, just after you pressed them.
   const modeAtRef = useRef(0)
@@ -236,11 +239,19 @@ export function usePlayer(output, { fallbackContext } = {}) {
       setSdkActive(Boolean(st))
       if (!st) return
       lastLocalAt = Date.now()
-      if (st.paused || !prev || prev.paused) sound.jump(st.position, false)
-      else if (sdkUri(prev) !== sdkUri(st)) sound.jump(st.position)
+      const other = Boolean(prev) && sdkUri(prev) !== sdkUri(st)
+      if (st.paused) sound.jump(st.position, false)
+      // It has to load first: the state counts on during that, the sound doesn't.
+      else if (st.loading || !prev || other) sound.jump(st.position, true, other)
+      else if (prev.paused) sound.jump(st.position, false)
       // Moved to another place in the song, for example from your phone. (Just
-      // after the slider here was moved it can be a report from before that.)
-      else if (Date.now() - seekAtRef.current > 300 && Math.abs((sound.now() ?? st.position) - st.position) > 1500) sound.jump(st.position)
+      // after the slider here was moved it can be a report from before that.) The
+      // state is a little behind the sound by itself, never far ahead of it.
+      else if (Date.now() - seekAtRef.current > 300) {
+        const d = st.position - (sound.now() ?? st.position)
+        if (d < -600 || d > 250) sound.jump(st.position)
+      }
+      if (!st.paused && !st.loading) sound.loaded()
       if (!st.paused) {
         wantPlayRef.current = true
         everPlayed = true
@@ -462,6 +473,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // every 10 s then, to notice music being moved to another device, which keeps
   // the app well clear of Spotify's rate limits.
   const tickRef = useRef(0)
+  const askRef = useRef({ last: 0, used: 0, again: 0 }) // the questions to the Web API, numbered
+  const again = (ms) => { clearTimeout(askRef.current.again); askRef.current.again = setTimeout(() => refreshRef.current({ full: true }), ms) }
   const refresh = useCallback(async ({ full = false } = {}) => {
     const id = deviceRef.current
     let st = id ? await sdkNow() : null
@@ -470,32 +483,42 @@ export function usePlayer(output, { fallbackContext } = {}) {
       return
     }
     let p
-    const asked = Date.now()
-    try { p = await sp.getPlayback() } catch {
+    const n = ++askRef.current.last
+    let asked = Date.now()
+    try { p = await sp.getPlayback(() => { asked = Date.now() }) } catch {
       // Network hiccup: show what the in-app player says, try the API next time.
       if (st) setS((o) => withModes(o, { ...fromSdk(o, st), device: localDevice(id, o) }))
       return
     }
-    // The position was right somewhere between asking and now: halfway, most likely.
-    const at = Date.now() - Math.min(1000, Date.now() - asked) / 2
+    const came = Date.now()
+    if (n < askRef.current.used) return // a later question was answered first
+    askRef.current.used = n
     // Ask the in-app player again: its answer from before the Web API's is old by
     // now, which would set the song (and the lyrics) back by that much.
     if (st) st = await sdkNow()
     const elsewhere = p?.is_playing && p.device?.id && p.device.id !== id
     if (st && !elsewhere) {
+      setSdkActive(true)
       setS((o) => {
         const dev = p?.device?.id === id ? p.device : localDevice(id, o)
         return withModes(o, { ...fromSdk(o, st), volume: volumeFrom(dev, o), device: dev })
       })
       return
     }
+    // Moved to another device, and nobody told the in-app player.
+    if (st && !sound.alive()) setSdkActive(false)
     if (!p) { setS((o) => ({ ...o, device: null, paused: true })); return }
+    const track = toTrack(p.item)
+    const where = far.heard({ key: track?.uri, playing: p.is_playing, pos: p.progress_ms ?? 0, asked, came, stamp: p.timestamp })
+    if (!where) { again(400); return }
+    if (where.unsure) again(700)
     setS((o) => withModes(o, {
       ...o,
-      track: toTrack(p.item) || o.track,
+      // Keep the same object while the song is the same, so nothing reloads.
+      track: !track || track.uri === o.track?.uri ? o.track : track,
       paused: !p.is_playing,
-      position: p.progress_ms ?? 0,
-      at,
+      position: where.position,
+      at: where.at,
       volume: volumeFrom(p.device, o),
       device: p.device,
       context: p.context?.uri || null,
@@ -507,10 +530,21 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const refreshRef = useRef(refresh)
   refreshRef.current = refresh
   useEffect(() => {
+    const now = () => { if (document.visibilityState === 'visible') refresh({ full: true }) }
     refresh({ full: true })
     const id = setInterval(() => refresh(), 2500)
-    return () => clearInterval(id)
+    document.addEventListener('visibilitychange', now)
+    return () => { clearInterval(id); clearTimeout(askRef.current.again); document.removeEventListener('visibilitychange', now) }
   }, [refresh])
+  // On another device: ask right after the song should have ended, so the next
+  // one's lyrics don't start late.
+  useEffect(() => {
+    if (local || s.paused || !s.track?.duration) return
+    const left = s.track.duration - s.position - (Date.now() - s.at)
+    if (left < 0) return
+    const id = setTimeout(() => refreshRef.current({ full: true }), left + 250)
+    return () => clearTimeout(id)
+  }, [local, s.paused, s.track, s.position, s.at])
 
   // Which device should "play this" commands go to?
   const target = useCallback(async () => {
@@ -567,7 +601,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
   }, [])
 
   const run = useCallback(async (fn) => {
-    try { await fn(); setTimeout(() => refresh({ full: true }), 400) } catch (e) { setSdkError(friendly(e)) }
+    far.pressed(Date.now())
+    try { await fn(); far.pressed(Date.now()); setTimeout(() => refresh({ full: true }), 400) } catch (e) { setSdkError(friendly(e)) }
   }, [refresh])
 
   const wake = () => playerRef.current?.activateElement?.()
@@ -581,7 +616,12 @@ export function usePlayer(output, { fallbackContext } = {}) {
   })
 
   // How far into the song it is, by what is heard here or else by the last report.
-  const placeOf = (o) => (o.paused ? o.position : (local ? sound.now() : null) ?? o.position + (Date.now() - o.at))
+  const placeOf = (o) => {
+    if (o.paused) return o.position
+    // (Now and then the in-app player plays without having told what.)
+    const here = local || (deviceId && o.device?.id === deviceId && sound.alive())
+    return (here ? sound.now() : null) ?? o.position + (Date.now() - o.at)
+  }
 
   const controls = {
     playContext: (contextUri, offsetUri) => run(async () => {
@@ -634,6 +674,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
     seek: (ms) => {
       seekAtRef.current = Date.now()
       sound.jump(ms)
+      far.jump(ms, Date.now())
       setS((o) => ({ ...o, position: ms, at: Date.now() }))
       run(() => (local ? playerRef.current.seek(ms) : onActive((id) => sp.seek(ms, id), { quiet: true })))
     },

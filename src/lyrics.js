@@ -1,10 +1,11 @@
 // Synced lyrics from LRCLIB (https://lrclib.net), a free community database.
 // Many songs also have the moment every single word is sung ("word timing").
 import { sungWords } from './words.js'
+import { choose } from './lyricsPick.js'
 
 const cache = new Map()
 
-function parseLrc(lrc) {
+export function parseLrc(lrc) {
   const lines = []
   for (const raw of lrc.split('\n')) {
     const tags = [...raw.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)]
@@ -104,75 +105,60 @@ export function wordLines(file) {
   return timed >= sung.length * 0.5 ? lines : null
 }
 
+const ask = async (what, query) => {
+  const res = await fetch(`https://lrclib.net/api/${what}?${new URLSearchParams(query)}`)
+  if (res.status === 404) return null // it doesn't have this song
+  if (!res.ok) throw new Error(`LRCLIB error ${res.status}`)
+  return res.json()
+}
+// The name without what other people leave out when they send lyrics in.
+const shortName = (name) => name.replace(/\s+[-–(\[]\s*(?:\d{4}\s+)?(?:digital(?:ly)?\s+)?remaster.*$/i, '').replace(/\s+[([](?:feat|ft|with)\b[^)\]]*[)\]]/i, '').trim() || name
+
+// The lyrics out of what LRCLIB knows: the song's own entry (may be null) and
+// everything a search found. Anybody can send lyrics in, so about one song in ten
+// comes half a second early or late as a whole. The other entries show which.
+const SAME = 2 // seconds: a bigger difference in length is another version of the song
+export function pickLyrics(own, found, seconds) {
+  const off = (x) => Math.abs(x.duration - seconds)
+  const near = found.filter((x) => x.syncedLyrics && x.id !== own?.id && off(x) <= SAME)
+    .sort((a, b) => (off(a) > 1) - (off(b) > 1) || Boolean(b.hasWordSync) - Boolean(a.hasWordSync) || off(a) - off(b))
+  const synced = [...(own?.syncedLyrics ? [own] : []), ...near.filter((x) => off(x) <= 1 || (!own?.syncedLyrics && x === near[0]))]
+  const all = synced.flatMap((x) => [x.hasWordSync ? wordLines(readLyricsfile(x.lyricsfile)) : null, parseLrc(x.syncedLyrics)].filter((l) => l?.length))
+  if (all.length) return { lines: choose(all), plain: null }
+  // Another version's times would be wrong all the time, so without any.
+  const plain = own?.plainLyrics || [...found].sort((a, b) => off(a) - off(b)).find((x) => x.plainLyrics)?.plainLyrics
+  return { lines: [], plain: plain || null }
+}
+
+const PATIENCE = 1500 // ms to wait for the search, once the song's own entry is there
 export async function getLyrics(track) {
   if (!track) return null
   if (cache.has(track.uri)) return cache.get(track.uri)
+  const seconds = track.duration / 1000
+  const keep = (result) => {
+    cache.set(track.uri, result)
+    if (cache.size > 60) cache.delete(cache.keys().next().value)
+    return result
+  }
   let failed = false
-  const q = new URLSearchParams({
-    track_name: track.name,
-    artist_name: track.artist,
-    album_name: track.album,
-    duration: Math.round(track.duration / 1000),
-  })
-  let result = { lines: [], plain: null }
-  try {
-    let res = await fetch(`https://lrclib.net/api/get?${q}`)
-    let data = res.ok ? await res.json() : null
-    if (!data?.syncedLyrics) {
-      // Fall back to a looser search and pick the closest length: another length
-      // is another version, often half a second off. Of those within a second,
-      // the ones that know every word go first.
-      const target = track.duration / 1000
-      const off = (x) => Math.abs(x.duration - target)
-      const rank = (x) => (off(x) >= 1 ? off(x) : x.hasWordSync ? 0 : 0.5)
-      res = await fetch(`https://lrclib.net/api/search?${new URLSearchParams({ track_name: track.name, artist_name: track.artist })}`)
-      const list = res.ok ? await res.json() : []
-      data = list.filter((x) => x.syncedLyrics).sort((a, b) => rank(a) - rank(b) || off(a) - off(b))[0] || data
-    }
-    // Word timing only from the song's own entry or, when it has none at all, the
-    // closest one that the search above fell back to. Taking just the timing from
-    // another copy is tempting, but it's off by a noticeable amount too often.
-    const words = data?.hasWordSync ? wordLines(readLyricsfile(data.lyricsfile)) : null
-    if (words) result = { lines: words, plain: null }
-    else if (data?.syncedLyrics) result = { lines: parseLrc(data.syncedLyrics), plain: null }
-    else if (data?.plainLyrics) result = { lines: [], plain: data.plainLyrics }
-  } catch { failed = true }
+  const none = () => { failed = true; return null }
+  const search = ask('search', { track_name: shortName(track.name), artist_name: track.artist }).catch(none)
+  const own = await ask('get', { track_name: track.name, artist_name: track.artist, album_name: track.album, duration: Math.round(seconds) }).catch(none)
+  const late = Symbol('late')
+  const found = own?.syncedLyrics ? await Promise.race([search, new Promise((r) => setTimeout(r, PATIENCE, late))]) : await search
+  if (found === late) {
+    // A slow search shouldn't hold up the lyrics: it counts the next time.
+    search.then((x) => x && keep(pickLyrics(own, x, seconds)))
+    return pickLyrics(own, [], seconds)
+  }
+  const result = pickLyrics(own, found || [], seconds)
   // Offline is not the same as "no lyrics": ask again the next time.
-  if (!failed) cache.set(track.uri, result)
-  if (cache.size > 60) cache.delete(cache.keys().next().value)
-  return result
-}
-
-// `early`: count a line from when it should be on screen, not when it's sung.
-export function lineAt(lines, ms, early) {
-  let i = -1
-  for (let k = 0; k < lines.length; k++) { if (((early && lines[k].show) || lines[k].time) <= ms) i = k; else break }
-  return i
-}
-
-// When a line should be on screen. With word timing it comes up a little before
-// it is sung, as soon as the line before it is over, to give time to read it.
-const EARLY = 700
-export function showTimes(lines) {
-  return lines.map((l, i) => {
-    if (!l.at) return l
-    const prev = lines[i - 1]
-    const free = prev?.at ? Math.max(prev.end ?? 0, prev.time + prev.at.at(-1) + 350) : l.time
-    return { ...l, show: Math.min(l.time, Math.max(l.time - EARLY, free)) }
-  })
+  return failed ? result : keep(result)
 }
 
 // How much earlier (ms) you've set a song's lyrics to come, or later (below 0).
-// About one song in ten was timed carelessly by whoever sent it in.
-// Until you do, they come a little early: that is easier to sing along with.
-export const USUAL = 200
-const NUDGE = 'lyrics-nudge'
-const nudges = () => { try { return JSON.parse(localStorage.getItem(NUDGE) || '{}') } catch { return {} } }
-export const getNudge = (uri) => nudges()[uri] ?? USUAL
-export function setNudge(uri, ms) {
-  const all = nudges()
-  delete all[uri]
-  if (ms !== USUAL) all[uri] = ms
-  for (const k of Object.keys(all).slice(0, -500)) delete all[k]
-  try { localStorage.setItem(NUDGE, JSON.stringify(all)) } catch { /* ignore */ }
-}
+// 0 is the normal timing, and what every song goes back to when the app starts.
+const nudges = new Map()
+export const getNudge = (uri) => nudges.get(uri) ?? 0
+export const setNudge = (uri, ms) => { nudges.set(uri, ms) }
+try { localStorage.removeItem('lyrics-nudge') } catch { /* older versions kept them */ }

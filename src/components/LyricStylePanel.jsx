@@ -133,7 +133,7 @@ export function LyricStylePanel({ set, setSet, close, art, style, look, vibe, ti
         )}
         {tab === 'timing' && (
           <>
-            <p className="muted">{timed === null ? 'This song has no timed lyrics.' : timed ? 'This song has the exact moment of every word.' : 'This song only has a time for each line, so the words are spread over it.'}</p>
+            <p className="muted">{timed === null ? 'This song has no timed lyrics.' : timed ? 'This song has the exact moment of every word.' : 'This song only has a time for each line, so a line comes in all at once when it starts, the way Spotify shows it.'}</p>
             {onNudge && (
               <div className="opt"><span>This song’s words</span>
                 <span className="step">
@@ -144,6 +144,7 @@ export function LyricStylePanel({ set, setSet, close, art, style, look, vibe, ti
               </div>
             )}
             <Step label="All songs, for wireless headphones" k="lyricsDelay" by={0.1} set={set} setSet={setSet} earlier="Lyrics earlier" later="Lyrics later" />
+            <p className="muted">The timing goes back to zero every time you open the app.</p>
             <Toggle label="Always show the song’s name" on={set.lyTitle} onClick={flip('lyTitle')} />
             <Toggle label="Keep the screen on while music plays" on={set.lyAwake} onClick={flip('lyAwake')} />
           </>

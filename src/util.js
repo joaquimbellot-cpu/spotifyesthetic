@@ -17,14 +17,18 @@ export function useTick(ms = 0) {
   }, [ms])
 }
 
-export function useStored(key, initial) {
+// Remembered from one time to the next, except for the ones named in `anew`: these
+// are back at their initial value every time the app starts.
+const NOTHING = []
+export function useStored(key, initial, anew = NOTHING) {
+  const without = (o) => { const x = { ...o }; for (const k of anew) delete x[k]; return x }
   const [v, setV] = useState(() => {
-    try { const raw = localStorage.getItem(key); return raw ? { ...initial, ...JSON.parse(raw) } : initial } catch { return initial }
+    try { const raw = localStorage.getItem(key); return raw ? { ...initial, ...without(JSON.parse(raw)) } : initial } catch { return initial }
   })
   const first = useRef(true)
   useEffect(() => {
     if (first.current) { first.current = false; return }
-    try { localStorage.setItem(key, JSON.stringify(v)) } catch { /* ignore */ }
+    try { localStorage.setItem(key, JSON.stringify(without(v))) } catch { /* ignore */ }
   }, [key, v])
   return [v, setV]
 }

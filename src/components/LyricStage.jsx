@@ -400,11 +400,21 @@ const StarLine = memo(function StarLine({ line, i, k, out }) {
 //   from  how many words the song has before it
 //   side  0 the first of two opposites, 1 the second   twin  where the other one is
 //   between  the words sung between those two: where the second one is
+// A line that comes in as a whole (sung.js) is one group, in a few rows. Nobody
+// knows when its strong words are sung, so they don't hit but have a colour.
+//   rows  which words each row has   n  letters in the longest   top  how large
+//   mark  the words with a colour: 2 the first of two opposites, 1 the others
 const clean = (t) => (/\p{L}\.\p{L}/u.test(t) ? t : t.replace(/^["“«(\[]+|[,.;:…"”»)\]]+$/gu, '')) // “hot,” is hot, a.m. stays a.m.
 function clusters(song) {
   const lang = languageOf(song), pairs = opposites(song, lang), strong = strengths(song, lang, pairs)
   const size = (g) => g.words.reduce((n, w) => n + letters(w.text) + 1, -1)
   const all = song.flatMap((line, i) => {
+    if (line.whole) {
+      const rows = rowsFor(line.words, Math.min(4, Math.ceil(letters(line.text) / 17))), wide = (row) => size({ words: row.map((k) => line.words[k]) })
+      const n = Math.max(...rows.map(wide)), top = [11, 10, 8.6, 7.4][rows.length - 1]
+      const mark = line.words.map((_, k) => (pairs.some(({ a }) => a.i === i && a.k === k) ? 2 : strong[i][k] ? 1 : 0))
+      return [{ from: line.from, words: line.words, hit: 0, i, line, rows, n, top, mark, tall: rows.length * Math.min(top, 160 / Math.max(6, n)) }]
+    }
     const out = []
     line.words.forEach((w, k) => {
       const g = out.at(-1), hit = strong[i][k]
@@ -419,6 +429,7 @@ function clusters(song) {
     return out
   })
   for (const { a, b } of pairs) {
+    if (song[a.i].whole || song[b.i].whole) continue
     const [x, y] = [a, b].map(({ i, k }) => all.findIndex((g) => g.from === song[i].from + k))
     const words = [x, y].map((n) => ({ ...all[n].words[0], text: clean(all[n].words[0].text) }))
     const wide = Math.max(3, ...words.map((w) => letters(w.text))) // both get the same size
@@ -430,16 +441,17 @@ function clusters(song) {
 
 const FADE = [1, 0.3, 0.16, 0.07, 0], PAIR = [1, 0.45, 0.2, 0.08, 0]
 const TALL = [11, 18, 25] // as --big in the CSS
+const tall = (g) => g.tall || TALL[g.hit]
 // Where every word on screen is: { x, y, em, deep, seen }, from the newest back.
 // The new words are always in the middle. The old ones sink away above them, or
 // below, a whole line the same way, each clear of the one in front of it.
 // The first of two opposites waits above until the second one comes, then lights
 // up again right over it, and they sink away together.
 function places(all, now) {
-  const out = new Map(), hit = all[now].hit, edge = [0, 0].fill(TALL[hit] * 0.46 + 1.4)
+  const out = new Map(), hit = all[now].hit, edge = [0, 0].fill(tall(all[now]) * 0.46 + 1.4)
   const near = (deep) => 1 + deep * 0.5, x = (g, deep) => (rnd(g.i) - 0.5) * 7 * near(deep)
   const put = (n, deep, seen, down) => {
-    const g = all[n], half = (TALL[g.hit] * 0.46) / near(deep)
+    const g = all[n], half = (tall(g) * 0.46) / near(deep)
     out.set(n, { x: x(g, deep), y: (down ? 1 : -1) * (edge[down] + half) * near(deep), em: 0, deep, seen })
     edge[down] += half * 2 + 1.2
   }
@@ -480,11 +492,14 @@ function Tunnel({ s, song }) {
     <div ref={cam} className="frame">
       {some.map(([n, { x, y, em, deep, seen }]) => {
         const g = all[n], w = g.words[0]
+        const word = (x, j) => <W key={j} text={x.text} on={g.from + j <= at} cls={(x.glue ? 'g' : '') + ['', ' k', ' k v'][g.mark?.[j] || 0]} />
         const move = `translate(-50%,-50%) translate3d(calc(var(--u) * ${x.toFixed(1)}),calc(var(--u) * ${y.toFixed(1)}${em ? ` + ${em.toFixed(2)}em` : ''}),calc(var(--u) * ${(-deep * 30).toFixed(1)}))`
         return (
-          <p key={g.from} dir={dir(g.line)} className={`grp${g.hit ? ` hit h${g.hit}` : ''}${g.side >= 0 ? ` vs v${g.side}` : ''}`} style={{ transform: move, opacity: seen, '--n': g.wide || Math.max(g.hit ? 3 : 4, letters(g.words.map((x) => x.text).join(' '))) }}>
+          <p key={g.from} dir={dir(g.line)} className={`grp${g.hit ? ` hit h${g.hit}` : ''}${g.side >= 0 ? ` vs v${g.side}` : ''}`} style={{ transform: move, opacity: seen, '--n': g.wide || (g.rows ? Math.max(6, g.n) : Math.max(g.hit ? 3 : 4, letters(g.words.map((x) => x.text).join(' ')))), '--top': g.top }}>
             {n === now && Array.from({ length: g.hit }, (_, j) => <em key={j} aria-hidden="true" data-w={w.text} style={{ '--j': j }} />)}
-            {inOrder(g.words, (x, j) => <W key={j} text={x.text} on={g.from + j <= at} cls={x.glue ? 'g' : ''} />, gaps(g.words))}
+            {g.rows
+              ? g.rows.map((row, r) => { const ws = row.map((k) => g.words[k]); return <span className="lr" key={r}>{inOrder(ws, (x, j) => word(x, row[j]), gaps(ws), g.line.rtl)}</span> })
+              : inOrder(g.words, word, gaps(g.words))}
           </p>
         )
       })}

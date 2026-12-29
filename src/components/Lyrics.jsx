@@ -1,58 +1,28 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { lineAt, showTimes } from '../lyrics.js'
-import { LEAD, STAGGER, VIBES, getPick, setPick, vibeColors } from '../vibe.js'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { RISE } from '../lyricStyles.js'
+import { TOUCH, buildSong, useSung } from '../sung.js'
+import { VIBES, getPick, setPick, vibeColors } from '../vibe.js'
 import { useLyrics, useVibe } from '../useLyrics.js'
 import { inOrder } from './inOrder.jsx'
 
-const split = (text) => text.split(/\s+/).filter(Boolean).map((w) => ({ text: w }))
+const NO_LINES = []
+const PAUSE = [{ text: '♪' }]
 const wordClass = (k, n) => `w${n > 2 && k % 3 === 1 ? ' s' : ''}${n > 1 && k === n - 1 ? ' k' : ''}`
 
-// Words of one line. Each word animates in on the GPU (opacity + transform only),
-// one after another; the delays are set once when the line appears.
-const Line = memo(function Line({ text, delays, out }) {
-  const words = split(text)
-  return (
-    <p dir="auto" className={`cur${out ? ' out' : ''}`} aria-hidden={out || undefined}>
-      {inOrder(words, (w, k) => <span key={k} className={wordClass(k, words.length)} style={{ animationDelay: `${delays[k] ?? 0}ms` }}>{w.text}</span>)}
-    </p>
-  )
-})
-
-// A line whose words' real moments are known: each word comes in, with the
-// vibe's own animation, when it is sung. `ghost` shows the whole line faintly
-// first, so you can read ahead and sing along.
-//
-// It asks where the song is each time and sleeps until the next word is due, so
-// pausing, seeking and Spotify correcting its position need no special care.
-const SungLine = memo(function SungLine({ line, now, wake, ghost, lead }) {
-  const words = split(line.text)
-  const [on, setOn] = useState(0)
-  useEffect(() => {
-    let id
-    const tick = () => {
-      const t = now() + lead - line.time
-      let k = 0
-      while (k < line.at.length && line.at[k] <= t) k++
-      // Spotify's position is corrected by a few hundredths every so often: a word
-      // that is out stays out unless the song really went back.
-      setOn((o) => (k < o && t > line.at[o - 1] - BACK ? o : k))
-      const next = line.at[k]
-      id = setTimeout(tick, next === undefined ? 250 : Math.min(250, Math.max(8, next - t)))
-    }
-    tick()
-    return () => clearTimeout(id)
-  }, [line, now, wake, lead])
-  const spans = (cls) => inOrder(words, (w, k) => <span key={k} className={cls(k)}>{w.text}</span>)
+// One line: each word comes in, with the vibe's own animation (opacity and
+// transform only), when it is sung; in a song that only has a time for each line
+// they come in together. `k` says how many are there. `ghost` shows the whole
+// line faintly first, so you can read ahead and sing along.
+const Line = memo(function Line({ line, k, out, ghost }) {
+  const words = line.rest ? PAUSE : line.words, n = words.length, on = line.rest ? 1 : k
+  const spans = (cls) => inOrder(words, (w, j) => <span key={j} className={`${wordClass(j, n)}${w.glue ? ' g' : ''}${cls(j)}`}>{w.text}</span>)
   return (
     <>
-      {ghost && <p dir="auto" className="cur ghost" aria-hidden="true">{spans((k) => `${wordClass(k, words.length)}${k < on ? ' gone' : ''}`)}</p>}
-      <p dir="auto" className="cur sung">{spans((k) => `${wordClass(k, words.length)}${k < on ? '' : ' wait'}`)}</p>
+      {ghost && !out && !line.rest && <p dir="auto" className="cur ghost" aria-hidden="true">{spans((j) => (j < on ? ' gone' : ''))}</p>}
+      <p dir="auto" className={`cur sung${out ? ' out' : ''}`} aria-hidden={out || undefined}>{spans((j) => (j < on ? '' : ' wait'))}</p>
     </>
   )
 })
-
-// How far back (ms) the song must go before a word or line is taken away again.
-const BACK = 400
 
 // Small tag that says which vibe the lyrics are showing; click it to pick
 // another one for this song (remembered), go back to the automatic guess, or
@@ -101,86 +71,60 @@ function VibeTag({ uri, auto, pick, onPick, nudge, onNudge, vibes }) {
   )
 }
 
-// Big synced lyrics. It checks the song position ten times a second but only
-// re-renders when the line changes, so it stays light.
+// Big synced lyrics. They only re-render when a word is sung, so they stay light.
 export function Lyrics({ p, edit, offsetMs = 0, vibeOn = true }) {
   const { ly, nudge, changeNudge } = useLyrics(p)
-  const [state, setState] = useState({ lines: null, i: -1, prev: -1, at: 0 })
   const [pick, setPickState] = useState(null)
   const pRef = useRef(p)
   pRef.current = p
+  const uri = p.track?.uri
   const auto = useVibe(p.track, ly, vibeOn)
+  useEffect(() => { setPickState(uri ? getPick(uri) : null) }, [uri])
 
-  useEffect(() => { setPickState(p.track ? getPick(p.track.uri) : null) }, [p.track?.uri])
+  // The guess is for the current song only once it has caught up; until then
+  // the last song's look stays on.
+  const autoNow = auto && auto.uri === uri ? auto.vibe : null
+  const want = vibeOn ? (pick || auto?.vibe || null) : null, art = auto?.art
+  const [{ vibe, art: cover }, setLook] = useState({ vibe: null, art: null })
 
   // While the words pop in one by one there is nothing to read ahead, so lines
   // only change on time; with the faint line behind, they come a little early.
   const ghost = !edit
-  const lines = useMemo(() => (ly?.lines.length ? showTimes(ly.lines) : []), [ly])
+  const lead = TOUCH + RISE[vibe || (edit ? 'edit' : 'plain')]
+  const lines = useMemo(() => (ly?.lines.length ? buildSong(ly.lines) : NO_LINES), [ly])
   const now = useCallback(() => pRef.current.positionNow() + offsetMs + nudge, [offsetMs, nudge])
   // Changes whenever Spotify reports a new position (pause, seek, resume…).
-  const wake = `${p.at}${p.paused}`
+  const { i, k, prev, prevK } = useSung(lines, now, `${p.at}${p.paused}`, { early: ghost, lead })
 
-  useEffect(() => {
-    if (!lines.length) return
-    const tick = () => {
-      const pos = now()
-      const i = lineAt(lines, pos + 60, ghost)
-      setState((s) => {
-        if (s.lines !== lines) return { lines, i, prev: -1, at: pos } // another song
-        return s.i === i || (i === s.i - 1 && pos > lines[s.i].time - BACK) ? s : { lines, i, prev: s.i, at: pos }
-      })
-    }
-    tick()
-    const id = setInterval(tick, 100)
-    return () => clearInterval(id)
-  }, [lines, now, wake, ghost])
+  // Another look starts the words' animation again, so it waits for the next line,
+  // unless you picked it yourself or nobody is singing.
+  const free = !lines[i] || lines[i].rest
+  useLayoutEffect(() => { setLook((o) => (o.vibe === want && o.art === art ? o : { vibe: want, art })) }, [i, uri, pick, vibeOn, free && want, free && art])
 
-  // The guess is for the current song only once it has caught up; until then
-  // the last song's look stays on.
-  const autoNow = auto && auto.uri === p.track?.uri ? auto.vibe : null
-  const vibe = vibeOn ? (pick || auto?.vibe || null) : null
-  const colors = vibe ? vibeColors(vibe, auto?.art) : null
+  const colors = vibe ? vibeColors(vibe, cover) : null
   const vstyle = colors ? { '--ly-main0': colors.main, '--ly-key0': colors.key, '--ly-glow': colors.glow, '--ly-dim': colors.dim } : undefined
   const cls = `lyrics${edit ? ' edit' : ''}${vibe ? ` vb v-${vibe}` : ''}`
   const tag = p.track && (
-    <VibeTag uri={p.track.uri} auto={autoNow} pick={pick} vibes={vibeOn} nudge={nudge}
-      onPick={(k) => { setPick(p.track.uri, k); setPickState(k) }}
+    <VibeTag uri={uri} auto={autoNow} pick={pick} vibes={vibeOn} nudge={nudge}
+      onPick={(k) => { setPick(uri, k); setPickState(k) }}
       onNudge={ly?.lines.length ? changeNudge : null} />
   )
 
   if (!p.track) return <section className="lyrics" />
   if (!ly) return <section className={cls} style={vstyle}>{tag}<p className="next">Finding lyrics…</p></section>
-  if (!ly.lines.length) {
+  if (!lines.length) {
     return <section className={cls} style={vstyle}>{tag}<p className="next">{ly.plain ? 'Only unsynced lyrics found for this song' : 'No lyrics found for this song'}</p></section>
   }
-
-  // Until the first look at a new song's lines, the last song's place in them means nothing.
-  const { i, prev, at } = state.lines === lines ? state : { i: -1, prev: -1, at: 0 }
-  const cur = lines[i]
-  const nextLine = lines[i + 1]
-  const text = cur?.text || '♪'
-  const n = text.split(/\s+/).filter(Boolean).length
-  // Spread the words over part of the line in edit style; otherwise a ripple
-  // whose speed suits the vibe (quick for hype, slow for sad songs).
-  const lineLen = (nextLine?.time ?? (cur?.time ?? 0) + 4000) - (cur?.time ?? 0)
-  const [perWord, most] = vibe ? STAGGER[vibe] : [45, 400]
-  const spread = edit ? Math.min(lineLen * 0.55, 2400) : Math.min(n * perWord, most, lineLen * 0.5)
-  const late = cur ? Math.max(0, at - cur.time) : 0
-  const delays = Array.from({ length: n }, (_, k) => Math.max(0, (k / Math.max(1, n)) * spread - late))
-  const prevText = prev >= 0 && prev !== i ? lines[prev]?.text : null
 
   return (
     <section className={cls} style={vstyle} aria-live="polite">
       {tag}
-      <p dir="auto" className="prev" key={`p${i}`}>{i > 0 ? lines[i - 1].text : ''}</p>
-      <div className={`curwrap${cur?.at ? ' timed' : ''}`}>
-        {prevText && <Line key={`o${prev}`} text={prevText} delays={[]} out />}
-        {cur?.at
-          ? <SungLine key={`c${i}`} line={cur} now={now} wake={wake} ghost={ghost} lead={vibe ? LEAD[vibe] : 80} />
-          : <Line key={`c${i}`} text={text} delays={delays} />}
+      <p dir="auto" className="prev" key={`p${i}`}>{lines[i - 1]?.text || ''}</p>
+      <div className="curwrap">
+        {i < 0 && <p className="cur sung"><span className="w">♪</span></p>}
+        {[prev, i].map((n) => lines[n] && <Line key={n} line={lines[n]} k={n === i ? k : prevK} out={n !== i} ghost={ghost} />)}
       </div>
-      <p dir="auto" className="next" key={`n${i}`}>{nextLine?.text || ''}</p>
+      <p dir="auto" className="next" key={`n${i}`}>{lines[i + 1]?.text || ''}</p>
     </section>
   )
 }

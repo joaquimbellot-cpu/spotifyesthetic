@@ -37,6 +37,9 @@ export const SHORT = /^\W*(?:i|you|he|she|we|they|it|that|there|what|who)['’](
 // These can carry a pause, the other small words can't.
 const ONE = /^(?:me|you|us|it|her|him|toi|moi|ti|mi)$/
 const say = (w) => 170 + 48 * Math.min(letters(w.text), 12) // about how long it takes to say (ms)
+// About when each word of every line is sung. In a line that comes in as a whole
+// (sung.js) that is a guess, good enough to tell what is close together.
+export const moments = (song) => song.map((l) => { let t = l.time; return l.words.map((w) => { const x = l.whole ? t : w.t; t += say(w); return x }) })
 const part = (list, p) => [...list].sort((a, b) => a - b)[Math.floor(list.length * p)] ?? Infinity
 
 // Which words are inside brackets: somebody sings those in the background.
@@ -61,15 +64,16 @@ export function asides(words) {
 export function strengths(song, lang = 'en', pairs = []) {
   const out = song.map((l) => Array(l.words.length).fill(0))
   const all = [] // every word: where it is, how strong, how long it can be seen
+  const at = moments(song)
   const sung = song.map((_, i) => i).filter((i) => !song[i].rest)
-  const pause = (n) => (n + 1 < sung.length ? song[sung[n + 1]].words[0].t - song[sung[n]].words.at(-1).t : Infinity)
+  const pause = (n) => (n + 1 < sung.length ? at[sung[n + 1]][0] - at[sung[n]].at(-1) : Infinity)
   const usual = sung.slice(1).map((_, n) => pause(n)).filter((g) => g > 0).sort((a, b) => a - b)
   const long = Math.max(3200, (usual[usual.length >> 1] || 1500) * 2.2)
   // The silence after a word, and how long it has to be to stand out in this song:
   // inside a line about one in twelve does, at the end of one about one in three.
   const after = (n, k) => {
-    const line = song[sung[n]], w = line.words[k], next = line.words[k + 1] || song[sung[n + 1]]?.words[0]
-    return next ? next.t - w.t - say(w) : Infinity
+    const i = sung[n], next = at[i][k + 1] ?? at[sung[n + 1]]?.[0] ?? Infinity
+    return next - at[i][k] - say(song[i].words[k])
   }
   const inLine = sung.flatMap((i, n) => (song[i].timed ? song[i].words.slice(1).map((_, k) => after(n, k)) : []))
   const breath = Math.max(250, part(inLine, 0.92)), stop = Math.max(500, part(sung.map((i, n) => after(n, song[i].words.length - 1)), 0.65))
@@ -82,15 +86,15 @@ export function strengths(song, lang = 'en', pairs = []) {
       const b = bare(w.text), last = k === count - 1
       if (!b || aside[k] || FILLER.test(b)) return
       const held = line.timed ? w.d / say(w) : 1 // how much longer than it takes to say
-      const next = last ? (n + 1 < sung.length ? song[sung[n + 1]].words[0].t : Infinity) : line.words[k + 1].t
+      const t = at[i][k], next = at[i][k + 1] ?? at[sung[n + 1]]?.[0] ?? Infinity
       const still = after(n, k), least = last ? stop : breath, waits = still >= least && (last || line.timed)
       const score = (waits ? (last ? 1.1 : 1.5) + Math.min(0.5, (still / least - 1) * 0.5) : 0) + (LOUD.has(plain(w.text)) && (lang === 'en' || !/^(die|hell)$/.test(b)) ? 2 : 0) + (held > 1.9 ? 1.2 : 0) + (held > 3 ? 0.6 : 0) +
         (shouts && b.length > 2 && w.text === w.text.toUpperCase() && w.text !== w.text.toLowerCase() ? 1.5 : 0) + (/!/.test(w.text) ? 0.8 : 0) +
-        (b.length > 8 ? 0.8 : 0) + (last ? 0.7 : 0) - (isSmall(w.text) || SHORT.test(w.text) ? (waits && ONE.test(b) ? 0.8 : 3) : FLAT.has(b) ? 1 : 0) - (next - w.t < 320 ? 1 : 0)
-      all.push({ i, k, b, t: w.t, score: last && ends ? 10 + (isSmall(w.text) ? 0 : 1) : score, end: last && ends })
+        (b.length > 8 ? 0.8 : 0) + (last ? 0.7 : 0) - (isSmall(w.text) || SHORT.test(w.text) ? (waits && ONE.test(b) ? 0.8 : 3) : FLAT.has(b) ? 1 : 0) - (next - t < 320 ? 1 : 0)
+      all.push({ i, k, b, t, score: last && ends ? 10 + (isSmall(w.text) ? 0 : 1) : score, end: last && ends })
     })
   })
-  const hits = pairs.flatMap(({ a, b }) => [a, b]).map(({ i, k }) => { out[i][k] = 1; return { b: bare(song[i].words[k].text), t: song[i].words[k].t } })
+  const hits = pairs.flatMap(({ a, b }) => [a, b]).map(({ i, k }) => { out[i][k] = 1; return { b: bare(song[i].words[k].text), t: at[i][k] } })
   all.sort((a, b) => b.score - a.score || a.t - b.t)
   for (const [least, rest] of [[1.6, REST], [0.6, QUIET]]) for (const w of all) {
     if (w.score < least || hits.some((h) => Math.abs(h.t - w.t) < (!w.end && h.b === w.b ? AGAIN : rest))) continue

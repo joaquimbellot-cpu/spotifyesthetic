@@ -4,23 +4,29 @@
 //   bg     the style's own background: cover (blurred album cover), deep (its
 //          darkest shade), night (a sky full of stars), black
 //   early  the whole line is on screen a moment before it is sung
-//   lead   words start this many ms before they're sung, so they're there on time
+//   rise   how long (ms) a word takes to be clearly there: it starts that much
+//          sooner, so in every style it can be read at the same moment (`lead`)
 //   max    longer lines are split so that no more words than this show at once
 //   font   the style's own typeface
 //   plain  has no highlight colour unless you pick one
 //   full   always as large as the screen allows, so 100% is the largest size
 //   tile   how much larger the words are in the little preview (%)
+import { TOUCH } from './sung.js'
+
 export const STYLES = [
-  { id: 'edit', name: 'Edit', about: 'Big and small words mixed, like the lyric edits on Reels', bg: 'cover', max: 9, lead: 80, tile: 125, font: 'Manrope' },
-  { id: 'poster', full: true, name: 'Poster', about: 'Tall capitals that fill the whole screen', bg: 'deep', max: 9, lead: 60, font: 'Anton' },
-  { id: 'sing', name: 'Karaoke', about: 'The line fills with colour as it is sung', bg: 'cover', early: true, lead: 0, tile: 145, font: 'Manrope' },
-  { id: 'wall', plain: true, name: 'Wall', about: 'The whole song scrolls by, click a line to jump to it', bg: 'cover', early: true, lead: 60, tile: 150, font: 'Manrope' },
-  { id: 'chat', name: 'Messages', about: 'Every line is a text message, and now and then one gets a reaction', bg: 'black', early: true, lead: 60, tile: 210, font: 'Manrope' },
-  { id: 'type', name: 'Typewriter', about: 'Typed letter by letter on a dark page', bg: 'black', early: true, lead: 40, tile: 190, font: '"Special Elite"' },
-  { id: 'neon', name: 'Neon', about: 'Glass tubes that flicker on, with a soft glow all around the screen', bg: 'black', early: true, lead: 90, tile: 135, font: '"Tilt Neon"' },
-  { id: 'stars', name: 'Constellation', about: 'Each line is drawn from star to star, in the dark with a few faint stars', bg: 'night', max: 7, lead: 120, tile: 155, font: '"Josefin Sans"' },
-  { id: 'deep', name: 'Tunnel', about: 'Words come in and sink away, strong ones hit, and opposites answer each other', bg: 'deep', lead: 110, font: '"Big Shoulders Display"' },
-]
+  { id: 'edit', name: 'Edit', about: 'Big and small words mixed, like the lyric edits on Reels', bg: 'cover', max: 9, rise: 70, tile: 125, font: 'Manrope' },
+  { id: 'poster', full: true, name: 'Poster', about: 'Tall capitals that fill the whole screen', bg: 'deep', max: 9, rise: 20, font: 'Anton' },
+  { id: 'sing', name: 'Karaoke', about: 'The line fills with colour as it is sung', bg: 'cover', early: true, rise: 0, tile: 145, font: 'Manrope' },
+  { id: 'wall', plain: true, name: 'Wall', about: 'The whole song scrolls by, click a line to jump to it', bg: 'cover', early: true, rise: 50, tile: 150, font: 'Manrope' },
+  { id: 'chat', name: 'Messages', about: 'Every line is a text message, and now and then one gets a reaction', bg: 'black', early: true, rise: 80, tile: 210, font: 'Manrope' },
+  { id: 'type', name: 'Typewriter', about: 'Typed letter by letter on a dark page', bg: 'black', early: true, rise: 60, tile: 190, font: '"Special Elite"' },
+  { id: 'neon', name: 'Neon', about: 'Glass tubes that flicker on, with a soft glow all around the screen', bg: 'black', early: true, rise: 65, tile: 135, font: '"Tilt Neon"' },
+  { id: 'stars', name: 'Constellation', about: 'Each line is drawn from star to star, in the dark with a few faint stars', bg: 'night', max: 7, rise: 200, tile: 155, font: '"Josefin Sans"' },
+  { id: 'deep', name: 'Tunnel', about: 'Words come in and sink away, strong ones hit, and opposites answer each other', bg: 'deep', rise: 70, font: '"Big Shoulders Display"' },
+].map((s) => ({ ...s, lead: TOUCH + s.rise }))
+// The same for the looks of the lyrics in Aesthetic mode: one for each vibe
+// (vibe.js), and the two without one.
+export const RISE = { hype: 50, party: 80, chill: 160, sad: 190, love: 150, dark: 115, dreamy: 145, plain: 85, edit: 60 }
 export const styleOf = (id) => STYLES.find((s) => s.id === id) || STYLES[0]
 
 // "Match each song": the style that suits the song's vibe (src/vibe.js).

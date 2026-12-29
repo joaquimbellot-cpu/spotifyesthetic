@@ -3,11 +3,13 @@ import { getToken } from './auth.js'
 
 const BASE = 'https://api.spotify.com/v1'
 
-export async function api(path, { method = 'GET', query, body } = {}, retried = false) {
+// `sent` is called right before each try goes out.
+export async function api(path, { method = 'GET', query, body, sent } = {}, retried = false) {
   const token = await getToken({ force: retried })
   if (!token) throw new Error('Not logged in')
   const url = new URL(BASE + path)
   if (query) Object.entries(query).forEach(([k, v]) => v !== undefined && url.searchParams.set(k, v))
+  sent?.()
   const res = await fetch(url, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
@@ -24,11 +26,11 @@ export async function api(path, { method = 'GET', query, body } = {}, retried = 
       throw e
     }
     await new Promise((r) => setTimeout(r, wait * 1000))
-    return api(path, { method, query, body }, retried)
+    return api(path, { method, query, body, sent }, retried)
   }
   // The token was turned down (for example the computer slept past its expiry):
   // get a fresh one and try once more.
-  if (res.status === 401 && !retried) return api(path, { method, query, body }, true)
+  if (res.status === 401 && !retried) return api(path, { method, query, body, sent }, true)
   const text = await res.text()
   // Some Spotify endpoints answer with plain text (an id) or nothing instead of JSON.
   let data = null
@@ -99,7 +101,7 @@ export async function getPlaylistTracks(id, { version, onPart } = {}) {
   return songs
 }
 
-export const getPlayback = () => api('/me/player', { query: { additional_types: 'track' } })
+export const getPlayback = (sent) => api('/me/player', { query: { additional_types: 'track' }, sent })
 export const getDevices = () => api('/me/player/devices').then((d) => d?.devices || [])
 export const transfer = (deviceId, play = false) => api('/me/player', { method: 'PUT', body: { device_ids: [deviceId], play } })
 
@@ -122,7 +124,7 @@ export const getTrack = (id) => api(`/tracks/${id}`)
 // What plays next, as Spotify tells it: at most 20 songs, the ones added by
 // hand first. See src/upnext.js for what is wrong with this list.
 export const getQueue = () => api('/me/player/queue').then((d) => {
-  const one = (t) => t?.uri && { ...slim(t), uri: t.linked_from?.uri || t.uri, artists: t.artists || (t.show ? [{ name: t.show.name }] : []), album: t.album ? { uri: t.album.uri, images: t.album.images } : { images: t.images } }
+  const one = (t) => t?.uri && { ...slim(t), uri: t.linked_from?.uri || t.uri, artists: t.artists || (t.show ? [{ name: t.show.name }] : []), album: t.album ? { uri: t.album.uri, name: t.album.name, images: t.album.images } : { images: t.images } }
   return { current: one(d?.currently_playing) || null, queue: (d?.queue || []).map(one).filter(Boolean) }
 })
 export const addToQueue = (uri, deviceId) => api('/me/player/queue', { method: 'POST', query: { uri, device_id: deviceId } })

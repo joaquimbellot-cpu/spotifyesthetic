@@ -23,6 +23,9 @@ const DEFAULTS = {
   ...LYRIC_DEFAULTS,
 }
 
+// Timing is for right now: headphones differ, and so do videos. So it starts at zero.
+const TIMING = ['lyricsDelay', 'videoOffset']
+
 const NONE = [] // the playlists haven't loaded yet
 const likedFirst = () => getLiked().then((l) => songsAround(l))
 
@@ -55,7 +58,7 @@ export default function App() {
 }
 
 function Player({ onLogout }) {
-  const [set, setSet] = useStored('player-settings', DEFAULTS)
+  const [set, setSet] = useStored('player-settings', DEFAULTS, TIMING)
   const [me, setMe] = useState(null)
   const [playlists, setPlaylists] = useState(NONE)
   // What the bar can hold: your Liked Songs and your playlists. Liking a song

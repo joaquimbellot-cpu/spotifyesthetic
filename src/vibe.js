@@ -281,16 +281,6 @@ export function vibeColors(vibe, art) {
   }
 }
 
-// Words appear one after another; how long each vibe spreads a line over (ms per word, max).
-export const STAGGER = {
-  hype: [35, 320], party: [70, 520], chill: [110, 900], sad: [150, 1300],
-  love: [110, 1000], dark: [30, 260], dreamy: [150, 1300],
-}
-
-// With real word timing, each word's animation starts this many ms before the
-// word is sung, so that it is clearly there (not still fading in) on time.
-export const LEAD = { hype: 60, party: 90, chill: 140, sad: 200, love: 130, dark: 80, dreamy: 180 }
-
 // Your own pick for a song wins over the guess. Kept in localStorage.
 const PICKS = 'vibe-picks'
 export function getPick(uri) {

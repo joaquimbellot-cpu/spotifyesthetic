@@ -269,10 +269,11 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 @keyframes lOut{to{opacity:0;transform:translate3d(0,-.4em,0) scale(.97)}}
 .w.s{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-size:1.3em}
 .w.k{color:var(--acc)}
-/* words with their real timing: hidden until sung, over a faint copy of the line */
+/* hidden until sung, over a faint copy of the line */
 .sung .w.wait{animation:none!important;opacity:0}
-.cur.ghost{opacity:.24;text-shadow:none!important;animation:ghostIn .4s .14s ease-out both}
-.lyrics .timed .cur.out{animation-duration:.26s;animation-timing-function:ease-out}
+.cur.ghost{opacity:.24;text-shadow:none!important;animation:ghostIn .3s .06s ease-out both}
+.lyrics .cur.out{animation-duration:.26s;animation-timing-function:ease-out}
+.w:has(+.g){margin-right:0}
 .cur.ghost .w{animation:none!important;transition:opacity .16s}
 .cur.ghost .w.gone{opacity:0}
 @keyframes ghostIn{from{opacity:0}to{opacity:.24}}
@@ -322,21 +323,21 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .v-party .w.s{color:var(--ly-key)}
 @keyframes vParty{0%{opacity:0;transform:translate3d(0,.7em,0) rotate(var(--tilt,-7deg)) scale(.5)}45%{opacity:1}100%{opacity:1;transform:none}}
 /* chill: soft rounded type that floats up slowly; the line drifts gently */
-.v-chill{font-family:Quicksand,Manrope,sans-serif;line-height:1.2;--ly-fs:1.02;--ly-in:vRise;--ly-dur:1.1s;--ly-ease:cubic-bezier(.2,.8,.2,1);--ly-out:vFade;--ly-odur:.7s}
+.v-chill{font-family:Quicksand,Manrope,sans-serif;line-height:1.2;--ly-fs:1.02;--ly-in:vRise;--ly-dur:.8s;--ly-ease:cubic-bezier(.2,.8,.2,1);--ly-out:vFade;--ly-odur:.45s}
 @keyframes vRise{0%{opacity:0;transform:translate3d(0,.45em,0)}100%{opacity:1;transform:none}}
 /* sad: thin italic serif that falls in slowly, like rain; dimmer neighbours */
-.v-sad{font-family:"Instrument Serif",Georgia,serif;font-style:italic;line-height:1.08;--ly-fs:1.32;--ly-fs2:1.2;--ly-in:vFall;--ly-dur:1.5s;--ly-ease:cubic-bezier(.2,.7,.2,1);--ly-out:vSink;--ly-odur:.9s}
+.v-sad{font-family:"Instrument Serif",Georgia,serif;font-style:italic;line-height:1.08;--ly-fs:1.32;--ly-fs2:1.2;--ly-in:vFall;--ly-dur:.9s;--ly-ease:cubic-bezier(.2,.7,.2,1);--ly-out:vSink;--ly-odur:.6s}
 @keyframes vFall{0%{opacity:0;transform:translate3d(0,-.4em,0)}100%{opacity:1;transform:none}}
 @keyframes vSink{to{opacity:0;transform:translate3d(0,.3em,0)}}
 /* love: warm italic serif that blooms in */
-.v-love{font-family:"Playfair Display",Georgia,serif;font-style:italic;line-height:1.12;--ly-fs:1.12;--ly-fs2:1.1;--ly-in:vBloom;--ly-dur:1s;--ly-ease:cubic-bezier(.2,.9,.3,1.1);--ly-out:vFade;--ly-odur:.6s}
+.v-love{font-family:"Playfair Display",Georgia,serif;font-style:italic;line-height:1.12;--ly-fs:1.12;--ly-fs2:1.1;--ly-in:vBloom;--ly-dur:.75s;--ly-ease:cubic-bezier(.2,.9,.3,1.1);--ly-out:vFade;--ly-odur:.45s}
 @keyframes vBloom{0%{opacity:0;transform:translate3d(0,.25em,0) scale(.82)}100%{opacity:1;transform:none}}
 /* dark: hard mono caps that glitch in, with a split red edge */
 .v-dark{font-family:"Space Mono",ui-monospace,monospace;text-transform:uppercase;letter-spacing:-.02em;line-height:1.1;--ly-fs:.88;--ly-in:vGlitch;--ly-dur:.34s;--ly-ease:steps(5,end)}
 .lyrics.v-dark .cur{text-shadow:2px 0 color-mix(in srgb,var(--ly-key) 80%,transparent),-2px 0 rgba(90,220,255,.35)}
 @keyframes vGlitch{0%{opacity:0;transform:translate3d(-.35em,0,0) skewX(25deg)}40%{opacity:1;transform:translate3d(.18em,0,0) skewX(-12deg)}70%{transform:translate3d(-.06em,0,0)}100%{opacity:1;transform:none}}
 /* dreamy: light, airy, widely spaced type that fades out of a haze */
-.v-dreamy{font-family:"Josefin Sans",Manrope,sans-serif;letter-spacing:.06em;line-height:1.18;--ly-fs:1.08;--ly-in:vHaze;--ly-dur:1.6s;--ly-ease:cubic-bezier(.16,1,.3,1);--ly-out:vFade;--ly-odur:.9s}
+.v-dreamy{font-family:"Josefin Sans",Manrope,sans-serif;letter-spacing:.06em;line-height:1.18;--ly-fs:1.08;--ly-in:vHaze;--ly-dur:1s;--ly-ease:cubic-bezier(.16,1,.3,1);--ly-out:vFade;--ly-odur:.6s}
 @keyframes vHaze{0%{opacity:0;transform:translate3d(0,.2em,0) scale(1.18)}100%{opacity:1;transform:none}}
 @keyframes vFade{to{opacity:0}}
 /* chill and dreamy lines drift a little while they're up (one layer, GPU only) */

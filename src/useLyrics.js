@@ -1,29 +1,38 @@
 import { useCallback, useEffect, useState } from 'react'
-import { USUAL, getLyrics, getNudge, setNudge } from './lyrics.js'
+import { getLyrics, getNudge, setNudge } from './lyrics.js'
+import { getQueue } from './spotify/api.js'
+import { toTrack } from './spotify/usePlayer.js'
 import { getGenres, lyricSignals, readArt, scoreVibe } from './vibe.js'
 
 // The playing song's lyrics (null while they are being looked up) and how much
 // earlier or later you've set them, for every screen that shows lyrics.
 export function useLyrics(p) {
   const [ly, setLy] = useState(null)
-  const [nudge, setNudgeState] = useState(USUAL)
+  const [nudge, setNudgeState] = useState(0)
   const uri = p.track?.uri
 
   useEffect(() => {
     let live = true
     setLy(null)
-    setNudgeState(uri ? getNudge(uri) : USUAL)
+    setNudgeState(uri ? getNudge(uri) : 0)
     getLyrics(p.track).then((r) => live && setLy(r))
     return () => { live = false }
   }, [uri])
 
   // Fetch the next song's lyrics while this one plays, so they're there from its
   // first word. (Not right away: while you're skipping, it isn't the next one.)
+  // On another device only Spotify's queue knows which one that is.
+  const next = p.upcoming?.duration ? p.upcoming.uri : null, ask = !next && !p.local && !p.paused
   useEffect(() => {
-    if (!p.upcoming?.duration) return
-    const id = setTimeout(() => getLyrics(p.upcoming), 5000)
-    return () => clearTimeout(id)
-  }, [p.upcoming?.uri])
+    if (!uri || !(next || ask)) return
+    let live = true
+    const id = setTimeout(async () => {
+      let t = p.upcoming
+      if (!next) { const q = await getQueue().catch(() => null); t = q?.current?.uri === uri ? toTrack(q.queue[0]) : null }
+      if (live && t?.duration) getLyrics(t)
+    }, next ? 5000 : 8000)
+    return () => { live = false; clearTimeout(id) }
+  }, [uri, next, ask])
 
   const changeNudge = useCallback((ms) => { setNudge(uri, ms); setNudgeState(ms) }, [uri])
   return { ly, nudge, changeNudge }
