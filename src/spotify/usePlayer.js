@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getToken } from './auth.js'
 import * as sp from './api.js'
+import { soundClock } from '../clock.js'
 import { pickImage } from '../util.js'
 
 function loadSdk() {
@@ -148,6 +149,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // a moment behind, and would make the slider jump back.
   const volAtRef = useRef(0)
   const volTimer = useRef(0)
+  const seekAtRef = useRef(0) // when you last moved to another place in the song
   const volumeFrom = (dev, o) => (Date.now() - volAtRef.current < 4000 ? o.volume : dev?.volume_percent ?? o.volume)
   const outputRef = useRef(output)
   outputRef.current = output
@@ -156,6 +158,9 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const sRef = useRef(s)
   sRef.current = s
   const local = Boolean(deviceId && sdkActive)
+  // Where the sound of the in-app player is: more exact than its state (clock.js).
+  const clockRef = useRef(null)
+  const sound = (clockRef.current ||= soundClock())
 
   // The same goes for shuffle and repeat, just after you pressed them.
   const modeAtRef = useRef(0)
@@ -231,6 +236,11 @@ export function usePlayer(output, { fallbackContext } = {}) {
       setSdkActive(Boolean(st))
       if (!st) return
       lastLocalAt = Date.now()
+      if (st.paused || !prev || prev.paused) sound.jump(st.position, false)
+      else if (sdkUri(prev) !== sdkUri(st)) sound.jump(st.position)
+      // Moved to another place in the song, for example from your phone. (Just
+      // after the slider here was moved it can be a report from before that.)
+      else if (Date.now() - seekAtRef.current > 300 && Math.abs((sound.now() ?? st.position) - st.position) > 1500) sound.jump(st.position)
       if (!st.paused) {
         wantPlayRef.current = true
         everPlayed = true
@@ -313,6 +323,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
         if (!everPlayed || playErrors.length >= 4) failed(message)
       })
       player.addListener('player_state_changed', onState)
+      try { player.addListener('progress', ({ position }) => sound.heard(position)) } catch { /* not in this version */ }
       playerRef.current = player
       connect()
     }
@@ -459,11 +470,14 @@ export function usePlayer(output, { fallbackContext } = {}) {
       return
     }
     let p
+    const asked = Date.now()
     try { p = await sp.getPlayback() } catch {
       // Network hiccup: show what the in-app player says, try the API next time.
       if (st) setS((o) => withModes(o, { ...fromSdk(o, st), device: localDevice(id, o) }))
       return
     }
+    // The position was right somewhere between asking and now: halfway, most likely.
+    const at = Date.now() - Math.min(1000, Date.now() - asked) / 2
     // Ask the in-app player again: its answer from before the Web API's is old by
     // now, which would set the song (and the lyrics) back by that much.
     if (st) st = await sdkNow()
@@ -481,7 +495,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       track: toTrack(p.item) || o.track,
       paused: !p.is_playing,
       position: p.progress_ms ?? 0,
-      at: Date.now(),
+      at,
       volume: volumeFrom(p.device, o),
       device: p.device,
       context: p.context?.uri || null,
@@ -566,6 +580,9 @@ export function usePlayer(output, { fallbackContext } = {}) {
     }
   })
 
+  // How far into the song it is, by what is heard here or else by the last report.
+  const placeOf = (o) => (o.paused ? o.position : (local ? sound.now() : null) ?? o.position + (Date.now() - o.at))
+
   const controls = {
     playContext: (contextUri, offsetUri) => run(async () => {
       wake(); wantPlay(); setChosen({ context: contextUri, uri: offsetUri })
@@ -593,7 +610,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       const cur = sRef.current
       if (!cur.paused) {
         wantPlayRef.current = false
-        setS((o) => ({ ...o, paused: true, position: o.paused ? o.position : o.position + (Date.now() - o.at), at: Date.now() }))
+        setS((o) => ({ ...o, paused: true, position: placeOf(o), at: Date.now() }))
         if (local) return pl.pause()
         return onActive((id) => sp.pause(id), { quiet: true })
       }
@@ -615,6 +632,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
     next: () => run(() => { wantPlay(); return local ? playerRef.current.nextTrack() : onActive((id) => sp.next(id)) }),
     prev: () => run(() => (local ? playerRef.current.previousTrack() : onActive((id) => sp.previous(id)))),
     seek: (ms) => {
+      seekAtRef.current = Date.now()
+      sound.jump(ms)
       setS((o) => ({ ...o, position: ms, at: Date.now() }))
       run(() => (local ? playerRef.current.seek(ms) : onActive((id) => sp.seek(ms, id), { quiet: true })))
     },
@@ -665,8 +684,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // Position right now, smoothed between updates.
   const positionNow = () => {
     if (!s.track) return 0
-    const p = s.paused ? s.position : s.position + (Date.now() - s.at)
-    return Math.min(p, s.track.duration)
+    return Math.min(placeOf(s), s.track.duration)
   }
 
   return { ...s, chosen, local, deviceId, connection, sdkError, inAppFailed, clearError: () => setSdkError(null), positionNow, refresh, ...controls }
