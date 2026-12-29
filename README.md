@@ -4,13 +4,15 @@ A Spotify music player for your computer (Linux, Windows or Mac) with three scre
 
 - **Aesthetic**: a big clock, your playlists, a floating album card, synced lyrics where each word lights up as it's sung, a frosted playback bar, and the song's music video playing behind everything.
 - **Focus**: a calm screen with a focus timer (25/5, 50/10 or 90/15 minutes, a long break every 4 sessions, **T** to start or pause), a line for what you're working on, and a quiet music strip. "Quiet breaks" pauses the music during breaks.
-- **Lyrics**: nothing but the words, full screen, lit one by one as they're sung. Press **K** to open it and **K** or **Esc** to go back. The buttons fade away when the mouse rests.
+- **Lyrics**: nothing but the words, full screen, lit one by one as they're sung. Press **K** to open it and **K** or **Esc** to go back. When the mouse rests the buttons fade away, except three bubbles at the bottom: back, play/pause and skip.
 
 Press **L** (or **/**) to open your library: search songs, artists, albums and playlists, see what you played recently, and browse your playlists by cover. Press **F** to switch between Aesthetic and Focus. **Space** plays or pauses, and the **arrow keys** skip. Your keyboard's media keys work too.
 
 In Aesthetic mode the buttons at the top (**Lyrics**, **Focus**, **Style**) disappear after a few seconds. Move the mouse to the top of the screen to see them; their keys always work.
 
-Without a music video, the background takes the album cover's colours: strongest at the edges of the screen, and fading into the middle. A black and white cover has no colours to give, so it borrows your clock colour (**Style → Clock colour**), or a soft blue if your clock is white.
+Without a music video, the background takes the album cover's colours: strongest at the edges of the screen, and fading into the middle. A black and white cover has no colours to give, so it gets a soft blue, or the clock colour you last picked under **Style**.
+
+The clock takes the song's colour too, in a light shade that is easy to read. If you'd rather have one colour that never changes, turn off **Style → Clock colour matches the song** and pick one.
 
 Click the album cover and it grows into the whole background, like on a phone's lock screen. Click the middle of the screen or press **Esc** to make it small again.
 

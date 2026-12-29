@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BgArt } from './BgArt.jsx'
-import { Buttons, ConnBadge, Progress } from './Controls.jsx'
+import { Buttons, ConnBadge, Progress, Repeat, Shuffle } from './Controls.jsx'
 import { Icon } from './Icons.jsx'
 import { LyricStage } from './LyricStage.jsx'
 import { LyricStylePanel } from './LyricStylePanel.jsx'
@@ -78,8 +78,9 @@ function Spoken({ song, now, wake }) {
   return <p className="sr" aria-live="polite">{song[i]?.text}</p>
 }
 
-// Only the lyrics, full screen. Everything else fades away when the mouse
-// rests; the panel on the right changes how the words are shown.
+// Only the lyrics, full screen. When the mouse rests everything else fades away,
+// except three bubbles: back, play/pause and skip. The panel on the right
+// changes how the words are shown.
 export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, toAes, liked, toggleLike, windowShown }) {
   const t = p.track
   const { ly, nudge, changeNudge } = useLyrics(p)
@@ -115,8 +116,9 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
     }
     window.addEventListener('pointerup', over); window.addEventListener('pointercancel', over)
   }
-  // The keyboard shouldn't work a button that can't be seen.
-  useEffect(() => { if (idle && document.activeElement?.closest('.lyui')) document.activeElement.blur() }, [idle])
+  // The keyboard shouldn't work a button that can't be seen, and the space bar
+  // should pause again, not press the bubble you reached with Tab a while ago.
+  useEffect(() => { if (idle && document.activeElement?.closest('.lyui,.lykeep')) document.activeElement.blur() }, [idle])
   const [full, flipFull] = useFullscreen()
   useScreenOn(set.lyAwake && !p.paused && windowShown)
 
@@ -155,10 +157,14 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
       </div>
 
       <div className="lybar lyui">
-        <Buttons p={p} modes />
+        <div className="ctl"><Shuffle p={p} /></div>
         <Progress p={p} />
-        <button className={`like${liked ? ' on' : ''}`} onClick={toggleLike} aria-label="Like" disabled={!t}><Icon name="heart" /></button>
+        <div className="ctl">
+          <Repeat p={p} />
+          <button className={`like${liked ? ' on' : ''}`} onClick={toggleLike} aria-label="Like" disabled={!t}><Icon name="heart" /></button>
+        </div>
       </div>
+      <Buttons p={p} className="lykeep" />
 
       {panel && (
         <LyricStylePanel set={set} setSet={setSet} close={() => setPanel(false)} art={art} style={style} look={look}

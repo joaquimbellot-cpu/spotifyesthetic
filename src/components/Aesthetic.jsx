@@ -13,6 +13,9 @@ import { useStays } from '../sideList.js'
 // One of the buttons at the top. Its key is in the tooltip.
 const Tool = ({ icon, name, hint, onClick }) => <button className="tool" onClick={onClick} title={hint} aria-label={name}><Icon name={icon} /><span>{name}</span></button>
 
+// The last song's colours, to start from when you come back from another screen.
+let lastTone = null
+
 export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toFocus, toLyrics, queueProps, windowShown, flipSongs, editingBar }) {
   // Video layout on/off. While the next song's video is being found or loaded,
   // keep the layout as it is, so it doesn't jump back and forth between songs.
@@ -23,7 +26,8 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
   }, [])
   // The glow at the edge is the start of the background's colour. A black and
   // white cover has no accent of its own, so everything else takes it too.
-  const [tone, setTone] = useState(null)
+  const [tone, setTone] = useState(lastTone)
+  const onTone = useCallback((x) => { lastTone = x; setTone(x) }, [])
   const glow = tone ? { '--acc': tone.glow } : undefined
   const cardRef = useRef(null)
   const raf = useRef(0)
@@ -51,14 +55,14 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
 
   return (
     <>
-      <ColourBg src={t?.thumb || t?.image} tint={set.clock} onTone={setTone} />
+      <ColourBg src={t?.thumb || t?.image} tint={set.clock} onTone={onTone} />
       {useVideo && <VideoBg p={p} offsetSec={set.videoOffset} onStatus={onVideoStatus} sharp={set.videoSharp} />}
       {mv && <div className="mvshade" />}
       <BigArt src={t?.image} open={big} card={cardRef} />
-      {set.glow && <div className={`glow${tone?.many ? ' many' : ''}`} style={glow} />}
+      {set.glow && <div className={`glow${tone?.many ? ' many' : ''}${mv || big ? '' : ' calm'}`} style={glow} />}
       <main id="aes" className={`${mv ? 'mvon' : ''}${set.songs ? '' : ' nosongs'}${set.lyrics ? '' : ' nolyrics'}${big ? ' big' : ''}`} aria-label="Aesthetic mode" style={tone?.own ? undefined : glow}>
         <div className="top">
-          <Clock />
+          <Clock colour={set.clockSong ? tone?.clock : undefined} />
           {/* The buttons show for a moment, also after hiding the songs, then only with the mouse at the top. */}
           <div className="tools" key={set.songs}>
             <ConnBadge p={p} output={set.output} />

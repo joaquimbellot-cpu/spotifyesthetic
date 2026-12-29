@@ -385,14 +385,20 @@ const CHECKS = {
     const BLUE = '#5b9bff', PINK = '#ff6b9a'
     const covers = { black: cover([0, 0, 0]), 'nearly black': cover([9, 9, 11]), grey: cover([120, 121, 120]), white: cover([255, 255, 255]), 'black with a red mark': cover([10, 10, 10], [200, 25, 30]), yellow: cover([250, 215, 40]), brown: cover([90, 60, 40]), blue: cover([20, 50, 200]), lime: cover([198, 255, 58]), 'yellow on blue': cover([30, 60, 180], [250, 215, 40]), 'pink on green': cover([40, 130, 60], [240, 120, 180]), 'red on teal': cover([20, 120, 120], [220, 50, 50]), 'no cover': null }
     const all = Object.entries(covers).map(([name, d]) => [name, backdrop(d, BLUE)])
-    is('the middle has colour with every cover', all.filter(([, x]) => dot(x.data, 0.5, 0.5).C < 0.05).map(([n]) => n), [])
-    is('and is a softer shade of the edge', all.filter(([, x]) => { const m = dot(x.data, 0.5, 0.5).L; return m < 0.25 || m > dot(x.data, 0.02, 0.5).L - 0.08 }).map(([n]) => n), [])
+    is('the middle has colour with every cover', all.filter(([, x]) => dot(x.data, 0.5, 0.5).C < 0.03).map(([n]) => n), [])
+    is('but it stays subtle, also at the edge', all.filter(([, x]) => { for (let u = 0.01; u < 1; u += 0.07) for (let v = 0.01; v < 1; v += 0.07) if (dot(x.data, u, v).C > 0.1) return true; return dot(x.data, 0.5, 0.5).C > 0.07 }).map(([n]) => n), [])
+    is('and is a softer shade of the edge', all.filter(([, x]) => { const m = dot(x.data, 0.5, 0.5).L; return m < 0.25 || m > dot(x.data, 0.02, 0.5).L - 0.03 }).map(([n]) => n), [])
     is('white words can be read everywhere', all.filter(([, x]) => { for (let u = 0.01; u < 1; u += 0.07) for (let v = 0.01; v < 1; v += 0.07) if (contrast('#ffffff', dot(x.data, u, v).hex) < 4.5) return true; return false }).map(([n]) => n), [])
     is('a black cover with a red mark turns red', dot(backdrop(covers['black with a red mark'], BLUE).data, 0.5, 0.5).h, (h) => h < 45 || h > 345)
     is('lime stays green instead of brown', dot(backdrop(covers.lime, BLUE).data, 0.5, 0.5).h, (h) => h > 120 && h < 150)
     is('black with a tint nobody sees counts as black', backdrop(cover([0, 2, 1]), BLUE).own, false)
     is('a black and white cover takes the clock colour', [BLUE, PINK].map((c) => dot(backdrop(covers.black, c).data, 0.5, 0.5).h), ([b, p]) => b > 230 && b < 290 && (p > 340 || p < 30))
-    is('also when that is white', dot(backdrop(covers.black, '#f2f2f2').data, 0.5, 0.5).C, (c) => c > 0.05)
+    is('also when that is white', dot(backdrop(covers.black, '#f2f2f2').data, 0.5, 0.5).C, (c) => c > 0.03)
+
+    const hexOf = (rgb) => `#${rgb.match(/\d+/g).map((x) => (+x).toString(16).padStart(2, '0')).join('')}`
+    const hueOf = (rgb) => { const [, a, b] = toLab(...rgb.match(/\d+/g).map(Number)); return ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360 }
+    is('the clock can be read on every cover’s colours', all.filter(([, x]) => [0.46, 0.5, 0.54].some((u) => [0.06, 0.12, 0.18].some((v) => contrast(hexOf(x.clock), dot(x.data, u, v).hex) < 4.2))).map(([n]) => n), [])
+    is('and has the same colour as the light at the edge', all.filter(([, x]) => Math.abs(((hueOf(x.clock) - hueOf(x.glow) + 540) % 360) - 180) > 12).map(([n]) => n), [])
 
     // In the app: one black cover, one red, one green.
     const { page, ctx, errors, close } = await open({ settings: { video: false } })
@@ -401,8 +407,11 @@ const CHECKS = {
     await page.reload(); await ready(page)
     const middle = () => page.evaluate(() => { const c = document.querySelector('.cbg'); return [...c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data].slice(0, 3) })
     const settled = async (test) => { for (let i = 0; i < 60; i++) { const c = await middle(); if (test(c)) return true; await sleep(100) } return middle() }
-    const blue = ([r, g, b]) => b > r + 25 && b > g + 15, red = ([r, g, b]) => r > g + 40 && r > b + 30, green = ([r, g, b]) => g > r + 25 && g > b + 15
+    const blue = ([r, g, b]) => b > r + 25 && b > g + 15, red = ([r, g, b]) => r > g + 25 && r > b + 25, green = ([r, g, b]) => g > r + 25 && g > b + 15
     is('in the app a black cover gives the clock colour', await settled(blue))
+    const clock = () => page.evaluate(() => getComputedStyle(document.querySelector('.clock b')).color.match(/[\d.]+/g).map(Number))
+    const clockTurns = async (test) => { for (let i = 0; i < 40; i++) { if (test(await clock())) return true; await sleep(100) } return clock() }
+    is('and the clock is a light shade of it', await clockTurns(([r, g, b]) => b > 240 && r > 120 && r < 190))
     is('and so do the glow and the song that is playing', await page.evaluate(() => { const v = (x) => getComputedStyle(document.querySelector(x)).getPropertyValue('--acc'); return [v('.glow') === v('.row.on'), v('.glow') !== v('body')] }), [true, true])
     await page.getByLabel('Shuffle').click(); await page.waitForSelector('.mode.on')
     const seen = await page.evaluate(() => { const cx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); cx.fillStyle = getComputedStyle(document.querySelector('.mode.on')).color; cx.fillRect(0, 0, 1, 1); const c = document.querySelector('.cbg'), hex = (d) => `#${[...d].slice(0, 3).map((x) => x.toString(16).padStart(2, '0')).join('')}`; return [hex(cx.getImageData(0, 0, 1, 1).data), hex(c.getContext('2d').getImageData(c.width * 0.22, c.height * 0.93, 1, 1).data)] })
@@ -410,11 +419,33 @@ const CHECKS = {
     await page.getByLabel('Shuffle').click()
     await page.evaluate(() => window.fake.skip(1))
     is('the next song brings its own colour', await settled(red))
+    is('also to the clock', await clockTurns(([r, g, b]) => r > 240 && g < 190 && b < 190))
+    const first = await page.evaluate(async () => {
+      const key = (k) => window.dispatchEvent(new KeyboardEvent('keydown', { key: k })), next = (sel) => new Promise((r) => { const f = () => (document.querySelector(sel) ? r() : requestAnimationFrame(f)); f() })
+      key('f'); await next('#foc'); key('f'); await next('#aes')
+      return getComputedStyle(document.querySelector('.clock b')).color.match(/[\d.]+/g).map(Number)
+    })
+    is('which is there at once when you come back from Focus', first, ([r, g, b]) => r > 240 && g < 190 && b < 190)
+    await page.getByLabel('Style').click()
+    is('no colours to pick while the clock follows the song', await page.locator('.dlg .lysw').count(), 0)
+    await page.getByLabel('Clock colour matches the song').click()
+    await page.getByLabel('Clock colour #c6ff3a').click()
+    is('a picked colour stays the same', await clockTurns((c) => c.join() === '198,255,58'))
+    await page.getByLabel('Clock colour: pick any colour').fill('#12ab9f')
+    is('it can be any colour', await clockTurns((c) => c.join() === '18,171,159'))
+    is('and is remembered', await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('player-settings')); return [s.clockSong, s.clock] }), [false, '#12ab9f'])
+    await page.getByLabel('Clock colour matches the song').click()
+    is('and back to the song’s colour', await clockTurns(([r, g, b]) => r > 240 && g < 190 && b < 190))
+    await page.getByLabel('Clock colour matches the song').click(); await page.getByLabel('Clock colour #5b9bff').click(); await page.getByLabel('Clock colour matches the song').click()
+    await page.getByRole('button', { name: 'Done' }).click()
     await page.evaluate(() => { window.fake.skip(1); setTimeout(() => window.fake.skip(-1), 120); setTimeout(() => window.fake.skip(1), 260) })
     await sleep(1600)
     is('skipping quickly ends with the last one', green(await middle()))
     await page.evaluate(() => window.fake.skip(1))
     is('a cover that does not load gives the clock colour', await settled(blue))
+    await page.evaluate(() => localStorage.setItem('player-settings', JSON.stringify({ video: false, clock: '#ff6b9a' })))
+    await page.reload(); await ready(page)
+    is('settings saved before this existed follow the song too', await page.evaluate(() => document.querySelector('.clock').style.getPropertyValue('--clock') !== ''))
     is('it fills the whole screen', await page.evaluate(() => { const r = document.querySelector('.cbg').getBoundingClientRect(); return [r.x, r.y, r.width === innerWidth, r.height === innerHeight] }), [0, 0, true, true])
     is('no errors with the colours', errors, [])
     await close()
@@ -527,8 +558,13 @@ const CHECKS = {
     await page.keyboard.press('k'); await page.waitForSelector('#lyr .ls .wd.on')
     is('K opens a screen with only the lyrics', await page.evaluate(() => ['.queue', '.clock', '.card', '.ring', '.task'].filter((x) => document.querySelector(x))), [])
     is('the buttons fade when the mouse rests', await until(page, () => document.querySelector('#lyr.idle') && getComputedStyle(document.querySelector('.lybar')).opacity === '0'))
+    const seen = (sel) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((x) => { for (let e = x; e; e = e.parentElement) if (getComputedStyle(e).opacity === '0') return false; return x.offsetWidth }).map((x) => x.getAttribute('aria-label')), sel)
+    is('except back, pause and skip', await seen('#lyr button'), ['Previous', 'Pause', 'Next'])
+    const spot = () => page.evaluate(() => [...document.querySelectorAll('.lykeep button')].map((b) => { const r = b.getBoundingClientRect(); return [r.x, r.y, r.width] }))
+    const still = await spot()
     await page.mouse.move(400, 300); await page.mouse.move(420, 320)
     is('and come back when it moves', await until(page, () => !document.querySelector('#lyr.idle') && getComputedStyle(document.querySelector('.lybar')).opacity === '1'))
+    is('while the three bubbles stay where they were', await spot(), still)
     await page.keyboard.press('s')
     is('S opens the settings, with a preview of every style', await page.locator('.lytile').count(), STYLES.length)
     await page.getByRole('button', { name: 'Poster' }).click()
@@ -697,14 +733,18 @@ const CHECKS = {
     // A finger wakes the buttons without pressing the one that was under it.
     const cdp = await page.context().newCDPSession(page)
     const tap = async (sel) => { const b = await page.locator(sel).boundingBox(); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] }); await sleep(60); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(700) }
-    for (const sel of ['.lybar .pp', '.lybar .prog input', '.lytop .x']) {
+    for (const sel of ['.lybar .like', '.lybar .prog input', '.lytop .x']) {
       await until(page, () => document.querySelector('#lyr.idle'))
       const n = await jumps(); await tap(sel)
       is(`a tap on the hidden ${sel} only wakes the buttons`, [await paused(), await jumps() - n, await page.locator('#lyr:not(.idle)').count()], [false, 0, 1])
     }
-    await tap('.lybar .pp')
-    is('and the next tap presses it', await paused())
-    await tap('.lybar .pp')
+    // The three bubbles that stay work at the first tap.
+    await until(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep .pp')
+    is('a tap on the pause bubble pauses at once', await paused())
+    await tap('.lykeep .pp'); await until(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep button:last-child')
+    is('and one on the skip bubble skips', [await paused(), await page.evaluate(() => window.fake.st.i)], [false, 1])
+    await until(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep button:first-child'); await sleep(700)
+    is('and one on the back bubble goes back', await page.evaluate(() => window.fake.st.i), 0)
     // The title of the next song stays put while its lyrics come in.
     await page.keyboard.press('s'); await page.getByRole('button', { name: 'Edit', exact: true }).click(); await page.keyboard.press('s')
     await page.evaluate(() => { window.fake.sdk.length = 0; const seen = new Set(); window.titles = seen; const t = setInterval(() => { const e = document.querySelector('.intro'); if (e?.innerText.includes('Night Swim')) seen.add(e); if (document.querySelector('.ls-edit .wd.on') && seen.size) clearInterval(t) }, 8) })
