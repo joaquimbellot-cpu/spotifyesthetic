@@ -1,5 +1,12 @@
 // Lets the web app know it is running inside the desktop app.
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webFrame } = require('electron')
+
+// Every 30 s, ask this page's process to let go of memory it no longer uses.
+// The player's animations (the floating songs, the lyric styles) leave a lot of
+// garbage behind, and the browser otherwise lets it pile up: about 55 MB more
+// in the memory test (desktop/memtest). It only asks; the clean-up runs in the
+// background, and the video and Spotify frames (other processes) aren't touched.
+setInterval(() => webFrame.clearCache(), 30000)
 
 contextBridge.exposeInMainWorld('desktop', {
   isApp: true,

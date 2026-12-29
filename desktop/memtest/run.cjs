@@ -21,6 +21,7 @@ app.whenReady().then(() => {
 
 let injected = false
 app.on('web-contents-created', (_e, wc) => {
+  wc.on('console-message', (e, _l, msg) => { const m = e?.message ?? msg; if (typeof m === 'string' && m.startsWith('[mt]')) console.log(m) })
   wc.on('did-finish-load', () => {
     const url = wc.getURL()
     if (injected || !url.startsWith('http://127.0.0.1')) return
@@ -101,6 +102,9 @@ app.whenReady().then(async () => {
     rows.push(await sample('focus mode'))
     await key('f'); await sleep(20000)
     rows.push(await sample('back to aesthetic'))
+    await key('k'); await sleep(25000)
+    rows.push(await sample('lyrics screen'))
+    await key('k'); await sleep(5000)
     const win = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('http://127.0.0.1'))
     win.minimize(); win.hide()
     await sleep(30000)
