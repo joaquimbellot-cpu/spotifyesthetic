@@ -5,8 +5,10 @@
 // something else than the first one, they are most likely right. (On 200 songs that
 // was so for 1 in 10, by up to 0.9 s.)
 const AGREE = 150 // ms
+const LOOSE = 300 // half of the lines may differ this much and it still counts as the same
 const COPY = 60 // closer than this: copied from each other, so it counts once
 const BROKEN = 1000 // word times this far from the same entry's line times
+const OTHER = 1500 // off by more than this: another recording (the most a good one was off is 0.99 s)
 
 const plain = (s) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '')
 const median = (a) => a.sort((x, y) => x - y)[a.length >> 1]
@@ -25,31 +27,42 @@ function starts(lines) {
 }
 
 // How much later (ms) the lines of `a` come than those of `b`, and how much that
-// varies. null when they have too little in common to tell.
+// varies: for half of them no more than `spread`, for most no more than `most`.
+// null when they have too little in common to tell.
 function compare(a, b) {
   const d = []
   for (const [id, { k, time }] of a.times) if (a.often.get(k) === b.often.get(k)) d.push(time - b.times.get(id).time)
   if (d.length < 5) return null
   const off = median(d)
-  return { off, spread: median(d.map((x) => Math.abs(x - off))) }
+  const from = d.map((x) => Math.abs(x - off)).sort((x, y) => x - y)
+  return { off, spread: from[from.length >> 1], most: from[Math.floor(from.length * 0.8)] }
 }
+
+// How much of the words of `a` are in `b` as well (0 to 1). A translation, the
+// lyrics in other letters (as well) or only half of them are no use, however well
+// timed.
+const bag = (lines) => { const m = new Map(); for (const l of lines) for (const w of l.text.split(/\s+/).map(plain)) if (w) m.set(w, (m.get(w) || 0) + 1); return m }
+const shared = (a, b) => { let n = 0, all = 0; for (const [w, k] of a) { all += k; n += Math.min(k, b.get(w) || 0) } return all ? n / all : 1 }
 
 export function choose(all) {
   const own = all.map(starts)
-  // Now and then a word file is plain wrong: not when its own line times say so.
+  // Now and then a word file is plain wrong: then its own line times say so, and
+  // nobody else's agree with it either.
   const good = all.filter((l, i) => {
     const next = all[i + 1]
     if (!l.some((x) => x.at) || !next || next.some((x) => x.at)) return true
     const d = compare(own[i], own[i + 1])
-    return !d || (Math.abs(d.off) < BROKEN && d.spread < BROKEN)
+    if (!d || (Math.abs(d.off) < BROKEN && d.spread < BROKEN)) return true
+    return all.some((m, j) => { const e = j !== i + 1 && !m.some((x) => x.at) && compare(own[i], own[j]); return e && Math.abs(e.off) <= AGREE && e.spread <= LOOSE })
   })
   const key = good.map((l) => own[all.indexOf(l)])
-  const from = key.map((k, i) => (i ? compare(k, key[0]) : { off: 0, spread: 0 })) // all against the first
+  // All against the first; null when it isn't the same words.
+  const bags = good.map(bag), from = key.map((k, i) => (!i ? { off: 0, spread: 0 } : shared(bags[0], bags[i]) < 0.7 || shared(bags[i], bags[0]) < 0.5 ? null : compare(k, key[0])))
   const voters = []
   good.forEach((_, i) => {
-    if (from[i] && !voters.some((j) => { const d = compare(key[i], key[j]); return d && Math.abs(d.off) < COPY && d.spread < COPY })) voters.push(i)
+    if (from[i] && Math.abs(from[i].off) <= OTHER && from[i].spread < BROKEN && !voters.some((j) => { const d = compare(key[i], key[j]); return d && Math.abs(d.off) < COPY && d.spread < COPY })) voters.push(i)
   })
-  const near = (a, b) => Math.abs(from[a].off - from[b].off) <= AGREE
+  const near = (a, b) => a === b || (Math.abs(from[a].off - from[b].off) <= AGREE && (compare(key[a], key[b])?.most ?? Infinity) < BROKEN)
   const votes = voters.map((i) => voters.filter((j) => near(i, j)).length), most = Math.max(...votes)
   let best = 0
   if (most > 1 && votes[0] < most) {
@@ -58,7 +71,7 @@ export function choose(all) {
   }
   if (good[best].some((x) => x.at)) return good[best]
   // The moment of every word, from an entry whose lines come at the same time.
-  const words = good.map((l, i) => ({ l, d: l.some((x) => x.at) && compare(key[i], key[best]) }))
-    .filter((x) => x.d && Math.abs(x.d.off) <= AGREE && x.d.spread <= 2 * AGREE).sort((a, b) => Math.abs(a.d.off) - Math.abs(b.d.off))[0]
+  const words = good.map((l, i) => ({ l, d: from[i] && l.some((x) => x.at) && compare(key[i], key[best]) }))
+    .filter((x) => x.d && Math.abs(x.d.off) <= AGREE && x.d.spread <= LOOSE).sort((a, b) => Math.abs(a.d.off) - Math.abs(b.d.off))[0]
   return words ? words.l : good[best]
 }

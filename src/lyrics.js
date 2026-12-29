@@ -147,13 +147,13 @@ export async function getLyrics(track) {
   const late = Symbol('late')
   const found = own?.syncedLyrics ? await Promise.race([search, new Promise((r) => setTimeout(r, PATIENCE, late))]) : await search
   if (found === late) {
-    // A slow search shouldn't hold up the lyrics: it counts the next time.
+    // A slow search shouldn't hold up the lyrics: it counts the next time you play it.
     search.then((x) => x && keep(pickLyrics(own, x, seconds)))
-    return pickLyrics(own, [], seconds)
+    return keep(pickLyrics(own, [], seconds))
   }
   const result = pickLyrics(own, found || [], seconds)
   // Offline is not the same as "no lyrics": ask again the next time.
-  return failed ? result : keep(result)
+  return failed && !result.lines.length ? result : keep(result)
 }
 
 // How much earlier (ms) you've set a song's lyrics to come, or later (below 0).

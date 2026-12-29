@@ -413,7 +413,7 @@ function clusters(song) {
       const rows = rowsFor(line.words, Math.min(4, Math.ceil(letters(line.text) / 20))), wide = (row) => size({ words: row.map((k) => line.words[k]) })
       const n = Math.max(...rows.map(wide)), top = [11, 10, 8.6, 7.4][rows.length - 1]
       const mark = line.words.map((_, k) => (pairs.some(({ a }) => a.i === i && a.k === k) ? 2 : strong[i][k] ? 1 : 0))
-      return [{ from: line.from, words: line.words, hit: 0, i, line, rows, n, top, mark, tall: rows.length * Math.min(top, 160 / Math.max(6, n)) }]
+      return [{ from: line.from, words: line.words, hit: 0, i, line, rows, n, top, mark, tall: rows.length * top }]
     }
     const out = []
     line.words.forEach((w, k) => {

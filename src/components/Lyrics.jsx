@@ -97,8 +97,8 @@ export function Lyrics({ p, edit, offsetMs = 0, vibeOn = true }) {
   const { i, k, prev, prevK } = useSung(lines, now, `${p.at}${p.paused}`, { early: ghost, lead })
 
   // Another look starts the words' animation again, so it waits for the next line,
-  // unless you picked it yourself or nobody is singing.
-  const free = !lines[i] || lines[i].rest
+  // unless you picked it yourself, there was none yet or nobody is singing.
+  const free = !vibe || !lines[i] || lines[i].rest
   useLayoutEffect(() => { setLook((o) => (o.vibe === want && o.art === art ? o : { vibe: want, art })) }, [i, uri, pick, vibeOn, free && want, free && art])
 
   const colors = vibe ? vibeColors(vibe, cover) : null

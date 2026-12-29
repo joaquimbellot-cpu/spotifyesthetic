@@ -488,7 +488,9 @@ export function usePlayer(output, { fallbackContext } = {}) {
     const n = ++askRef.current.last
     let asked = Date.now()
     try { p = await sp.getPlayback(() => { asked = Date.now() }) } catch {
-      // Network hiccup: show what the in-app player says, try the API next time.
+      // Network hiccup: show what the in-app player says (now, this can have taken
+      // a while), try the API next time.
+      if (st) st = await sdkNow()
       if (st) setS((o) => withModes(o, { ...fromSdk(o, st), device: localDevice(id, o) }))
       return
     }
@@ -498,7 +500,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
     // Ask the in-app player again: its answer from before the Web API's is old by
     // now, which would set the song (and the lyrics) back by that much.
     if (st) st = await sdkNow()
-    const elsewhere = p?.is_playing && p.device?.id && p.device.id !== id
+    // Another device plays, or was playing and is paused now.
+    const elsewhere = p?.device?.id && p.device.id !== id && (p.is_playing || (p.device.id === sRef.current.device?.id && !sound.alive()))
     if (st && !elsewhere) {
       setSdkActive(true)
       setS((o) => {

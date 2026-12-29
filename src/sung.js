@@ -58,12 +58,12 @@ export function buildSong(lines) {
     const next = all[i + 1]?.time ?? l.time + 5000
     const ws = sungWords(text)
     const at = l.bits?.length === ws.length ? l.bits : l.at && ws.map((w) => l.at[w.tok])
-    const known = at?.length && at.every(Number.isFinite) ? at.map((x) => l.time + x) : ws.length === 1 ? [l.time] : null
+    const own = Boolean(at?.length && at.every(Number.isFinite)), known = own ? at.map((x) => l.time + x) : ws.length === 1 ? [l.time] : null
     const step = ripple(ws.length), times = known ? spread(ws, known, l.time, l.end, next) : ws.map((_, k) => l.time + k * step)
-    const words = ws.map((w, k) => ({ text: w.text, glue: w.glue, t: times[k], d: known ? Math.min(1400, Math.max(90, (times[k + 1] ?? Math.max(l.end || next, times[k] + 200)) - times[k])) : QUICK }))
-    const show = ws.length ? Math.min(l.time, Math.max(l.time - EARLY, over + 200)) : l.time
+    const words = ws.map((w, k) => ({ text: w.text, glue: w.glue, t: times[k], d: own ? Math.min(1400, Math.max(90, (times[k + 1] ?? Math.max(l.end || next, times[k] + 200)) - times[k])) : QUICK }))
+    const show = ws.length && next > l.time ? Math.min(l.time, Math.max(l.time - EARLY, over + 200)) : l.time
     over = words.at(-1)?.t ?? l.time
-    const line = { time: l.time, show, text, words, from, rest: !words.length, timed: Boolean(known) && new Set(known).size >= ws.length * 0.6, whole: Boolean(ws.length && !known), rtl: isRtl(text) }
+    const line = { time: l.time, show, text, words, from, rest: !words.length, timed: own && new Set(known).size >= ws.length * 0.6, whole: Boolean(ws.length && !known), rtl: isRtl(text) }
     from += words.length
     return line
   })

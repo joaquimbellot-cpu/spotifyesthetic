@@ -93,15 +93,17 @@ const SETTLE = 3000 // how long Spotify may take to go along with a seek
 export function pollClock() {
   let cur = null // { key, off, err, stamp }: the position minus the clock, and how sure that is
   let low = [] // answers in a row that say it is further back
-  let own = null // { to, at }: where you moved it yourself
+  let own = null // { to, at, key }: where you moved it yourself, in which song
+  let song = null // what the last answer was about
   let sent = 0 // when you last pressed something
-  let vague = false // the stamp also changes when nothing happened, so it says nothing
+  let vague = false // the stamp changes with every answer, so it says nothing
+  let was = null // the position in the answer before
 
   return {
     // Something was pressed here: what was asked before that is out of date.
-    pressed(t) { sent = t; low = [] },
+    pressed(t) { sent = t; low = []; if (cur) cur = { ...cur, err: Infinity } },
     // You moved it to `to` ms.
-    jump(to, t) { sent = t; low = []; own = { to, at: t }; if (cur) cur = { ...cur, off: to - t, err: Infinity } },
+    jump(to, t) { sent = t; low = []; own = { to, at: t, key: song }; if (cur) cur = { ...cur, off: to - t, err: Infinity } },
     // An answer: what plays (`key` changes with the song), the position, when it was
     // asked and came, and when Spotify says something last changed (`stamp`).
     // Gives { position, at, unsure }: where it is, and whether to ask again soon.
@@ -109,27 +111,31 @@ export function pollClock() {
     heard({ key, playing, pos, asked, came, stamp }) {
       if (asked < sent) return null
       const at = (asked + came) / 2, err = (came - asked) / 2, off = pos - at
-      if (own && came - own.at > SETTLE) own = null
+      if (own && (came - own.at > SETTLE || (own.key !== null && own.key !== key))) own = null
+      song = key
       if (own) {
-        const there = own.to + (playing ? at - own.at : 0)
-        if (Math.abs(pos - there) > 1200) return { position: there, at, unsure: true }
+        // It may have been paused for a part of the time since.
+        const went = at - own.at
+        if (pos < own.to - 1200 || pos > own.to + went + 1200) return { position: own.to + (playing ? went : 0), at, unsure: true }
       }
+      const stuck = pos === was // it says it plays but doesn't get anywhere
+      was = pos
       if (!playing) { cur = null; low = []; return { position: pos, at, unsure: false } }
       const take = () => { cur = { key, off, err, stamp }; low = [] }
       const d = cur ? off - cur.off : 0, near = cur ? cur.err + err + SURE : 0, changed = stamp && cur?.stamp && stamp > cur.stamp
       let unsure = false
-      if (cur?.key !== key) { take(); unsure = true } // the first answer about a song is the least sure
+      if (!cur || cur.key !== key) { take(); unsure = true } // the first answer about a song is the least sure
       else if (d > near) take() // it can't be early, so the one before was old
       else if (d < -near) {
         // Either an old answer, or it was moved back. Three that agree: moved.
         low = [...low.filter((x) => Math.abs(x - off) < ALIKE), off]
-        if ((changed && !vague) || low.length > 2) take()
+        if ((changed && !vague) || low.length > 2 || stuck) take()
         else unsure = true
       } else {
         low = []
-        if (changed) vague = true
-        if (err < cur.err) take()
+        if (err < cur.err || (changed && !vague)) take()
         else cur.stamp = stamp
+        vague = Boolean(changed)
       }
       return { position: at + cur.off, at, unsure }
     },
