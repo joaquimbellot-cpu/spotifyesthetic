@@ -95,9 +95,9 @@ export function useAccent(url, fallback = '#c6ff3a') {
         if (best) {
           const k = 255 / Math.max(...best) * 0.95
           setC(`rgb(${best.map((x) => Math.round(Math.min(255, x * k))).join(',')})`)
-        }
+        } else setC(fallback) // a cover with no colour that is bright enough
       } catch { setC(fallback) }
-    })
+    }, () => setC(fallback)) // no cover, or one that didn't load: the old song's colour must not stay
   }, [url, fallback])
   return c
 }

@@ -102,6 +102,26 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     }))
   },
 
+  // A song with no cover, or whose cover fails to load, gets the same accent colour whatever played before.
+  async nocoveraccent() {
+    const { page, ctx, errors, close } = await open({ coverless: [1], settings: { video: false }, songMs: 600000 })
+    let fail = false
+    await ctx.route(/i\.scdn\.co/, (r) => (fail ? r.fulfill({ status: 404, body: '' }) : r.fallback()))
+    const acc = () => page.evaluate(() => document.documentElement.style.getPropertyValue('--acc'))
+    const skip = async (d) => { await page.evaluate((d) => window.fake.skip(d), d); await sleep(900) }
+    await ready(page); await sleep(600)
+    await skip(1)
+    const after0 = await acc()
+    await skip(1); await skip(-1)
+    const after2 = await acc()
+    is('a song without a cover gets the same colour after any song', [after0, after2], ([a, b]) => a === b && a === '#c6ff3a')
+    fail = true
+    await skip(1)
+    is('a cover that fails to load gets the same colour too', await until(page, () => document.documentElement.style.getPropertyValue('--acc') === '#c6ff3a', null, 3000))
+    is('no errors with songs without a cover or with a failed one', errors, [])
+    await close()
+  },
+
   // A big cover closed during a song without a picture stays closed.
   async coverlessbig() {
     const { page, errors, close } = await open({ coverless: [1, 3], settings: { bigArt: true } })
