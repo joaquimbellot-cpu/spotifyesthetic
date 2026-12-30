@@ -16,7 +16,7 @@ A thin **ring of light** glows around the edge of the screen. Under **Style → 
 
 The clock takes the song's colour too, in a light shade that is easy to read. If you'd rather have one colour that never changes, turn off **Style → Clock colour matches the song** and pick one.
 
-Click the album cover and it grows into a wide window with black around it: the picture, the words being sung, and the buttons low over it. The small screen button there goes through the **Ring of light** (white, the song's colour, off). The songs at the side are gone until you click the picture or press **Esc** to make it small again.
+Click the album cover and it grows into a wide window with black around it: the picture, the words being sung, and the buttons low over it. The small screen button there goes through the **Ring of light** (white, the song's colour, off), and the lyrics button takes the words away or brings them back, only there (also under **Style → Lyrics on the big cover**). The songs at the side are gone until you click the picture or press **Esc** to make it small again.
 
 The songs at the side of Aesthetic mode float. Leave them alone and they shrink to a few round covers around the song that's playing; move the mouse to the left edge of the screen and they grow back. Press **H** (or the **✕** above them) to take them away completely, and **H** or **Songs** at the top to bring them back. If you'd rather have them big all the time, switch off **Style → Make them small when I'm not using them**.
 

@@ -7,7 +7,7 @@ const EASE = 'cubic-bezier(.3,.9,.25,1)'
 // and sharp in the middle; to the sides it goes on as its own soft mirror image.
 // It grows out of the cover on the card (`card` is its ref) and shrinks back into it.
 // `light`: how light the cover is, from 0 (black) to 1 (white).
-export function BigArt({ src, open, card, light = 0 }) {
+export function BigArt({ src, open, card, light = 0, words = true }) {
   const [there, setThere] = useState(open)
   // The last cover that has loaded (`top`) and, while that one fades in, the one under it.
   const [{ top, below }, setCovers] = useState({})
@@ -62,7 +62,7 @@ export function BigArt({ src, open, card, light = 0 }) {
 
   if (!there || !src) return null
   return (
-    <div className="bigart" ref={ref} aria-hidden="true">
+    <div className={`bigart${words ? '' : ' nowords'}`} ref={ref} aria-hidden="true">
       <div className="dark" />
       <div className="art">
         {under && <Cover key={under} src={under} />}

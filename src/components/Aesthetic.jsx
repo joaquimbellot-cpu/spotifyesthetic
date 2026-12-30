@@ -42,6 +42,8 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
   // The songs at the side: gone completely while the cover is big.
   const side = set.songs && !big
   const songsThere = useStays(side)
+  // The words on the big cover have a switch of their own.
+  const bigWords = set.bigLyrics ?? set.lyrics, words = big ? bigWords : set.lyrics
   const ringAt = Math.max(0, RINGS.findIndex(([k]) => k === set.ring))
   const setBig = (bigArt) => { onLeave(); setSet((s) => ({ ...s, bigArt })) }
   // On the words of the big cover a click makes it small again too, as everywhere on the picture.
@@ -84,7 +86,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
       <ColourBg src={t?.thumb || t?.image} tint={set.clock} onTone={onTone} />
       {useVideo && <VideoBg p={p} offsetSec={set.videoOffset} onStatus={onVideoStatus} sharp={set.videoSharp} />}
       {mv && <div className="mvshade" />}
-      <BigArt src={t?.image} open={big} card={cardRef} light={tone?.light} />
+      <BigArt src={t?.image} open={big} card={cardRef} light={tone?.light} words={bigWords} />
       {set.glow && !big && <div className={`glow${tone?.many ? ' many' : ''}${mv ? '' : ' calm'}`} style={glow} />}
       <main id="aes" className={`${mv ? 'mvon' : ''}${set.songs ? '' : ' nosongs'}${set.lyrics ? '' : ' nolyrics'}${big ? ' big' : ''}`} aria-label="Aesthetic mode" style={tone?.own ? undefined : glow} onClick={big ? onWords : undefined}>
         <div className="top">
@@ -114,7 +116,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
           )}
           {big && <button className="unbig" onClick={() => setBig(false)} aria-label="Make the cover small again" title="Make the cover small again (Esc)" />}
         </section>
-        {set.lyrics ? <Lyrics p={p} edit={mv || set.editStyle} vibeOn={set.vibe} offsetMs={-set.lyricsDelay * 1000} /> : <section className="lyrics" />}
+        {words ? <Lyrics p={p} edit={mv || set.editStyle} vibeOn={set.vibe} offsetMs={-set.lyricsDelay * 1000} /> : <section className="lyrics" />}
         <div className="bar">
           <Buttons p={p} modes />
           <div className="mid">
@@ -123,7 +125,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
           </div>
           <div className="right">
             <button className={`like${liked ? ' on' : ''}`} onClick={toggleLike} aria-label="Like" disabled={!t}><Icon name="heart" /></button>
-            <button onClick={() => setSet((s) => ({ ...s, lyrics: !s.lyrics }))} aria-label="Show or hide lyrics"><Icon name="lyrics" /></button>
+            <button onClick={() => setSet((s) => ({ ...s, [big ? 'bigLyrics' : 'lyrics']: !words }))} aria-label="Show or hide lyrics" aria-pressed={words} title={words ? 'Hide the lyrics' : 'Show the lyrics'}><Icon name="lyrics" /></button>
             {big && <button className={ringAt ? 'on' : ''} onClick={() => setSet((s) => ({ ...s, ring: RINGS[(ringAt + 1) % RINGS.length][0] }))} aria-label="Ring of light" title={`Ring of light: ${RINGS[ringAt][1]}`}><Icon name="ring" /></button>}
             <Icon name="vol" />
             <input type="range" min="0" max="100" value={p.volume} style={{ '--p': `${p.volume}%` }} aria-label="Volume" onChange={(e) => p.setVol(+e.target.value)} />

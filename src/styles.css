@@ -315,6 +315,9 @@ body.libopen #aes [data-near],body.libopen .curwrap{animation-play-state:paused}
 .bigart .shade{position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);background:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.66) max(18%,117px),rgba(0,0,0,.26) max(42%,272px),transparent max(62%,402px))}
 /* more of it behind the words on a light cover (--light: 0 to 1). The words are a number of pixels from the bottom, so this is too. */
 .bigart .shade::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(to top,transparent,rgba(0,0,0,.12) 130px,rgba(0,0,0,.3) 206px,rgba(0,0,0,.47) 290px,rgba(0,0,0,.24) 370px,transparent 460px);opacity:var(--light,0);transition:opacity .8s}
+/* without the words, more of the picture stays light: only the title and buttons need it dark */
+.bigart.nowords .shade{background:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.66) 117px,rgba(0,0,0,.33) 190px,transparent 290px)}
+.bigart.nowords .shade::after{background:linear-gradient(to top,transparent,rgba(0,0,0,.12) 130px,rgba(0,0,0,.36) 185px,rgba(0,0,0,.28) 230px,transparent 320px)}
 #aes.big{grid-template-rows:auto minmax(0,1fr) 68px} /* the bar is over the picture; its row stays, so the card keeps its place */
 #aes.big .card{visibility:hidden}
 #aes.big .stage{z-index:0;perspective:none}
@@ -334,6 +337,7 @@ body.libopen #aes [data-near],body.libopen .curwrap{animation-play-state:paused}
 #aes.big .ctl .pp{width:48px;height:48px;background:#fff}
 #aes.big .right button{width:34px;height:34px;min-width:34px;min-height:34px}
 #aes.big .right svg{width:16px;height:16px}
+#aes.big .right button[aria-pressed=false] svg{opacity:.4}
 #aes.big .right>svg{margin:0 -4px 0 4px;opacity:.8}
 #aes.big :is(.like.on,.ctl .mode.on){color:oklch(from var(--acc) max(l,.82) c h)}
 #aes.big .lyrics{position:fixed;left:50%;bottom:calc(50% - var(--ph)/2 + 206px);width:calc(var(--pw)*.76);transform:translateX(-50%);text-align:center}

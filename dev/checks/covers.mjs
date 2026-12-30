@@ -169,6 +169,29 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     await close()
   },
 
+  // The words on the big cover have a switch of their own.
+  async bigcovernowords() {
+    const { page, errors, close } = await open({ settings: { mode: 'aes', bigArt: true, video: false } })
+    await ready(page); await until(page, () => document.querySelector('.bigart') && document.querySelector('.lyrics .cur'))
+    const words = async () => { await sleep(700); return page.locator('.lyrics .curwrap').count() }
+    const style = async () => { await page.evaluate(() => [...document.querySelectorAll('.tool')].at(-1).click()); await page.locator('.dlg').waitFor() }
+    const done = () => page.getByRole('button', { name: 'Done' }).click()
+    is('the big cover has the words from the start', await words(), 1)
+    await page.getByLabel('Show or hide lyrics').click()
+    is('its lyrics button takes them away', await words(), 0)
+    await page.reload(); await ready(page); await until(page, () => document.querySelector('.bigart')); await sleep(1500)
+    is('and they stay away after a restart', await words(), 0)
+    await page.keyboard.press('Escape')
+    is('with the small cover the words are there as always', await words(), 1)
+    await style(); await page.locator('.dlg').getByLabel('Lyrics on the big cover').click(); await done()
+    await page.locator('.card').click()
+    is('the switch under Style brings them back on the big cover', await words(), 1)
+    await style(); await page.locator('.dlg').getByLabel('Lyrics', { exact: true }).click(); await done()
+    is('turned off everywhere else, the big cover keeps them', await words(), 1)
+    is('no errors with the words on and off', errors, [])
+    await close()
+  },
+
   // The songs at the side are gone while the cover is big, also when they are set to stay
   // big, and nothing lies over the buttons in a narrower window.
   async bigcoversongs() {

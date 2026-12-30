@@ -22,6 +22,7 @@ const DEFAULTS = {
   mode: 'aes', clockSong: true, clock: '#5b9bff', glow: true, ring: 'warm', lyrics: true, video: true, videoOffset: 0, videoSharp: false,
   editStyle: false, vibe: true, lyricsDelay: 0, focusClock: true, output: 'app', playlist: null,
   barOrder: null, barHidden: [], songs: true, songsShrink: true, bigArt: false,
+  bigLyrics: null, // the words on the big cover: yes, no, or (not chosen yet) as everywhere else
   ...LYRIC_DEFAULTS,
 }
 
