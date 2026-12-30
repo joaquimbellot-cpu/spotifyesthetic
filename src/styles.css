@@ -190,6 +190,8 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 #aes [data-near]:nth-child(3n+1){--pace:9.5s;--dx:-2px;--dy:3px}
 #aes [data-near]:nth-child(3n+2){--pace:7s;--dx:1px;--dy:3.5px}
 #aes .busy [data-near],#aes .leaving [data-near]{animation:none}
+/* behind the Library's dark sheet these few pixels can't be seen, so they wait */
+body.libopen #aes [data-near],body.libopen .curwrap{animation-play-state:paused}
 @keyframes drift{25%{translate:var(--dx) var(--dy)}75%{translate:calc(var(--dx)*-1) calc(var(--dy)*-1)}}
 #aes .queue{interpolate-size:allow-keywords} /* so the width can glide between the song's name and a circle */
 #aes [data-near],#aes [data-near] .row{--ease:cubic-bezier(.22,1,.36,1);transition:width .5s var(--ease),padding .5s var(--ease),scale .5s var(--ease),transform .5s var(--ease),opacity .35s,box-shadow .25s}

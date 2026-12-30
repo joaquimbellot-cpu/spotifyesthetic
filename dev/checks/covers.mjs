@@ -379,4 +379,24 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors fetching ahead', errors, [])
     await close()
   },
+  // The songs and the line drifting behind the Library's dark sheet wait until it closes.
+  async coveredrest() {
+    const { page, errors, close } = await open({ songMs: 200000, position: 10000, settings: { mode: 'aes', video: false } })
+    await ready(page)
+    // a chill song's line drifts too
+    await page.locator('.vibetag > button').first().click({ force: true })
+    await page.locator('.vibetag').getByRole('button', { name: /Chill/ }).click({ force: true })
+    const drifting = () => page.evaluate(() => {
+      const all = document.querySelector('.view').getAnimations({ subtree: true }).filter((a) => a.animationName === 'drift' || a.animationName === 'vDrift')
+      return ['drift', 'vDrift'].map((n) => all.some((a) => a.animationName === n && a.playState === 'running'))
+    })
+    const both = () => until(page, () => ['drift', 'vDrift'].every((n) => document.getAnimations().some((a) => a.animationName === n && a.playState === 'running')))
+    is('the side songs and a chill line drift', await both())
+    await page.keyboard.press('l'); await page.waitForSelector('.lib'); await sleep(200)
+    is('they hold still behind the open Library', await drifting(), [false, false])
+    await page.keyboard.press('Escape'); await page.waitForSelector('.lib', { state: 'detached' })
+    is('and drift again once it is closed', await both())
+    is('no errors opening and closing it', errors, [])
+    await close()
+  },
 })
