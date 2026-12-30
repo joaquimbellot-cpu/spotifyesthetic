@@ -9,13 +9,22 @@ const FADE = 900
 export function ColourBg({ src, tint, onTone }) {
   const ref = useRef(null)
   const shown = useRef(null)
+  const picked = useRef(tint)
+  const repaint = useRef(null) // set while the cover takes its colour from the picked one
+  // (above the other one, so a new cover is never painted with the colour before)
+  useEffect(() => { picked.current = tint; repaint.current?.() }, [tint])
   useEffect(() => {
-    let live = true, raf = 0
+    let live = true, raf = 0, again = 0
     const cx = ref.current.getContext('2d')
     const show = (dots) => {
       if (!live) return
       cancelAnimationFrame(raf) // the cover may arrive while the no-colour one is still fading in
-      const { data, ...tone } = backdrop(dots, tint)
+      cancelAnimationFrame(again)
+      again = 0
+      const { data, ...tone } = backdrop(dots, picked.current)
+      // A cover with colour of its own looks the same whatever is picked. One without
+      // is painted again from the same dots, at most once a frame.
+      repaint.current = tone.own ? null : () => { again ||= requestAnimationFrame(() => show(dots)) }
       onTone(tone)
       // From the last song's colours to this one's, also when that was still on its way.
       const img = new ImageData(W, H), from = shown.current?.slice()
@@ -40,7 +49,8 @@ export function ColourBg({ src, tint, onTone }) {
         show(c.getImageData(0, 0, N, N).data)
       } catch { show(null) }
     }, () => show(null))
-    return () => { live = false; stop(); cancelAnimationFrame(raf) } // a slow cover must not replace the one after it
-  }, [src, tint, onTone])
+    // a slow cover must not replace the one after it
+    return () => { live = false; repaint.current = null; stop(); cancelAnimationFrame(raf); cancelAnimationFrame(again) }
+  }, [src, onTone])
   return <canvas ref={ref} className="cbg" width={W} height={H} aria-hidden="true" />
 }

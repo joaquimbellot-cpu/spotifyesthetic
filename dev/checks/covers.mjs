@@ -318,4 +318,40 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('the background comes out dot for dot as designed', covers.map(print), dots)
     is('whatever cover came before', [2, 0, 1, 1].map((i) => print(covers[i])), [2, 0, 1, 1].map((i) => dots[i]))
   },
+
+  // Dragging the clock colour picker leaves a cover with colour alone; one without is
+  // painted in the picked colour, without being read again.
+  async pickedcolour() {
+    const { page, ctx, errors, close } = await open({ settings: { video: false, clockSong: false }, songMs: 600000 })
+    await ctx.route(/i\.scdn\.co\/image\/1-/, (r) => r.fulfill({ contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#050505"/></svg>' }))
+    await page.reload(); await ready(page)
+    await page.evaluate(() => {
+      window.reads = 0
+      const get = CanvasRenderingContext2D.prototype.getImageData
+      CanvasRenderingContext2D.prototype.getImageData = function (...a) { if (a[2] === 12) window.reads++; return get.apply(this, a) }
+    })
+    const reads = () => page.evaluate(() => window.reads)
+    const picture = () => page.evaluate(() => { const c = document.querySelector('.cbg'); return [...c.getContext('2d').getImageData(0, 0, c.width, c.height).data].join() })
+    const drag = () => page.evaluate(async () => {
+      const el = document.querySelector('input[type=color]'), set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      for (const c of ['#20c040', '#c04020', '#e0e030', '#123456', '#ff6b9a']) { set.call(el, c); el.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(requestAnimationFrame) }
+    })
+    const skip = (d) => page.evaluate((d) => window.fake.skip(d), d)
+    await page.getByLabel('Style').click(); await sleep(1200)
+    const first = await picture()
+    await drag(); await sleep(1100)
+    is('picking a colour does not read a colourful cover again', await reads(), 0)
+    is('or change its background', await picture() === first)
+    await skip(1); await sleep(1400)
+    const read = await reads()
+    await drag(); await sleep(1200)
+    const black = Uint8ClampedArray.from({ length: N * N * 4 }, (_, i) => (i % 4 === 3 ? 255 : 5))
+    is('a black cover takes the colour picked last', await picture() === backdrop(black, '#ff6b9a').data.join())
+    is('without being read again', await reads(), read)
+    await skip(-1); await sleep(350)
+    await drag(); await sleep(1400)
+    is('a colour picked while the background fades lets the fade finish', await picture() === first)
+    is('no errors picking colours', errors, [])
+    await close()
+  },
 })
