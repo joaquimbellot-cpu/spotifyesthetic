@@ -236,6 +236,9 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('on the flat black, the colour is laid over them instead', await how(), [false, true])
     await pick('Album cover')
     is('over the album cover the mask is back at once', await how(), [true, false])
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await pick('Black')
+    is('with less motion asked for, the black is laid over them and the mask goes at once', await how(), [false, true])
     is('no errors on Messages', errors, [])
     await close()
   },
