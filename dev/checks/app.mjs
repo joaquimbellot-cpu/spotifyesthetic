@@ -396,6 +396,83 @@ export default ({ open, sleep, is, until, ready }) => ({
     is('no errors around the login', errors.filter((e) => !/Not logged in/.test(e)), [])
     await close()
   },
+  // Playlists changed in Spotify while the app is open: they are asked for again
+  // when you come back to it, at most every few minutes.
+  async playlistsAgain() {
+    const { page, errors, close } = await open({ settings: { playlist: 'p0' } })
+    // `window.desk` stands in for the desktop app's word that the window is back.
+    await page.addInitScript(() => {
+      const now = Date.now
+      window.later = 0
+      Date.now = () => now() + window.later
+      if (sessionStorage.desk) { const told = []; window.desk = (v) => told.forEach((f) => f(v)); window.desktop = { onVisibility: (f) => { told.push(f); return () => {} } } }
+      window.seen = []
+      new MutationObserver(() => {
+        const l = document.querySelector('.list'), is = l && (l.innerText.includes('Loading') ? 'Loading' : l.querySelectorAll('.row').length)
+        if (is !== null && is !== window.seen.at(-1)) window.seen.push(is)
+      }).observe(document, { childList: true, subtree: true })
+    })
+    await page.reload(); await ready(page)
+    const asked = () => page.evaluate(() => window.fake.calls.filter((c) => c.path === '/me/playlists').length)
+    const rows = (n) => until(page, (n) => document.querySelectorAll('.list .row').length === n, n, 4000)
+    const pill = (name) => page.locator('.pls button', { hasText: name })
+    const minutes = (n) => page.evaluate((n) => { window.later += n * 60e3 }, n)
+    // (the two ways a browser tells that you are back)
+    const back = (how = 'focus') => page.evaluate((how) => (how === 'focus' ? window : document).dispatchEvent(new Event(how)), how)
+    const change = (i, n) => page.evaluate(([i, n]) => { Object.assign(window.fake.playlists[i], { n, snapshot_id: `n${n}` }) }, [i, n])
+    const add = (id, name) => page.evaluate(([id, name]) => { window.fake.playlists.push({ id, uri: `spotify:playlist:${id}`, name, snapshot_id: id, images: [], owner: { id: 'me' }, items: { total: 3 }, n: 3, first: 0 }) }, [id, name])
+    await rows(12)
+
+    await change(0, 14); await add('p8', 'Made on the phone')
+    await back(); await back('visibilitychange'); await sleep(300)
+    is('just after they were loaded, coming back asks nothing', [await asked(), await page.locator('.list .row').count()], [1, 12])
+    await minutes(3); await page.evaluate(() => { window.seen = [] }); await back()
+    is('minutes later the open playlist shows the songs added elsewhere', await rows(14))
+    is('without an empty list or “Loading songs…” on the way', await page.evaluate(() => window.seen), (s) => s.every((n) => n === 12 || n === 14))
+    is('and a new playlist is in the bar', await pill('Made on the phone').count(), 1)
+
+    await sleep(200)
+    await page.evaluate(() => {
+      window.drawn = 0
+      const o = new MutationObserver((m) => { window.drawn += m.length })
+      for (const x of ['.pls', '.list']) o.observe(document.querySelector(x), { childList: true, subtree: true, characterData: true })
+    })
+    await minutes(3); await back('visibilitychange'); await sleep(400)
+    is('when nothing changed, nothing is redrawn', [await asked(), await page.evaluate(() => window.drawn)], [3, 0])
+
+    // Without leaving the app: picking a playlist looks again too.
+    await change(0, 15); await minutes(3)
+    await pill('Morning coffee').click(); await rows(60); await sleep(300)
+    await pill('Late night drive').click()
+    is('a playlist opened again has what was added meanwhile', await rows(15))
+
+    await add('p9', 'Newest'); await minutes(3); await page.keyboard.press('l')
+    is('opening the library shows a playlist made meanwhile', await until(page, () => document.querySelector('.tileopen[title="Newest"]'), null, 4000))
+    await page.keyboard.press('Escape')
+
+    // A list Spotify doesn't share, which changes all the same (its own mixes do).
+    await page.evaluate(() => { window.fake.respond = (u) => (/p7.items/.test(u.pathname) ? new Response('{}', { status: 403 }) : undefined) })
+    await pill('Followed mix').click(); await until(page, () => document.querySelector('.blocked'))
+    await change(7, 19); await minutes(3); await page.evaluate(() => { window.seen = [] }); await back()
+    const times = () => page.evaluate(() => window.fake.calls.filter((c) => c.path === '/playlists/p7/items').length)
+    await until(page, () => window.fake.calls.filter((c) => c.path === '/playlists/p7/items').length === 2, null, 4000); await sleep(300)
+    is('a list Spotify doesn’t share keeps saying so while asked again', [await times(), await page.evaluate(() => window.seen.includes('Loading')), await page.locator('.blocked').count()], [2, false, 1])
+
+    await page.evaluate(() => { window.fake.playlists.splice(7, 1); window.fake.offline = true })
+    await minutes(3); await back(); await sleep(300)
+    is('without a network the playlists stay', await pill('Followed mix').count(), 1)
+    await page.evaluate(() => { window.fake.offline = false }); await back()
+    is('and the next look asks again, where a deleted one makes way for the first', await until(page, () => document.querySelector('.pls button.on')?.textContent === 'Late night drive', null, 4000))
+    is('no errors when the playlists are asked again', errors.filter((e) => !/status of 403|Failed to fetch/.test(e)), [])
+
+    await page.evaluate(() => { sessionStorage.desk = '1' }); await page.reload(); await ready(page)
+    const before = await asked()
+    await add('p10', 'For the desktop'); await minutes(3); await page.evaluate(() => window.desk(false)); await sleep(300)
+    is('the desktop app asks nothing when the window is put away', await asked(), before)
+    await page.evaluate(() => window.desk(true))
+    is('and looks again when it is back', await until(page, () => document.querySelector('.pls').textContent.includes('For the desktop'), null, 4000))
+    await close()
+  },
   // A long list from last time doesn't hold up the song and the player.
   async nextStartLong() {
     const { page, errors, close } = await open({ settings: { playlist: 'p2' } })

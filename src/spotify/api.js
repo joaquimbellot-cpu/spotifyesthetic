@@ -56,8 +56,8 @@ export async function getMyPlaylists() {
     if (!page.next) break
     offset += 50
   }
-  // The songs from last time are the right ones if theirs hasn't changed.
-  for (const x of out) { const l = lists.get(x.id); if (l?.version === x.snapshot_id) l.old = false }
+  // The songs known already are the right ones if theirs hasn't changed.
+  for (const x of out) { const l = lists.get(x.id); if (l) l.old = l.version !== x.snapshot_id }
   return out
 }
 
@@ -96,8 +96,8 @@ async function allSongs(path, pick, { max = 1000, onPart, known } = {}) {
 
 // The songs of a playlist. Spotify answers 403 or 404 for the ones it won't
 // share (its own mixes, for example); those can still be played whole.
-// Remembered while the app is open, until the playlist changes. `old`: from the
-// last time the app was open, and Spotify hasn't said yet whether it changed.
+// Remembered while the app is open, until the playlist changes. `old`: it has
+// changed, or is from the last time and Spotify hasn't said yet whether it did.
 const lists = new Map() // playlist id -> { version, songs, old }
 export async function getPlaylistTracks(id, { version, onPart } = {}) {
   const hit = lists.get(id)

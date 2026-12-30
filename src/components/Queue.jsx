@@ -54,12 +54,12 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
     const setTracks = (songs) => setList({ id: pl.id, songs })
     const { list, blocked } = now.current
     const old = (list.id === pl.id && !blocked && list.songs) || knownSongs(pl.id)
-    setTracks(old)
-    setBlocked(false)
-    const onPart = (t) => live && !old?.length && setTracks(t)
+    // (a list Spotify didn't share keeps saying so while it is asked again)
+    if (list.id !== pl.id || !blocked) { setTracks(old); setBlocked(false) }
+    const onPart = (t) => { if (live && !old?.length) { setTracks(t); setBlocked(false) } }
     const load = pl.liked ? getLiked({ onPart }) : getPlaylistTracks(pl.id, { version: pl.snapshot_id, onPart })
     load
-      .then((t) => { if (live) { setTracks(t); keepList(pl.id) } })
+      .then((t) => { if (live) { setTracks(t); setBlocked(false); keepList(pl.id) } })
       .catch((e) => {
         if (!live) return
         // No network, or Spotify is only busy and there are songs to show meanwhile: try again.

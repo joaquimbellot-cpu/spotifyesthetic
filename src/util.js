@@ -80,6 +80,19 @@ export function useWindowShown(after = 15000) {
   return shown
 }
 
+// Calls `back` (which must stay the same function) each time the window is shown
+// or gets the focus again. The desktop app tells; its page can't see this itself.
+export function useComeBack(back) {
+  useEffect(() => {
+    const desk = window.desktop?.onVisibility
+    if (desk) return desk((shown) => { if (shown) back() })
+    const look = () => { if (document.visibilityState === 'visible') back() }
+    window.addEventListener('focus', look)
+    document.addEventListener('visibilitychange', look)
+    return () => { window.removeEventListener('focus', look); document.removeEventListener('visibilitychange', look) }
+  }, [back])
+}
+
 // Average colour of an image, used to tint the glow and accents.
 export function useAccent(url, fallback = '#c6ff3a') {
   const [c, setC] = useState(fallback)

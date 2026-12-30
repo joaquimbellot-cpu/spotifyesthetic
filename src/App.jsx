@@ -3,7 +3,7 @@ import { getToken, handleCallback, isLoggedIn, logout } from './spotify/auth.js'
 import { forgetLists, getLiked, getMe, getMyPlaylists, isSaved, recallLists, save, unsave } from './spotify/api.js'
 import { keepPlaylists, keptPlaylists } from './kept.js'
 import { IN_APP_FAILED, usePlayer } from './spotify/usePlayer.js'
-import { songsAround, useAccent, useLoad, useStored, useWindowShown } from './util.js'
+import { songsAround, useAccent, useComeBack, useLoad, useStored, useWindowShown } from './util.js'
 import { Login } from './components/Login.jsx'
 import { Aesthetic } from './components/Aesthetic.jsx'
 import { Focus } from './components/Focus.jsx'
@@ -30,6 +30,7 @@ const TIMING = ['lyricsDelay', 'videoOffset']
 
 const NONE = [] // the playlists haven't loaded yet
 const likedFirst = () => getLiked().then((l) => songsAround(l))
+const LISTS_AGAIN = 2 * 60e3 // at most this often are the playlists asked for again
 const NOT_ALLOWED = "Spotify says you're not allowed. Ask the person who shared the app to add your Spotify email in their Spotify developer dashboard."
 
 export default function App() {
@@ -112,13 +113,29 @@ function Player({ onLogout }) {
       throw e
     }
   })
-  useLoad(async (live) => {
-    const all = await getMyPlaylists()
-    if (!live()) return
+  const listsAsked = useRef(Infinity) // (not again before they have loaded once: useLoad sees to that)
+  const takePlaylists = (all) => {
     const pls = keepPlaylists(all)
     setPlaylists(pls)
     setSet((s) => (s.playlist && (s.playlist === LIKED.id || pls.some((x) => x.id === s.playlist)) ? s : { ...s, playlist: barPlaylists(pls, s.barOrder, s.barHidden)[0]?.id || pls[0]?.id || null }))
+  }
+  useLoad(async (live) => {
+    const all = await getMyPlaylists()
+    if (!live()) return
+    listsAsked.current = Date.now()
+    takePlaylists(all)
   })
+  // Playlists get changed in Spotify while this app stays open for days: they are
+  // asked for again when you come back to it, open the library or pick one.
+  const lookAgain = useCallback(() => {
+    const before = listsAsked.current
+    if (Date.now() - before < LISTS_AGAIN) return
+    listsAsked.current = Date.now()
+    getMyPlaylists().then((all) => { if (isLoggedIn()) takePlaylists(all) })
+      .catch((e) => { if (!e.status) listsAsked.current = before }) // no network: the next time will do
+  }, [])
+  useComeBack(lookAgain)
+  useEffect(lookAgain, [showLib, set.playlist])
 
   useEffect(() => {
     setLiked(false)
