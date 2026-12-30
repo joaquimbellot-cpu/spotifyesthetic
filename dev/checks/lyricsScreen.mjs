@@ -190,4 +190,19 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
       painted('the Aesthetic background, minimised at the time', { mode: 'aes' }, { minimized: true }),
     ])
   },
+  // Tunnel: words that have sunk away become one picture per group, not one each,
+  // which costs an extra pass in every frame. The words being sung keep their own.
+  async lyricsTunnelSunk() {
+    const { page, errors, close } = await open({ paused: true, position: 1400, settings: { mode: 'lyr', lyStyle: 'deep', video: false } })
+    await page.waitForSelector('#lyr .ls-deep .wd', { state: 'attached' })
+    const go = async (ms) => { await page.evaluate((x) => { window.fake.setPos(x); window.fake.emit() }, ms); await sleep(800) }
+    // For each group: whether it is one that hits, whether it is one picture, and what each word keeps to itself.
+    const look = () => page.evaluate(() => [...document.querySelectorAll('.lystage .grp')].map((g) => ({ hit: g.matches('.hit'), own: getComputedStyle(g).willChange, words: [...g.querySelectorAll('.wd')].map((w) => `${getComputedStyle(w).willChange} ${w.getAnimations().length}`) })))
+    await go(4600); await go(7600); await go(8800)
+    const got = await look(), sunk = got.slice(0, -1).filter((g) => !g.hit)
+    is('Tunnel: words that have sunk are drawn as one picture', [sunk.length > 1, [...new Set(sunk.map((g) => g.own))], [...new Set(sunk.flatMap((g) => g.words))]], [true, ['transform'], ['auto 0']])
+    is('the words being sung keep their own', [...new Set(got.at(-1).words.map((w) => w.split(' ')[0]))], ['transform'])
+    is('no errors as words sink in Tunnel', errors, [])
+    await close()
+  },
 })

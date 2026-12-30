@@ -212,11 +212,12 @@
 .ls-deep{--own:"Big Shoulders Display";--ownw:700}
 .ls-deep .frame:has(.wd){display:block;perspective:calc(var(--u) * 60);inset:0}
 .ls-deep .grp{position:absolute;left:50%;top:50%;max-width:none;white-space:nowrap;font-family:var(--font,"Big Shoulders Display"),Impact,sans-serif;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,uppercase);line-height:1;text-align:center;font-size:min(calc(var(--u) * var(--top,11)),calc(80cqw / var(--n) / var(--wide,.5)));transition:transform .7s cubic-bezier(.12,.7,.2,1),opacity .3s ease-out}
-/* will-change: drawn once at its own size, not at the size it comes in from (that took 70 MB) */
-.ls-deep .wd,.ls-deep .hit em{will-change:transform}
+/* will-change: drawn once at its own size, not at the size it comes in from (that took 70 MB).
+   Words that have sunk go back to being one picture: separate ones cost an extra pass in every frame */
+.ls-deep .grp,.ls-deep .grp:last-child .wd,.ls-deep .hit .wd,.ls-deep .hit em{will-change:transform}
 /* the words that are next are there already, faintly: one picture for all of them */
-.ls-deep .wd{opacity:.17;animation:lsIn .3s ease-out both}
-.ls-deep .wd.on{animation:lsFly .32s cubic-bezier(.2,.7,.25,1) both}
+.ls-deep .wd{opacity:.17;animation:lsIn .3s ease-out backwards}
+.ls-deep .wd.on{animation:lsFly .32s cubic-bezier(.2,.7,.25,1) backwards}
 .ls-deep.quiet .grp{opacity:0!important}
 @keyframes lsFly{from{opacity:.17;transform:scale(1.1)}}
 /* a line that comes in as a whole: a few rows, its strong words in colour */
