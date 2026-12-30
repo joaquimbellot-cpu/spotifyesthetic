@@ -151,8 +151,10 @@ function handle(req, res, url) {
   if (!url.pathname.startsWith('/topbar/')) return false
   // Only the top-bar button knows the token. Web pages can't send this header
   // to us (it would need permission we never give), so they can't press play.
-  const given = String(req.headers['x-topbar-token'] || '')
-  if (given.length !== token.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(token))) {
+  // Compare bytes: a header with characters above ASCII has more bytes than characters.
+  const given = Buffer.from(String(req.headers['x-topbar-token'] || ''))
+  const want = Buffer.from(token)
+  if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
     send(res, 403, { error: 'forbidden' })
     return true
   }

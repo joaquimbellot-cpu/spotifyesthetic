@@ -1,7 +1,10 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
 import { EventEmitter } from 'node:events'
-import { readFileSync, stat } from 'node:fs'
+import { execFile } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs, { readFileSync, stat } from 'node:fs'
 import http from 'node:http'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -68,7 +71,40 @@ async function serveApp() {
   return { get, threw, stop: () => server.close() }
 }
 
+// The top-bar hub (topbar.cjs) with stand-ins for Electron and for its settings file.
+// It is started as on Windows, so it writes that file but touches no real folder.
+function loadTopbar() {
+  const file = fileURLToPath(new URL('../../desktop/electron/topbar.cjs', import.meta.url))
+  let saved = ''
+  const fakeFs = { ...fs, mkdirSync() {}, chmodSync() {}, writeFileSync: (f, data) => { saved = data } }
+  const fakes = {
+    electron: { app: {}, ipcMain: { on() {}, handle() {} }, net: {}, Notification: { isSupported: () => false } },
+    'node:fs': fakeFs, 'node:path': path, 'node:os': os, 'node:crypto': crypto, 'node:child_process': { execFile },
+  }
+  const mod = { exports: {} }
+  new Function('require', 'module', 'exports', '__dirname', 'process', 'console', readFileSync(file, 'utf8'))(
+    (id) => fakes[id], mod, mod.exports, path.dirname(file), { platform: 'win32', env: { AP_NO_TOPBAR: '1' } }, console)
+  mod.exports.start({ port: 1, window: () => null, show() {} })
+  return { handle: mod.exports.handle, token: JSON.parse(saved).token }
+}
+
+// Sends one request to the top-bar hub and says what came back, or what it threw.
+function topbarRequest(handle, headers) {
+  const res = { writeHead(code) { this.code = code }, end() {} }
+  const req = { method: 'GET', headers, on() {} }
+  try { handle(req, res, new URL('http://127.0.0.1/topbar/state')); return res.code }
+  catch (e) { return `threw ${e.name}` }
+}
+
 export default ({ open, sleep, is, until, ready, apiCalls }) => ({
+  // A token header with characters above ASCII has more bytes than the token
+  // has characters; that must be refused, not thrown in the main process.
+  desktopTopbarToken: async () => {
+    const { handle, token } = loadTopbar()
+    is('desktop app: a top-bar token of 48 non-ASCII characters is refused', topbarRequest(handle, { 'x-topbar-token': 'é'.repeat(48) }), 403)
+    is('desktop app: a top-bar token of 96 non-ASCII characters is refused', topbarRequest(handle, { 'x-topbar-token': 'é'.repeat(96) }), 403)
+    is('desktop app: the real top-bar token is still accepted', topbarRequest(handle, { 'x-topbar-token': token }), 200)
+  },
   // Any program on the computer can ask the app's own web server for anything.
   desktopBadRequests: async () => {
     const { get, threw, stop } = await serveApp()
