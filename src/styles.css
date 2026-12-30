@@ -476,7 +476,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;heigh
 .fnow .ctl{color:#aab0bd}
 .fnow .ctl .pp{background:#22252e;color:#fff}
 .fline{grid-column:1/-1;height:2px;background:#1d2028;border-radius:2px;overflow:hidden}
-.fline i{display:block;height:100%;background:#5d6372}
+.fline i{display:block;height:100%;background:#5d6372;transform-origin:0 0}
 /* focus: playlist on the side; the timer stays centred */
 #foc.withlist{grid-template-columns:minmax(0,300px) minmax(0,1fr) minmax(0,300px);column-gap:24px}
 #foc.withlist .ftop,#foc.withlist .fnow{grid-column:1/-1}

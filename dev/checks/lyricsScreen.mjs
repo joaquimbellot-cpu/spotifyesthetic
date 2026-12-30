@@ -27,6 +27,46 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
       await close()
     }
   },
+  // The Neon light is worked out once and put on all four sides, so the sides
+  // hold the same picture and the strip is not computed again for each one.
+  async neonLightPaintedOnce() {
+    const { page, errors, close } = await open({ paused: true, position: 1100, settings: { mode: 'lyr', lyStyle: 'neon', video: false } })
+    await page.waitForSelector('.edge canvas', { state: 'attached' })
+    await page.addInitScript({ content: `(() => { const P = CanvasRenderingContext2D.prototype, cI = P.createImageData, pI = P.putImageData; window.__puts = 0; window.__makes = 0
+      P.createImageData = function (...a) { window.__makes++; return cI.apply(this, a) }; P.putImageData = function (...a) { window.__puts++; return pI.apply(this, a) } })()` })
+    await page.reload()
+    await page.waitForSelector('.edge canvas', { state: 'attached' })
+    await sleep(300)
+    const r = await page.evaluate(() => ({ makes: window.__makes, puts: window.__puts, same: new Set([...document.querySelectorAll('.edge canvas')].map((c) => c.toDataURL())).size }))
+    is('the Neon light is worked out once for its four sides', r.makes * 4 <= r.puts, true)
+    is('the four sides of the Neon light show the same picture', r.same, 1)
+    is('no errors with the Neon light', errors, [])
+    await close()
+  },
+  // A new line of Constellation reads all its sizes first and then draws the
+  // lines between its stars, and it is measured again only when its box changes.
+  async constellationLinesMeasuredOnce() {
+    const lines = ['We walk along the river and we never look back', 'The table and the chair by the window tonight', 'Nothing on the wall']
+    const { page, ctx, errors, close } = await open({ lines, paused: true, position: 1100, settings: { mode: 'lyr', lyStyle: 'stars', video: false, lyBg: 'colour' } })
+    await page.waitForSelector('#lyr .ls .wd.on', { state: 'attached' })
+    const cdp = await ctx.newCDPSession(page)
+    await cdp.send('Performance.enable')
+    const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'LayoutCount').value
+    const joins = () => page.evaluate(() => [...document.querySelectorAll('.ls .sky:not(.out) .ln')].map((l) => l.getAttribute('style')).join())
+    await sleep(1500)
+    const before = await layouts()
+    await page.evaluate(() => { window.fake.setPos(4500); window.fake.emit() })
+    await sleep(900) // the old line has gone by then
+    is('a new line with many joined stars is laid out only a few times', await layouts() - before, (n) => n <= 4)
+    const wide = await joins()
+    await page.setViewportSize({ width: 800, height: 700 })
+    await until(page, (was) => [...document.querySelectorAll('.ls .sky .ln')].map((l) => l.getAttribute('style')).join() !== was, wide)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await until(page, (was) => [...document.querySelectorAll('.ls .sky .ln')].map((l) => l.getAttribute('style')).join() === was, wide)
+    is('its lines follow the window to a new size and back', await joins(), wide)
+    is('no errors in the sky', errors, [])
+    await close()
+  },
   // Only the line being sung is in a layer of its own, so a word's colour fade
   // repaints that line and not the whole wall of lyrics.
   async wallCurrentLineLayer() {
@@ -422,6 +462,26 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     await click('Reset timer')
     is('with reduced motion the ring does not glide', (await watch(600)).glides, [])
     is('no errors on the focus ring', errors, [])
+    await close()
+  },
+  // The thin line under the song on Focus moves along without laying the page out.
+  async focusSongLine() {
+    const { page, ctx, errors, close } = await open({ position: 45000, songMs: 90000, settings: { mode: 'foc', focusClock: false } })
+    await page.waitForSelector('.fline i', { state: 'attached' })
+    await page.waitForFunction(() => window.fake.st.listed)
+    await sleep(1500)
+    // (how much of the line is drawn, how much of the song has played)
+    const at = () => page.evaluate(() => [document.querySelector('.fline i').getBoundingClientRect().width / document.querySelector('.fline').getBoundingClientRect().width, window.fake.position() / 90000])
+    const cdp = await ctx.newCDPSession(page)
+    await cdp.send('Performance.enable')
+    const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'LayoutCount').value
+    const one = await at(), before = await layouts()
+    await sleep(2500)
+    const laid = (await layouts()) - before, two = await at()
+    is('the song line is as long as the song has got', [one, two].map(([line, song]) => Math.abs(line - song) < 0.02), [true, true])
+    is('and it grows as the song plays', two[0] - one[0] > 0.01)
+    is('without laying the page out', laid, 0)
+    is('no errors on the song line', errors, [])
     await close()
   },
 })
