@@ -22,7 +22,9 @@ const is = (name, got, want = true) => {
 }
 const apiCalls = (page, method, path = '') => page.evaluate(([m, p]) => window.fake.calls.filter((c) => c.host === 'api.spotify.com' && c.method === m && c.path.startsWith(p)).length, [method, path])
 const until = (page, fn, arg, timeout = 12000) => page.waitForFunction(fn, arg, { timeout, polling: 50 }).then(() => true, () => false)
-const ready = (page) => until(page, () => window.fake.st.listed && document.querySelector('.list .row'))
+// For a wait that the next steps need: if it never comes true, the group fails.
+const must = async (page, fn, arg, timeout) => { if (!(await until(page, fn, arg, timeout))) throw new Error(`waited in vain for ${fn}`) }
+const ready = (page, timeout) => must(page, () => window.fake.st.listed && document.querySelector('.list .row'), null, timeout)
 // Runs jobs a few at a time: every one of them opens a browser.
 const few = async (n, jobs) => { const list = [...jobs]; await Promise.all(Array.from({ length: n }, async () => { while (list.length) await list.shift()() })) }
 const drag = async (page, box, from, to) => {
@@ -252,19 +254,21 @@ const CHECKS = {
     is('they grow back when the mouse goes to the edge of the screen', await big())
     await sleep(800)
     is('and hold still while you choose', await page.evaluate(() => document.querySelector('.queue .list').getAnimations({ subtree: true }).length), 0)
-    await page.mouse.move(720, 700); await small(); await sleep(900)
+    // (in steps, across the list: that is how they notice that the mouse has left)
+    await page.mouse.move(720, 700, { steps: 10 }); await must(page, () => document.querySelector('.queue.small')); await sleep(900)
     const pick = (await seen())[5]
-    await page.mouse.move(pick.x, pick.y); await page.mouse.down(); await page.mouse.up()
+    // Clicked while still small: a mouse moved there first would make them big.
+    await page.locator('.queue .row', { hasText: pick.name }).dispatchEvent('click'); await page.mouse.move(pick.x, pick.y)
     is('clicking a small cover plays that song', await until(page, (n) => document.querySelector('.card b').textContent === n, pick.name, 3000))
     await sleep(2200)
     is('the list stays big while the mouse is on it', await page.locator('.queue.small').count(), 0)
     // Somewhere else in a long list: it stays there, until the next song.
-    await page.getByRole('button', { name: 'Everything I like' }).click(); await until(page, () => document.querySelectorAll('.list .row').length === 500)
+    await page.getByRole('button', { name: 'Everything I like' }).click(); await must(page, () => document.querySelectorAll('.list .row').length === 500)
     await page.mouse.move(150, 500); await page.mouse.wheel(0, 9000); await sleep(500)
     const place = () => page.evaluate(() => Math.round(document.querySelector('.queue .list').scrollTop))
     const at = await place()
     is('only the songs on the screen are set to float', await page.locator('.queue [data-near]').count(), (n) => n > 5 && n < 16)
-    await page.mouse.move(720, 700); await small(); await sleep(900)
+    await page.mouse.move(720, 700); await must(page, () => document.querySelector('.queue.small')); await sleep(900)
     is('scrolled away from the playing song: the list stays where you were', [await place(), (await seen()).length], [at, 7])
     is('and only what you see moves', await page.evaluate(() => document.querySelector('.queue .list').getAnimations({ subtree: true }).filter((a) => a.animationName === 'drift').length), 7)
     // The keyboard.
@@ -370,7 +374,7 @@ const CHECKS = {
     // Nothing played yet, and Spotify has nothing to carry on with.
     const idle = await open({ liked: 130, playing: false, settings: { playlist: 'liked' } })
     await ready(idle.page)
-    await until(idle.page, () => document.querySelectorAll('.list .row').length === 130)
+    await must(idle.page, () => document.querySelectorAll('.list .row').length === 130)
     await idle.page.evaluate(() => { window.fake.respond = (u, m) => (u.pathname === '/v1/me/player' && m === 'PUT' ? new Response(JSON.stringify({ error: { status: 404, message: 'Device not found' } }), { status: 404, headers: { 'content-type': 'application/json' } }) : null) })
     await idle.page.keyboard.press('Space')
     is('play starts Liked Songs when nothing was playing', await until(idle.page, () => window.fake.st.uris.length === 100 && !window.fake.st.paused, null, 8000))
@@ -534,7 +538,7 @@ const CHECKS = {
         const { page, close } = await open({ context: 'spotify:playlist:p2', settings: { playlist: 'p0' } })
         await ready(page); await page.mouse.move(720, 700); await page.waitForSelector('.queue.small', { timeout: 12000 })
         const vis = (v) => page.evaluate((x) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange')) }, v)
-        await vis('hidden'); await until(page, () => document.querySelector('.view').hidden, null, 20000)
+        await vis('hidden'); await must(page, () => document.querySelector('.view').hidden, null, 20000)
         await page.evaluate(() => window.fake.skip(1)); await sleep(500); await vis('visible'); await sleep(900)
         is('and with music from somewhere else the small covers are still there', await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => +getComputedStyle(r).opacity > 0.05).length), 7)
         await close()
@@ -542,9 +546,9 @@ const CHECKS = {
       async () => {
         // Minimized for a while, and another song far down the list plays meanwhile.
         const { page, close } = await open({ context: 'spotify:playlist:p2', settings: { playlist: 'p2' } })
-        await until(page, () => document.querySelectorAll('.list .row').length === 500); await page.mouse.move(720, 700); await page.waitForSelector('.queue.small', { timeout: 12000 })
+        await must(page, () => document.querySelectorAll('.list .row').length === 500); await page.mouse.move(720, 700); await page.waitForSelector('.queue.small', { timeout: 12000 })
         const vis = (v) => page.evaluate((x) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange')) }, v)
-        await vis('hidden'); await until(page, () => document.querySelector('.view').hidden, null, 20000)
+        await vis('hidden'); await must(page, () => document.querySelector('.view').hidden, null, 20000)
         await page.evaluate(() => window.fake.start(window.fake.st.uris, 300, window.fake.st.context)); await sleep(800); await vis('visible'); await sleep(900)
         is('back from being minimized, the playing song is in sight', await page.evaluate(() => { const r = document.querySelector('.row.on').getBoundingClientRect(), l = document.querySelector('.list').getBoundingClientRect(); return r.top > l.top && r.bottom < l.bottom }))
         await close()
@@ -685,7 +689,7 @@ const CHECKS = {
   // The keyboard and the mouse on the lyrics screen.
   async lyricKeys() {
     const { page, errors, close } = await open({ position: 33300, latency: 600, settings: { mode: 'lyr', lyStyle: 'wall', video: false } })
-    await ready(page); await page.waitForSelector('#lyr .lr.now')
+    await must(page, () => window.fake.st.listed); await page.waitForSelector('#lyr .lr.now') // (no song list on this screen)
     const click = async (sel, x) => { const b = await page.locator(sel).boundingBox(); await page.mouse.click(b.x + b.width * x, b.y + b.height / 2) }
     const paused = () => page.evaluate(() => window.fake.st.paused)
     const panel = () => page.locator('.lypanel').count()
@@ -713,7 +717,7 @@ const CHECKS = {
     await sleep(900) // (until the wall has scrolled into place)
     const row = await page.locator('.lr.now + .lr').boundingBox()
     await page.mouse.move(row.x + 60, row.y + row.height / 2)
-    await until(page, () => document.querySelector('#lyr.idle'))
+    await must(page, () => document.querySelector('#lyr.idle'))
     const jumps = () => page.evaluate(() => window.fake.sdk.filter((x) => x === 'seek').length)
     const before = await jumps()
     await page.mouse.down(); await page.mouse.up(); await sleep(300)
@@ -728,28 +732,28 @@ const CHECKS = {
     is('holding the space bar only pauses', [await paused(), await saved() === was], [true, true])
     await page.keyboard.press(' '); await sleep(700)
     // A button reached with Tab is let go when it fades.
-    await page.keyboard.press('Tab'); await until(page, () => document.querySelector('#lyr.idle')); await page.keyboard.press(' '); await sleep(700)
+    await page.keyboard.press('Tab'); await must(page, () => document.querySelector('#lyr.idle')); await page.keyboard.press(' '); await sleep(700)
     is('once the buttons have faded the space bar pauses again', [await paused(), await panel()], [true, 0])
     await page.keyboard.press(' '); await sleep(700)
     // A finger wakes the buttons without pressing the one that was under it.
     const cdp = await page.context().newCDPSession(page)
     const tap = async (sel) => { const b = await page.locator(sel).boundingBox(); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] }); await sleep(60); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(700) }
     for (const sel of ['.lybar .like', '.lybar .prog input', '.lytop .x']) {
-      await until(page, () => document.querySelector('#lyr.idle'))
+      await must(page, () => document.querySelector('#lyr.idle'))
       const n = await jumps(); await tap(sel)
       is(`a tap on the hidden ${sel} only wakes the buttons`, [await paused(), await jumps() - n, await page.locator('#lyr:not(.idle)').count()], [false, 0, 1])
     }
     // The three bubbles that stay work at the first tap.
-    await until(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep .pp')
+    await must(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep .pp')
     is('a tap on the pause bubble pauses at once', await paused())
-    await tap('.lykeep .pp'); await until(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep button:last-child')
+    await tap('.lykeep .pp'); await must(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep button:last-child')
     is('and one on the skip bubble skips', [await paused(), await page.evaluate(() => window.fake.st.i)], [false, 1])
-    await until(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep button:first-child'); await sleep(700)
+    await must(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep button:first-child'); await sleep(700)
     is('and one on the back bubble goes back', await page.evaluate(() => window.fake.st.i), 0)
     // The title of the next song stays put while its lyrics come in.
     await page.keyboard.press('s'); await page.getByRole('button', { name: 'Edit', exact: true }).click(); await page.keyboard.press('s')
     await page.evaluate(() => { window.fake.sdk.length = 0; const seen = new Set(); window.titles = seen; const t = setInterval(() => { const e = document.querySelector('.intro'); if (e?.innerText.includes('Night Swim')) seen.add(e); if (document.querySelector('.ls-edit .wd.on') && seen.size) clearInterval(t) }, 8) })
-    await page.keyboard.press('ArrowRight'); await until(page, () => window.titles.size && document.querySelector('.ls-edit .wd.on'))
+    await page.keyboard.press('ArrowRight'); await must(page, () => window.titles.size && document.querySelector('.ls-edit .wd.on'))
     is('a new song shows its title once', await page.evaluate(() => window.titles.size), 1)
     await page.mouse.move(300, 300); await page.getByRole('button', { name: 'Full screen' }).click()
     const full = () => page.evaluate(() => Boolean(document.fullscreenElement))
@@ -779,7 +783,7 @@ const CHECKS = {
     }
     is('the buttons never cover the clock', over, [])
     const calm = await open({ width: 800, height: 560, settings: { video: false } })
-    await ready(calm.page); await calm.page.evaluate(() => document.fonts.ready); await until(calm.page, () => !document.querySelector('.conn'))
+    await ready(calm.page); await calm.page.evaluate(() => document.fonts.ready); await must(calm.page, () => !document.querySelector('.conn'))
     is('and stay on one row in the smallest window', await calm.page.evaluate(() => document.querySelector('.tools').offsetHeight), (x) => x < 60)
     await calm.close()
     // Lines in two directions, as in plain text: the English part from left to right, the Hebrew one from right to left.
@@ -906,7 +910,7 @@ const CHECKS = {
       async () => {
         const { page, close } = await start({ load: 900, behind: 200 })
         await page.evaluate(() => { window.first = null; const n = document.querySelector('.ls'); const id = setInterval(() => { if (document.querySelector('.ls .wd.on') && window.fake.cur().endsWith('t1')) { window.first = [window.fake.st.loading, window.fake.position()]; clearInterval(id) } }, 8) })
-        await page.keyboard.press('ArrowRight'); await until(page, () => window.first)
+        await page.keyboard.press('ArrowRight'); await must(page, () => window.first)
         is('lyrics wait for a song that is still loading', await page.evaluate(() => window.first), ([loading, at]) => !loading && Math.abs(at - (1000 - EDIT)) < 90)
         is('and are on time after that', await litOff(page, 5000, EDIT), onTime)
         await close()
@@ -931,7 +935,7 @@ const CHECKS = {
           window.back = 0
           window.watch = () => { let top = 0; const id = setInterval(() => { const v = +document.querySelector('.prog input').value; if (v < top - 2) window.back++; top = Math.max(top, v) }, 20); setTimeout(() => clearInterval(id), 4000) }
         })
-        await until(page, () => window.asked)
+        await must(page, () => window.asked)
         await page.mouse.move(500, 500); await page.evaluate(() => { const i = document.querySelector('.prog input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, i.max * 0.6); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })) })
         await sleep(200); await page.evaluate(() => window.watch()); await sleep(4200)
         is('an old answer does not undo a seek', await page.evaluate(() => window.back), 0)
@@ -1050,7 +1054,7 @@ const CHECKS = {
         const row = [...cx.getImageData(0, 3, cv.width, 1).data].filter((_, k) => k % 4 === 3)
         return [far(at(0.5), want('--k')) < 40, far(at(0.25), want('--a')) < 40, Math.min(...row) > Math.max(...row) * 0.35]
       }), [true, true, true])
-      await page.keyboard.press(' '); await until(page, () => document.querySelector('.lystage .edge.still')); await sleep(1000)
+      await page.keyboard.press(' '); await must(page, () => document.querySelector('.lystage .edge.still')); await sleep(1000)
       const b = await at(); await sleep(400)
       is('it waits while the music is paused', await at(), b)
       is('no errors in Neon', errors, [])
@@ -1241,7 +1245,7 @@ const CHECKS = {
 
 // More groups live in dev/checks/, one file per part of the app. Each file gives a
 // function that takes the tools above and returns its groups, written like the ones here.
-const tools = { open, sleep, is, until, ready, apiCalls, few, drag, litOff }
+const tools = { open, sleep, is, until, must, ready, apiCalls, few, drag, litOff }
 const dir = new URL('checks/', import.meta.url)
 for (const file of readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort()) {
   for (const [name, group] of Object.entries((await import(new URL(file, dir))).default(tools))) {
