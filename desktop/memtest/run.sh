@@ -3,7 +3,7 @@
 # screen, xvfb-run). Builds nothing: run `npm run web` in desktop/ first.
 #   ./memtest/run.sh <tag> [MT_SONGS=30] [MT_SHOTS=1 for screenshots] [MT_DUMP=1 for a memory-infra trace]
 # Results: memtest/out/memory-<tag>.json, and a line per sample on the console.
-set -e
+set -e -o pipefail # so a failed run does not end with the success of grep
 HERE=$(cd "$(dirname "$0")" && pwd)
 MEDIA=$HERE/media
 if [ ! -f "$MEDIA/v1080.webm" ]; then
@@ -18,8 +18,11 @@ if [ ! -f "$MEDIA/v1080.webm" ]; then
     for s in 300 64; do ffmpeg -loglevel error -y -i "$MEDIA/art$i-640.jpg" -vf scale=$s:$s "$MEDIA/art$i-$s.jpg"; done
   done
 fi
-# A fresh profile each run, so nothing is cached from the last one.
-export HOME=$(mktemp -d)
+# A fresh profile each run, so nothing is cached from the last one. It is removed
+# at the end by its own name, never as $HOME, which could be the real one.
+PROFILE=$(mktemp -d)
+trap 'rm -rf "$PROFILE"' EXIT
+export HOME=$PROFILE
 export MT_TAG=${1:-run}
 ELECTRON=$HERE/../node_modules/electron/dist/electron
 RUN=( "$ELECTRON" "$HERE/run.cjs" )

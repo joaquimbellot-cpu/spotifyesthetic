@@ -99,7 +99,15 @@ const FAKE_SDK = `
   setTimeout(() => window.onSpotifyWebPlaybackSDKReady && window.onSpotifyWebPlaybackSDKReady(), 50)
 })()`
 
-const SDK_FRAME = `<!doctype html><audio autoplay loop src="https://sdk.scdn.co/embedded/a.webm"></audio>`
+// The real player starts Widevine, which runs in a process of its own, before any
+// song plays: ask for it here too, so the totals count that process.
+const SDK_FRAME = `<!doctype html><audio autoplay loop src="https://sdk.scdn.co/embedded/a.webm"></audio>
+<script>
+navigator.requestMediaKeySystemAccess('com.widevine.alpha', [{ initDataTypes: ['cenc'], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }] }])
+  .then((a) => a.createMediaKeys())
+  .then((keys) => { window.keys = keys }) // (held, or the process may end)
+  .catch((e) => console.log('[mt] no Widevine, so the totals miss its process: ' + e.message))
+</script>`
 
 // YouTube IFrame API stand-in: makes a real cross-site iframe (own process, like
 // YouTube's) that plays a VP9 video whose resolution is picked from the player's

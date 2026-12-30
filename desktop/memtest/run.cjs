@@ -12,6 +12,8 @@ const DIR = path.join(__dirname, 'out')
 fs.mkdirSync(DIR, { recursive: true })
 const OUT = process.env.MT_OUT || path.join(DIR, `memory-${process.env.MT_TAG || 'run'}.json`)
 const SONGS = +(process.env.MT_SONGS || 30)
+// (The app itself may take 30 s before its page loads: it waits that long for Widevine.)
+const WAIT_S = +(process.env.MT_WAIT_S || 60)
 const SETTINGS = JSON.parse(process.env.MT_SETTINGS || '{}')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -85,8 +87,13 @@ async function key(k) {
 
 app.whenReady().then(async () => {
   const rows = []
+  let code = 0
   try {
-    while (!injected) await sleep(200)
+    const giveUp = Date.now() + WAIT_S * 1000
+    while (!injected) {
+      if (Date.now() > giveUp) throw new Error(`the app page did not load within ${WAIT_S} s`)
+      await sleep(200)
+    }
     await sleep(3000)
     const start = Date.now()
     await sleep(Math.max(0, fakes.T0 + fakes.SONG_MS * 2 - Date.now()))
@@ -115,9 +122,10 @@ app.whenReady().then(async () => {
     void start
   } catch (e) {
     console.error('[mt] failed', e)
+    code = 1
   }
   fs.writeFileSync(OUT, JSON.stringify(rows, null, 1))
-  app.exit(0)
+  app.exit(code)
 })
 
 require(APP_MAIN)

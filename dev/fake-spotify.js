@@ -117,7 +117,7 @@
       if (!st.uris.length) return json(null, 204)
       return json({ timestamp: Math.round(st.at), is_playing: !st.paused, progress_ms: position(), item: trackOf(cur()), shuffle_state: st.shuffle, repeat_state: ['off', 'context', 'track'][st.repeat], context: st.context ? { uri: st.context } : null, device: st.remote ? { ...st.remote, is_active: true, volume_percent: st.volume } : { id: DEV, name: 'Aesthetic Player', type: 'Computer', is_active: true, volume_percent: st.volume } })
     }
-    if (p === '/me/player' && method === 'PUT') { st.active = true; if (body?.device_ids?.[0] === DEV) st.remote = null; if (body?.play) { st.paused = false; st.at = Date.now() } emit(); return json(null, 204) }
+    if (p === '/me/player' && method === 'PUT') { st.active = true; if (body?.device_ids?.[0] === DEV) st.remote = null; if (body?.play && st.paused) { st.paused = false; st.at = Date.now() } emit(); return json(null, 204) }
     if (p.startsWith('/me/player/')) {
       const cmd = p.slice(11)
       if (!st.listed && !st.remote) return noDevice()
