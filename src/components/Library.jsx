@@ -181,11 +181,19 @@ function Detail({ view, p, me, playCtx, addRecent, up }) {
 
   useEffect(() => {
     let live = true
+    let again = 0
     setTracks(null); setBlocked(false); setFilter('')
     const onPart = (t) => live && setTracks(t)
-    const load = kind === 'liked' ? getLiked({ onPart }) : kind === 'album' ? getAlbumTracks(item.id) : getPlaylistTracks(item.id, { version: item.snapshot_id, onPart })
-    load.then((t) => live && setTracks(t)).catch(() => { if (live) { setTracks([]); setBlocked(true) } })
-    return () => { live = false }
+    const load = () => (kind === 'liked' ? getLiked({ onPart }) : kind === 'album' ? getAlbumTracks(item.id) : getPlaylistTracks(item.id, { version: item.snapshot_id, onPart }))
+      .then((t) => live && setTracks(t))
+      .catch((e) => {
+        if (!live) return
+        // No network, or Spotify is busy or broken for now: keep what is shown and ask again.
+        if (!e.status || e.status === 429 || e.status >= 500) again = setTimeout(load, e.status === 429 ? 30000 : 5000)
+        else { setTracks([]); setBlocked(true) }
+      })
+    load()
+    return () => { live = false; clearTimeout(again) }
   }, [kind, item.id])
 
   const shown = useMemo(() => {
@@ -220,7 +228,7 @@ function Detail({ view, p, me, playCtx, addRecent, up }) {
           </div>
         </div>
       </div>
-      {blocked && <p className="muted">Spotify didn't share this song list, but Play and Shuffle still work.</p>}
+      {blocked && <p className="muted">{kind === 'liked' ? "Spotify didn't share your Liked Songs right now." : "Spotify didn't share this song list, but Play and Shuffle still work."}</p>}
       {tracks === null && <p className="muted">Loading songs…</p>}
       {tracks?.length > 8 && (
         <input className="filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={`Filter ${tracks.length} songs`} aria-label="Filter songs" />

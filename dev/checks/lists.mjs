@@ -68,4 +68,54 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors', errors.filter((e) => !/Failed to fetch/.test(e)), [])
     await close()
   },
+
+  // A song list that couldn't be fetched for a moment is asked for again.
+  async libraryListRetry() {
+    const { page, errors, close } = await open({ playing: false })
+    // Each path in `failing` is answered that way: a status, or no network at all.
+    // ("+" means the pages after the first.)
+    await page.addInitScript(() => {
+      window.failing = {}
+      window.fake.respond = (u) => {
+        const how = window.failing[u.pathname.replace('/v1', '') + (+u.searchParams.get('offset') ? '+' : '')]
+        if (how === 'offline') throw new TypeError('Failed to fetch')
+        if (how) return new Response('{}', { status: how })
+      }
+    })
+    // (a reload also forgets the Liked Songs remembered so far)
+    const restart = async () => { await page.reload(); await ready(page); await page.keyboard.press('l') }
+    const fail = (f) => page.evaluate((x) => { window.failing = x }, f)
+    const rows = () => page.locator('.detail .song').count()
+    const rowsReach = (n) => until(page, (k) => document.querySelectorAll('.detail .song').length === k, n, 7000)
+    const refused = () => page.locator('.detail p', { hasText: "didn't share" }).allInnerTexts()
+    const openList = async (nth) => { await page.locator('.lib .tileopen[aria-label^="Open "]').nth(nth).click(); await sleep(300) }
+    const back = () => page.getByLabel('Back', { exact: true }).click()
+
+    await restart()
+    // The third list fails and is left at once; the first is Liked Songs.
+    await fail({ '/playlists/p1/items': 'offline' }); await openList(2); await back()
+    const asked = await apiCalls(page, 'GET', '/playlists/p1/items')
+    await fail({ '/me/tracks': 'offline' }); await openList(0)
+    is('a network drop is not called a refusal', await refused(), [])
+    is('the list still says it is loading', await page.locator('.detail', { hasText: 'Loading songs…' }).count(), 1)
+    await fail({})
+    is('and the songs arrive by themselves', await rowsReach(130))
+    is('a list you have left is not asked for again', await apiCalls(page, 'GET', '/playlists/p1/items'), asked)
+
+    // Spotify's own trouble, after the first songs are already there.
+    await restart()
+    await fail({ '/me/tracks+': 503 }); await openList(0)
+    is('songs already there stay when the rest fails', [await rows(), await refused()], [50, []])
+    await fail({})
+    is('and the rest follows', await rowsReach(130))
+    await back()
+
+    await fail({ '/playlists/p2/items': 403 }); await openList(3)
+    is('a playlist Spotify will not share still says so', await refused(), ["Spotify didn't share this song list, but Play and Shuffle still work."])
+    await restart()
+    await fail({ '/me/tracks': 403 }); await openList(0)
+    is('refused Liked Songs do not promise a Play button that is off', await refused(), ["Spotify didn't share your Liked Songs right now."])
+    is('no errors', errors.filter((e) => !/Failed to fetch/.test(e)), [])
+    await close()
+  },
 })
