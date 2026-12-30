@@ -64,7 +64,57 @@ export default ({ open, sleep, is, until, ready }) => {
     return { ...h, pick: (n) => h.page.locator('.songs .song').nth(n).dispatchEvent('click'), now: () => h.page.evaluate(() => [window.fake.st.context, window.fake.cur(), window.fake.st.paused, window.puts]) }
   }
 
+  // Spotify's player script, asked for in the order of `answers`: 'hang' leaves the
+  // request open until `late(n)`, anything else is sent back instead of the script.
+  // `ran` in the page keeps which of them ran, `made` counts the players.
+  const loading = async (...answers) => {
+    const h = await open()
+    const asked = [], held = []
+    const script = (n) => `(window.ran ||= []).push(${n});window.Spotify={Player:class extends window.fake.Player{constructor(o){super(o);window.made=(window.made||0)+1}}};window.onSpotifyWebPlaybackSDKReady()`
+    // (the limit on the download shortened, so this doesn't take half a minute)
+    await h.page.addInitScript(() => { const wait = window.setTimeout; window.setTimeout = (fn, ms, ...a) => wait(fn, ms >= 20000 ? ms / 20 : ms, ...a) })
+    await h.page.route('https://sdk.scdn.co/**', (route) => {
+      const n = asked.push(new URL(route.request().url()).search), body = answers[n - 1]
+      const give = (text) => route.fulfill({ contentType: 'text/javascript', body: text })
+      if (body === 'hang') held[n] = () => give(script(n))
+      else return give(body ?? script(n))
+    })
+    await h.page.reload()
+    return {
+      ...h, asked,
+      late: async (n) => { await held[n]?.(); await sleep(300) },
+      again: async () => { for (let i = 0; i < 180 && asked.length < 2; i++) await sleep(50) },
+      listed: () => until(h.page, () => window.fake.st.listed, null, 9000),
+      seen: () => h.page.evaluate(() => [window.ran, window.made]),
+    }
+  }
+
   return {
+    async stalledPlayerScript() {
+      await Promise.all([
+        async () => {
+          const { asked, listed, late, seen, close } = await loading('hang')
+          is('a player script that never arrives is asked for again', [await listed(), asked], [true, ['', '?retry=1']])
+          await late(1)
+          is('and the first one does not run if it turns up after all', await seen(), [[2], 1])
+          await close()
+        },
+        async () => {
+          const { again, listed, late, seen, close } = await loading('hang', 'hang')
+          await again()
+          await late(1)
+          is('a slow download that ends after the limit is still used', [await listed(), await seen()], [true, [[1], 1]])
+          await late(2)
+          is('and only one copy of the script runs', await seen(), [[1], 1])
+          await close()
+        },
+        async () => {
+          const { listed, seen, close } = await loading('')
+          is('an answer that is not the script is asked for again too', [await listed(), await seen()], [true, [[2], 1]])
+          await close()
+        },
+      ].map((f) => f()))
+    },
     async playsOnAfterDrop() {
       const cases = [
         ['music carries on after the player dropped out', 1, () => window.drop()],

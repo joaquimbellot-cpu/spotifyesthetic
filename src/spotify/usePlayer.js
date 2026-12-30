@@ -16,13 +16,29 @@ import * as sp from './api.js'
 import { pollClock, soundClock } from '../clock.js'
 import { pickImage } from '../util.js'
 
+// Loads Spotify's player script. A download that stalls, or an answer that isn't
+// the script, can report nothing at all: give up after a while, so boot() retries.
+const sdkTags = new Set() // the script tags that have not run yet
+let sdkStalls = 0
 function loadSdk() {
   if (window.Spotify) return Promise.resolve()
   return new Promise((resolve, reject) => {
-    window.onSpotifyWebPlaybackSDKReady = resolve
     const s = document.createElement('script')
-    s.src = 'https://sdk.scdn.co/spotify-player.js'
-    s.onerror = () => { s.remove(); reject(new Error("Could not load Spotify's player")) }
+    // While a download hangs, the browser answers another tag for the same address
+    // from it without asking again, so a retry needs an address of its own.
+    s.src = `https://sdk.scdn.co/spotify-player.js${sdkStalls ? `?retry=${sdkStalls}` : ''}`
+    const fail = () => { clearTimeout(timer); s.remove(); reject(new Error("Could not load Spotify's player")) }
+    const timer = setTimeout(() => { sdkStalls++; fail() }, 30000)
+    s.onload = () => sdkTags.delete(s)
+    s.onerror = () => { sdkTags.delete(s); fail() }
+    window.onSpotifyWebPlaybackSDKReady = () => {
+      clearTimeout(timer)
+      // A slow download that was given up on is still used if it ends first. Only one
+      // copy may run: removing a tag doesn't stop it, moving it to another document does.
+      for (const tag of sdkTags) if (tag !== document.currentScript) document.implementation.createHTMLDocument('').adoptNode(tag)
+      resolve()
+    }
+    sdkTags.add(s)
     document.body.appendChild(s)
   })
 }
