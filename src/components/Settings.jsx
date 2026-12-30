@@ -64,7 +64,8 @@ export function Settings({ set, setSet, onClose, p, me, onLogout }) {
         {set.songs && <Toggle label="Make them small when I'm not using them" on={set.songsShrink} onClick={flip('songsShrink')} />}
         <Toggle label="Pop-in lyrics without a video" on={set.editStyle} onClick={flip('editStyle')} />
         <Toggle label="Lyrics" on={set.lyrics} onClick={flip('lyrics')} />
-        {set.lyrics && (
+        <Toggle label="Lyrics on the big cover" on={set.bigLyrics ?? set.lyrics} onClick={() => setSet((s) => ({ ...s, bigLyrics: !(s.bigLyrics ?? s.lyrics) }))} />
+        {(set.lyrics || set.bigLyrics) && (
           <Step label="Lyrics delay, for wireless headphones" k="lyricsDelay" by={0.1} set={set} setSet={setSet} earlier="Lyrics earlier" later="Lyrics later" />
         )}
         <Toggle label="Lyrics match each song's vibe" on={set.vibe} onClick={flip('vibe')} />
