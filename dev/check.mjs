@@ -471,23 +471,29 @@ const CHECKS = {
     is('no errors with the colours', errors, [])
     await close()
   },
-  // The cover grows into the whole background, and back into the card.
+  // The cover grows into a wide window with black around it, and back into the card.
   async bigCover() {
     const { page, errors, close } = await open()
     await ready(page)
-    const art = () => page.evaluate(() => { const a = document.querySelector('.bigart .art')?.getBoundingClientRect(); return a ? [a.x, a.y, a.width].map(Math.round) : null })
+    const art = () => page.evaluate(() => { const a = document.querySelector('.bigart .art')?.getBoundingClientRect(); return a ? [a.x, a.y, a.width, a.height].map(Math.round) : null })
+    const inside = (a) => a && a[2] > 900 && a[2] < 1200 && Math.abs(a[0] * 2 + a[2] - 1440) < 3 && Math.abs(a[1] * 2 + a[3] - 900) < 3
     const card = await page.evaluate(() => { const i = document.querySelector('.card img'); return i.offsetWidth })
     // How wide it is the first time it can be seen.
     const start = page.evaluate(() => new Promise((done) => { const look = () => { const a = document.querySelector('.bigart .art'); if (a) done(Math.round(a.getBoundingClientRect().width)); else requestAnimationFrame(look) }; look() }))
     await page.locator('.card').click()
     is('the cover starts from the card', await start, (w) => w >= card && w < 1100)
     await sleep(800)
-    is('and ends up filling the whole screen', await art(), (a) => a[0] <= 0 && a[1] <= 0 && a[2] >= 1440)
+    is('and ends up in the middle, with room around it', await art(), inside)
+    is('what is around it is black', await page.evaluate(() => { const d = document.querySelector('.bigart .dark'), r = d.getBoundingClientRect(), c = getComputedStyle(d); return [r.width === innerWidth, r.height === innerHeight, c.backgroundColor, c.opacity] }), [true, true, 'rgb(0, 0, 0)', '1'])
+    is('title and buttons are over the picture', await page.evaluate(() => { const a = document.querySelector('.bigart .art').getBoundingClientRect(), b = document.querySelector('.bar').getBoundingClientRect(); return b.top > a.top && b.bottom < a.bottom && b.left > a.left && b.right < a.right }))
+    const ring = page.getByRole('button', { name: 'Ring of light' }), rings = []
+    for (let i = 0; i < 3; i++) { await ring.click(); rings.push(await page.evaluate(() => document.querySelector('.ringlight')?.className || 'off')) }
+    is('its button goes through the rings of light', rings, ['ringlight song', 'off', 'ringlight warm'])
     is('the clock, songs, lyrics and buttons stay', await page.evaluate(() => ['.clock b', '.queue', '.lyrics', '.bar'].every((x) => { const r = document.querySelector(x).getBoundingClientRect(); return document.querySelector('#aes').contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })))
     await page.keyboard.press('ArrowRight'); await sleep(1500)
-    is('the next song brings its own cover', await page.evaluate(() => [document.querySelectorAll('.bigart img').length, document.querySelector('.bigart img').src === document.querySelector('.card img').src || document.querySelector('.bigart img').src.length > 0]), [1, true])
+    is('the next song brings its own cover', await page.evaluate(() => [document.querySelectorAll('.bigart .cover1').length, document.querySelector('.bigart img').src === document.querySelector('.card img').src || document.querySelector('.bigart img').src.length > 0]), [1, true])
     await page.reload(); await ready(page); await sleep(1100)
-    is('it stays big after a restart', await art(), (a) => a && a[2] >= 1440)
+    is('it stays big after a restart', await art(), inside)
     await page.getByLabel('Make the cover small again').click(); await sleep(900)
     is('one more click and it is the card again', [await art(), await page.evaluate(() => getComputedStyle(document.querySelector('.card')).visibility)], [null, 'visible'])
     await page.locator('.card').click(); await sleep(150); await page.keyboard.press('Escape'); await sleep(900)

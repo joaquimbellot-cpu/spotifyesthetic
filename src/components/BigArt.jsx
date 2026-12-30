@@ -3,9 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 const still = () => matchMedia('(prefers-reduced-motion:reduce)').matches
 const EASE = 'cubic-bezier(.3,.9,.25,1)'
 
-// The album cover as the whole background, like on an iPhone's lock screen. It
-// grows out of the cover on the card (`card` is its ref) and shrinks back into
-// it. Only a transform moves, so it stays smooth.
+// The album cover in a wide window with black around it. The cover itself is whole
+// and sharp in the middle; to the sides it goes on as its own soft mirror image.
+// It grows out of the cover on the card (`card` is its ref) and shrinks back into it.
 export function BigArt({ src, open, card }) {
   const [there, setThere] = useState(open)
   const [last, setLast] = useState(null) // the song before, under the new cover until that has faded in
@@ -27,12 +27,13 @@ export function BigArt({ src, open, card }) {
     first.current = false
     if (start && was.current.open) return
     was.current.open = open
-    const art = ref.current.querySelector('.art'), shade = ref.current.querySelector('.shade')
+    const art = ref.current.querySelector('.art'), dark = ref.current.querySelector('.dark')
     const ms = still() ? 1 : open ? 620 : 460
+    const whole = { transform: 'none', clipPath: `inset(0 0 round ${getComputedStyle(art).borderRadius})` }
     const place = from(card.current?.querySelector('img'), art)
     const moves = [
-      art.animate(open ? [place, {}] : [{}, place], { duration: ms, easing: EASE, fill: 'both' }),
-      shade.animate([{ opacity: open ? 0 : 1 }, { opacity: open ? 1 : 0 }], { duration: ms, easing: 'ease', fill: 'both' }),
+      art.animate(open ? [place, whole] : [whole, place], { duration: ms, easing: EASE, fill: 'both' }),
+      dark.animate([{ opacity: open ? 0 : 1 }, { opacity: open ? 1 : 0 }], { duration: ms, easing: 'ease', fill: 'both' }),
     ]
     let live = true
     moves[0].finished.then(() => {
@@ -46,22 +47,30 @@ export function BigArt({ src, open, card }) {
   if (!there || !src) return null
   return (
     <div className="bigart" ref={ref} aria-hidden="true">
+      <div className="dark" />
       <div className="art">
-        {last && last !== src && <img src={last} alt="" />}
-        <img key={src} className={last && last !== src ? 'in' : ''} src={src} alt="" />
+        {last && last !== src && <Cover src={last} />}
+        <Cover key={src} src={src} fresh={last && last !== src} />
+        <div className="shade" />
       </div>
-      <div className="shade" />
     </div>
   )
 }
 
-// Where the cover on the card is, seen from the big one. The card leans toward
+const Cover = ({ src, fresh }) => (
+  <div className={`cover1${fresh ? ' in' : ''}`}>
+    <div className="soft"><img src={src} alt="" /><img src={src} alt="" /><img src={src} alt="" /></div>
+    <img className="sharp" src={src} alt="" />
+  </div>
+)
+
+// Where the cover on the card is, seen from the big one (only its square middle shows there). The card leans toward
 // the mouse, so its place is measured from its layout and not from the screen.
 function from(img, art) {
   const box = img?.closest('.stage')?.getBoundingClientRect()
   if (!box) return { opacity: 0 }
   const el = img.closest('.card')
   const x = box.left + el.offsetLeft + img.offsetLeft + img.offsetWidth / 2, y = box.top + el.offsetTop + img.offsetTop + img.offsetHeight / 2
-  const k = img.offsetWidth / art.offsetWidth
-  return { transform: `translate(${x - innerWidth / 2}px,${y - innerHeight / 2}px) scale(${k})`, borderRadius: `${12 / k}px` }
+  const w = art.offsetWidth, h = art.offsetHeight, side = Math.min(w, h), k = img.offsetWidth / side
+  return { transform: `translate(${x - innerWidth / 2}px,${y - innerHeight / 2}px) scale(${k})`, clipPath: `inset(${(h - side) / 2}px ${(w - side) / 2}px round ${12 / k}px)` }
 }

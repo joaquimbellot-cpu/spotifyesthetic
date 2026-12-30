@@ -4,7 +4,7 @@ import { getOwnYoutubeKey, setOwnYoutubeKey } from '../config.js'
 
 const CLK = ['#5b9bff', '#c6ff3a', '#ff6b9a', '#f2f2f2', '#b18cff', '#ffb84d']
 
-const RINGS = [['off', 'Off'], ['warm', 'White'], ['song', "Song's colour"]]
+export const RINGS = [['off', 'Off'], ['warm', 'White'], ['song', "Song's colour"]]
 
 export function Toggle({ label, on, onClick }) {
   return <div className="opt"><span>{label}</span><button className={`tog${on ? ' on' : ''}`} onClick={onClick} aria-label={label} aria-pressed={on} /></div>

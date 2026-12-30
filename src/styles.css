@@ -289,18 +289,49 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .mvon .lyrics .cur{font-size:clamp(30px,4.8vw,68px);color:#fff;text-shadow:0 3px 18px rgba(0,0,0,.7)}
 .mvon .queue{opacity:.75;transition:opacity .3s}
 .mvon .queue:hover{opacity:1}
-/* the cover as the whole background (click the card; click again or Esc to go back) */
+/* the cover in a wide window with black around it, everything you need low over the
+   picture (click the card; click the picture or Esc to go back) */
+:root{--pw:min(72vw,160vh - 368px,1320px);--ph:calc(var(--pw)*.625)}
 .card[role=button]{cursor:pointer}
 .bigart{position:fixed;inset:0;overflow:hidden;pointer-events:none}
-.bigart .art{--d:max(100vw,100vh);position:absolute;left:calc(50% - var(--d)/2);top:calc(50% - var(--d)/2);width:var(--d);height:var(--d);overflow:hidden}
-.bigart img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.bigart img.in{animation:artin .8s ease both}
+.bigart .dark{position:absolute;inset:0;background:#000}
+.bigart .art{position:absolute;left:calc(50% - var(--pw)/2);top:calc(50% - var(--ph)/2);width:var(--pw);height:var(--ph);border-radius:22px;overflow:hidden;background:#000}
+.bigart .cover1{position:absolute;inset:0}
+.bigart .cover1.in{animation:artin .8s ease both}
+.bigart img{position:absolute;top:0;left:calc(50% - var(--ph)/2);width:var(--ph);height:var(--ph);object-fit:cover}
+.bigart .soft{position:absolute;inset:0;filter:blur(16px);transform:scaleY(1.12)} /* (a little taller, so the blur has no dark rim) */
+.bigart .soft img:first-child{transform:translateX(calc(-100% + 1px)) scaleX(-1)}
+.bigart .soft img:last-child{transform:translateX(calc(100% - 1px)) scaleX(-1)}
+.bigart .sharp{-webkit-mask:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
 @keyframes artin{from{opacity:0}}
-.bigart .shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(6,7,11,.7),rgba(6,7,11,.54) 22%,rgba(6,7,11,.3) 42%,rgba(6,7,11,.3) 52%,rgba(6,7,11,.6) 70%,rgba(6,7,11,.72)),linear-gradient(rgba(6,7,11,.6),transparent 30%,transparent 72%,rgba(6,7,11,.6))}
+.bigart .shade{position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);background:linear-gradient(transparent 38%,rgba(0,0,0,.26) 58%,rgba(0,0,0,.66) 82%,rgba(0,0,0,.8))}
+#aes.big{grid-template-rows:auto minmax(0,1fr) 68px} /* the bar is over the picture; its row stays, so the card keeps its place */
 #aes.big .card{visibility:hidden}
-#aes.big .bar{background:rgba(12,13,18,.62)}
-.unbig{position:absolute;inset:0;border-radius:24px;cursor:zoom-out}
-@media(prefers-reduced-motion:reduce){.bigart img.in{animation:none}}
+#aes.big .stage{z-index:0;perspective:none}
+.unbig{position:fixed;left:calc(50% - var(--pw)/2);top:calc(50% - var(--ph)/2);width:var(--pw);height:var(--ph);border-radius:22px;cursor:zoom-out}
+#aes.big .clock b{font-size:clamp(44px,9vh,84px)}
+#aes.big .clock small{font-size:13px;opacity:.75}
+#aes.big .bar{position:fixed;left:50%;right:auto;bottom:calc(50% - var(--ph)/2 + 16px);width:min(440px,var(--pw) - 40px);transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;padding:0;border:0;border-radius:0;background:none;animation:overart .5s .22s ease both}
+@keyframes overart{from{opacity:0}}
+#aes.big .mid{order:-1;display:block;width:100%;text-align:center}
+#aes.big .mid img{display:none}
+#aes.big .mid b{font-size:20px;line-height:1.25;text-shadow:0 1px 12px rgba(0,0,0,.5)}
+#aes.big .mid small{display:block;font-size:13px;color:rgba(255,255,255,.78);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 10px rgba(0,0,0,.5)}
+#aes.big .prog{color:rgba(255,255,255,.75);margin-top:4px}
+#aes.big .ctl,#aes.big .right{gap:10px;justify-content:center}
+#aes.big :is(.ctl,.right) button{width:40px;height:40px;border-radius:50%;opacity:1;background:rgba(255,255,255,.15);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);transition:background .15s}
+#aes.big :is(.ctl,.right) button:hover{background:rgba(255,255,255,.3)}
+#aes.big .ctl .pp{width:48px;height:48px;background:#fff}
+#aes.big .right button{width:34px;height:34px;min-width:34px;min-height:34px}
+#aes.big .right svg{width:16px;height:16px}
+#aes.big .right>svg{margin:0 -4px 0 4px;opacity:.8}
+#aes.big :is(.like.on,.ctl .mode.on){color:oklch(from var(--acc) max(l,.82) c h)}
+#aes.big .lyrics{position:fixed;left:50%;bottom:calc(50% - var(--ph)/2 + 206px);width:calc(var(--pw)*.76);transform:translateX(-50%);text-align:center}
+#aes.big .lyrics :is(.prev,.next){display:none}
+#aes.big .lyrics .curwrap{margin:0;align-items:end}
+#aes.big .lyrics .cur.ghost{opacity:.42;animation:none}
+#aes.big .lyrics .cur{font-size:calc(clamp(20px,2.3vw,36px)*var(--ly-fs,1));text-shadow:0 2px 18px rgba(0,0,0,.65)}
+@media(prefers-reduced-motion:reduce){.bigart .cover1.in,#aes.big .bar{animation:none}}
 /* lyrics that match the song's vibe (src/vibe.js picks one per song).
    Only opacity and transform animate, so each line stays cheap to draw. */
 /* On the album's own colours a red word on a red cover would be lost: there the
@@ -494,6 +525,9 @@ body{overflow:auto}
 .bar .right{display:none}
 .bar .ctl{grid-row:2;justify-content:center}
 .card{width:min(240px,70%)}
+:root{--pw:min(100vw - 28px,640px);--ph:min(125vw,100vh - 230px)}
+#aes.big .bar .right{display:flex}
+#aes.big .queue{display:none}
 }
 
 /* library */
