@@ -2,7 +2,7 @@
 // and the features that are easy to break. Developers only.
 //   npm run build && node dev/check.mjs [name…]
 import { readdirSync } from 'node:fs'
-import { open, sleep } from './harness.mjs'
+import { closing, open, over, sleep } from './harness.mjs'
 import { arrange } from '../src/upnext.js'
 import { pickLyrics, readLyricsfile, wordLines } from '../src/lyrics.js'
 import { TOUCH, buildSong, placeAt, splitLines } from '../src/sung.js'
@@ -16,6 +16,7 @@ import { H, N, W, backdrop, toLab } from '../src/backdrop.js'
 
 const results = []
 const is = (name, got, want = true) => {
+  if (over()) return // (a job still running after its group failed)
   const ok = typeof want === 'function' ? want(got) : JSON.stringify(got) === JSON.stringify(want)
   results.push(ok)
   console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : `\n    got ${JSON.stringify(got)}${typeof want === 'function' ? '' : `, wanted ${JSON.stringify(want)}`}`}`)
@@ -1262,6 +1263,6 @@ if (unknown.length) {
   console.log(`no group of checks is called ${unknown.join(', ')}. The groups are: ${Object.keys(CHECKS).join(', ')}`)
   process.exit(1)
 }
-await few(3, Object.entries(CHECKS).filter(([k]) => !only.length || only.includes(k)).map(([k, f]) => () => f().catch((e) => is(`${k} ran to the end`, e.message.split('\n')[0], 'yes'))))
+await few(3, Object.entries(CHECKS).filter(([k]) => !only.length || only.includes(k)).map(([k, f]) => () => closing(f).catch((e) => is(`${k} ran to the end`, e.message.split('\n')[0], 'yes'))))
 console.log(`${results.filter(Boolean).length} of ${results.length} passed`)
 process.exit(results.length && results.every(Boolean) ? 0 : 1)

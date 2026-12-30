@@ -1,8 +1,16 @@
 import { execFile } from 'node:child_process'
+import { mkdtemp, rmdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import * as harness from '../harness.mjs'
 
 // Runs dev/check.mjs with these group names, as a person typing them would.
 const runChecks = (...names) => new Promise((done) => execFile(process.execPath, [fileURLToPath(new URL('../check.mjs', import.meta.url)), ...names], { timeout: 60000 }, (err, stdout) => done({ code: err ? err.code : 0, out: String(stdout) })))
+
+// Runs a few lines that use the harness in a node of their own: a crash there is
+// seen here, and it only ends by itself when no browser or server is left.
+const alone = (code) => new Promise((done) => execFile(process.execPath, ['--input-type=module', '-e', `import { open, serve } from ${JSON.stringify(new URL('../harness.mjs', import.meta.url).href)}\n${code}`], { timeout: 30000, killSignal: 'SIGKILL' }, (err, stdout) => done({ code: err ? err.code ?? err.signal : 0, out: String(stdout).trim() })))
 
 export default ({ is, open, ready, sleep }) => ({
   'check.mjs: group names': async () => {
@@ -29,5 +37,26 @@ export default ({ is, open, ready, sleep }) => ({
     const said = await ready(page, 500).then(() => '', (e) => e.message)
     is('a page without the song list fails the group', said.includes('.list .row'))
     await close()
+  },
+  'harness: no build': async () => {
+    const none = await alone(`await open({ dist: '/nonexistent-dist' }).catch((e) => console.log(e.message))`)
+    is('without a build the harness says to build first', [none.code, none.out], [0, 'No build in /nonexistent-dist: run npm run build first'])
+    const empty = await mkdtemp(path.join(tmpdir(), 'no-build-'))
+    const gone = await alone(`const web = await serve(${JSON.stringify(empty)}); console.log((await fetch(web.url)).status); web.stop()`)
+    await rmdir(empty)
+    is('a build that goes away during a run does not crash it', [gone.code, gone.out], [0, '500'])
+  },
+  'harness: nothing left running': async () => {
+    const failed = await alone(`await open({ width: 'wide' }).catch(() => console.log('failed'))`)
+    is('an app that fails to open leaves no browser or server behind', [failed.code, failed.out], [0, 'failed'])
+    let app, late
+    await harness.closing(async () => {
+      app = await open({ playing: false })
+      late = sleep(200).then(() => open()).then(() => 'opened', () => 'refused')
+      throw new Error('a check that fails')
+    }).catch(() => {})
+    is('a group that fails has its browser closed', app.browser.isConnected(), false)
+    is('and its web server stopped', await fetch(app.url).then(() => 'answers', () => 'stopped'), 'stopped')
+    is('and what it still had to open stays shut', await late, 'refused')
   },
 })
