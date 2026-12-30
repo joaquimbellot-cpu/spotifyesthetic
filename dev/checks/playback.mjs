@@ -26,6 +26,20 @@ export default ({ open, sleep, is, until, ready }) => {
     })
     return h
   }
+  // Opens with the first song of a playlist loaded. `window.answer` is what Spotify
+  // does when it is asked to play a song (null: just play it), `asked` counts those.
+  const asking = async (opt, answer) => {
+    const h = await open({ position: 60000, ...opt })
+    await ready(h.page)
+    await until(h.page, (name) => document.querySelector(`[aria-label="${name}"]`), opt.paused ? 'Play' : 'Pause')
+    await h.page.evaluate(() => {
+      window.asked = 0
+      window.say = (status, headers) => new Response(status === 204 ? null : `{"error":{"status":${status},"message":"Spotify said ${status}"}}`, { status, headers })
+      window.fake.respond = (u) => (u.pathname === '/v1/me/player/play' ? (window.asked++, window.answer?.() ?? null) : null)
+    })
+    await h.page.evaluate(answer)
+    return { ...h, click: (n) => h.page.locator('.list .row').nth(n).dispatchEvent('click'), now: () => h.page.evaluate(() => [window.fake.cur(), window.fake.st.paused, window.fake.sdk.filter((x) => x === 'resume').length]) }
+  }
   const playing = (page, ms) => until(page, () => !window.fake.st.paused && document.querySelector('[aria-label="Pause"]'), null, ms)
 
   return {
@@ -112,6 +126,80 @@ export default ({ open, sleep, is, until, ready }) => {
           await page.evaluate(() => window.bad('PUT', 0))
           await page.click('[aria-label="Play"]')
           is('play then works', await playing(page))
+          await close()
+        },
+      ].map((f) => f()))
+    },
+    // The song that was loaded and paused must not start in place of the one you asked for.
+    async failedPlay() {
+      await Promise.all([
+        ...[500, 403].map((status) => async () => {
+          const { page, click, now, close } = await asking({ paused: true }, `window.answer = () => window.say(${status})`)
+          await click(5)
+          is(`a song that could not be started says so (${status})`, await until(page, (n) => document.body.innerText.includes(`Spotify said ${n}`), status))
+          await sleep(7500)
+          is(`and the old song does not start by itself (${status})`, await now(), ['spotify:track:t0', true, 0])
+          await page.evaluate(() => { window.answer = null })
+          await click(5)
+          is(`the next try plays the right song (${status})`, [await playing(page), ...await now()], [true, 'spotify:track:t5', false, 0])
+          await close()
+        }),
+        async () => {
+          const { page, click, now, close } = await asking({ paused: true }, () => { window.answer = () => (window.asked === 1 ? window.say(429, { 'Retry-After': '8' }) : null) })
+          await click(5)
+          await sleep(7500)
+          is('nor while Spotify makes the app wait', await now(), ['spotify:track:t0', true, 0])
+          is('after the wait the right song plays', [await playing(page), ...await now()], [true, 'spotify:track:t5', false, 0])
+          await close()
+        },
+        async () => {
+          const { page, click, now, close } = await asking({ paused: true }, () => { window.answer = () => new Promise((r) => { window.fail = () => r(window.say(500)) }) })
+          await click(5)
+          await until(page, () => window.asked)
+          await page.evaluate(() => {
+            const f = window.fake, state = f.Player.prototype.state
+            f.Player.prototype.state = function () { window.player = this; return state.call(this) }
+            f.emit()
+            Object.assign(f.st, { active: false, listed: false }); f.emit(); window.player.fire('not_ready', {})
+            setTimeout(window.fail, 500)
+          })
+          await until(page, () => window.fake.st.listed)
+          await sleep(4000)
+          is('nor when the player drops out meanwhile', (await now()).slice(0, 2), ['spotify:track:t0', true])
+          await close()
+        },
+      ].map((f) => f()))
+    },
+    // Music you do want is still helped along when it stalls.
+    async stallsAfterPlay() {
+      await Promise.all([
+        async () => {
+          const { page, click, now, close } = await asking({}, () => { window.answer = () => window.say(500) })
+          await click(5)
+          await until(page, () => document.body.innerText.includes('Spotify said 500'))
+          await page.evaluate(() => { window.fake.setPos(window.fake.position()); window.fake.st.paused = true })
+          is('a song that plays on after a failed try is started again when it stalls', [await playing(page), ...await now()], [true, 'spotify:track:t0', false, 1])
+          await close()
+        },
+        async () => {
+          const { page, click, now, close } = await asking({ paused: true }, () => {
+            window.answer = () => { const f = window.fake; f.st.i = 5; f.setPos(0); f.emit(); return window.say(204) }
+          })
+          await click(5)
+          await until(page, () => window.asked)
+          is('a new song that does not get going is started', [await playing(page), ...await now()], [true, 'spotify:track:t5', false, 1])
+          await close()
+        },
+        async () => {
+          const { page, click, now, close } = await asking({ paused: true }, () => {
+            window.answer = () => { const f = window.fake; f.st.i = 5; f.st.paused = false; f.setPos(5000); f.emit(); return new Promise((r) => { window.done = () => r(window.say(204)) }) }
+          })
+          await click(5)
+          await playing(page)
+          await page.click('[aria-label="Pause"]')
+          await page.evaluate(() => window.done())
+          await sleep(7500)
+          is('pause pressed before Spotify has answered keeps it paused', await now(), ['spotify:track:t5', true, 0])
           await close()
         },
       ].map((f) => f()))
