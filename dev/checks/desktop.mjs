@@ -1,13 +1,15 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
 import { EventEmitter } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { readFileSync, stat } from 'node:fs'
+import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 // Starts the desktop app's main file with stand-ins for Electron and the web server
 // (no real port is used: `busy` lists those other programs hold) and returns the
-// port its window opened on. `disk` is what stays between launches.
-function launch(disk, busy = []) {
+// port its window opened on. `disk` is what stays between launches; `swap` puts
+// other stand-ins in place.
+function launch(disk, busy = [], swap = {}) {
   const file = fileURLToPath(new URL('../../desktop/electron/main.cjs', import.meta.url))
   return new Promise((opened, failed) => {
     class BrowserWindow {
@@ -35,12 +37,47 @@ function launch(disk, busy = []) {
       'node:path': path,
       './topbar.cjs': { start() {} },
       './tray.cjs': { start() {} },
+      ...swap,
     }
     new Function('require', '__dirname', 'process', 'console', readFileSync(file, 'utf8'))((id) => fakes[id], path.dirname(file), { platform: 'linux', env: {} }, { warn() {}, error() {} })
   })
 }
 
+// The same main file behind a real web server (on any free port), to send it requests
+// a browser would not make. What it throws is noted here: in the app it would stop
+// the whole main process behind an error box.
+async function serveApp() {
+  const threw = []
+  let server
+  const createServer = (serve) => {
+    server = http.createServer((req, res) => {
+      try { serve(req, res) } catch (e) { threw.push(e.code); res.destroy() }
+    })
+    const listen = server.listen.bind(server)
+    server.listen = () => listen(0, '127.0.0.1')
+    return server
+  }
+  const port = await launch(new Map(), [], {
+    'node:http': { createServer },
+    'node:fs': { readFileSync: () => { throw new Error('no such file') }, writeFileSync() {}, stat, readFile: (f, done) => done(null, 'the app') },
+    './topbar.cjs': { start() {}, handle: () => false },
+  })
+  const get = (target) => new Promise((done) => {
+    http.get({ host: '127.0.0.1', port, path: target, agent: false }, (res) => { res.resume(); done(res.statusCode) }).on('error', () => done('no answer'))
+  })
+  return { get, threw, stop: () => server.close() }
+}
+
 export default ({ open, sleep, is, until, ready, apiCalls }) => ({
+  // Any program on the computer can ask the app's own web server for anything.
+  desktopBadRequests: async () => {
+    const { get, threw, stop } = await serveApp()
+    is('desktop app: an address that cannot be read is refused', [await get('//'), await get('http://[')], [400, 400])
+    is('desktop app: a file name with a zero byte in it is refused', await get('/%00'), 403)
+    is('desktop app: neither one throws in the main process', threw, [])
+    is('desktop app: the app is still served after them', await get('/'), 200)
+    stop()
+  },
   // The saved login and settings belong to the address the page opens on, port included.
   desktopPort: async () => {
     let disk = new Map()

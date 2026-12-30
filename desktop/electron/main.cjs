@@ -48,7 +48,10 @@ const DONE_PAGE = `<!doctype html><meta charset="utf-8"><title>Aesthetic Player<
 <div><h1 style="font-weight:600">You're connected</h1><p>You can close this tab and go back to Aesthetic Player.</p></div>`
 
 function serve(req, res) {
-  const url = new URL(req.url, origin)
+  // Anything on the computer can send a request here, and whatever this throws
+  // stops the whole app behind an error box. ("//" is no address to new URL.)
+  let url
+  try { url = new URL(req.url, origin) } catch { res.writeHead(400); res.end(); return }
   if (topbar.handle(req, res, url)) return // the top-bar mini player (topbar.cjs)
   // The browser comes back here after the Spotify login: hand the answer to the app window.
   if (url.pathname === '/callback' && loginPending) {
@@ -65,7 +68,8 @@ function serve(req, res) {
   }
   let file
   try { file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname))) } catch { file = '' }
-  if (file !== DIST && !file.startsWith(DIST + path.sep)) { res.writeHead(403); res.end(); return }
+  // (fs.stat throws at once on a zero byte, "%00" in an address.)
+  if (file.includes('\0') || (file !== DIST && !file.startsWith(DIST + path.sep))) { res.writeHead(403); res.end(); return }
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) file = path.join(DIST, 'index.html') // single-page app: unknown paths get the app
     fs.readFile(file, (err2, data) => {
