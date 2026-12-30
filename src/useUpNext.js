@@ -35,9 +35,11 @@ export function useUpNext(p, shown) {
   removedRef.current = removed
   // You chose something to play yourself: that one isn't skipped, and from
   // another playlist none of the removed songs count any more.
+  const picked = useRef(null) // the song you chose, until it shows up
   useEffect(() => {
     if (!p.chosen) return
     const { context, uri } = p.chosen
+    picked.current = uri
     removedRef.current = context && uri && context === base.current.context ? removedRef.current.filter((t) => t.uri !== uri) : []
     setRemoved(removedRef.current)
     addedRef.current = addedRef.current.map((a) => (a.gone && a.uri === uri ? { ...a, gone: false } : a))
@@ -45,9 +47,15 @@ export function useUpNext(p, shown) {
   }, [p.chosen])
   useEffect(() => {
     if (!p.track) return
-    const i = addedRef.current.findIndex((a) => same(a, p.track))
-    const r = i < 0 && p.context === base.current.context ? removedRef.current.findIndex((t) => same(t, p.track)) : -1
-    const skip = i >= 0 ? addedRef.current[i].gone : r >= 0
+    let i = addedRef.current.findIndex((a) => same(a, p.track))
+    let r = i < 0 && p.context === base.current.context ? removedRef.current.findIndex((t) => same(t, p.track)) : -1
+    let skip = i >= 0 ? addedRef.current[i].gone : r >= 0
+    if (p.track.uri === picked.current) {
+      picked.current = null
+      // What matched is another copy with the same name: this one plays, and
+      // that one is still skipped when it comes.
+      if (skip) { i = r = -1; skip = false }
+    }
     if (p.context !== base.current.context) { removedRef.current = []; setRemoved([]) }
     else if (r >= 0) { removedRef.current = removedRef.current.filter((_, k) => k !== r); setRemoved(removedRef.current) }
     if (skip) pRef.current.next()
@@ -159,6 +167,7 @@ export function useUpNext(p, shown) {
 
   // `byHand`: the song was lined up; the same one can also come later in the playlist.
   const remove = useCallback((t, byHand) => {
+    picked.current = null // what you take out after choosing counts again
     const a = byHand && addedRef.current.find((x) => !x.gone && same(x, t))
     if (a) { addedRef.current = addedRef.current.map((x) => (x === a ? { ...a, gone: true } : x)); setAdded(addedRef.current) }
     else { removedRef.current = [...removedRef.current, { ...t, byHand }]; setRemoved(removedRef.current) }

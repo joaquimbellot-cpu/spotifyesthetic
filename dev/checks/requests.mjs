@@ -437,5 +437,54 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
         },
       ])
     },
+
+    // Two copies of one song (a single and its album, or twice in a playlist):
+    // taking one out must not skip the other when you choose it yourself.
+    async upNextSameName() {
+      const start = async () => {
+        const o = await open({ names: { 8: 'Slow Elevator' } }) // t8 is now like t3, same artist too
+        await ready(o.page); await o.page.mouse.move(150, 420); await sleep(600)
+        return o
+      }
+      const row = (page, n) => page.locator('.list .rowwrap').nth(n)
+      const upTab = async (page) => { await page.getByRole('tab', { name: /Up next/ }).click(); await page.waitForSelector('.upn .row'); await sleep(900) }
+      const listTab = (page) => page.getByRole('tab', { name: 'Playlist' }).click()
+      const out = (page, name) => page.getByLabel(`Remove ${name} from Up next`).last().dispatchEvent('click')
+      const on = (page, i) => until(page, (i) => window.fake.cur() === `spotify:track:t${i}`, i, 3000)
+      const state = (page) => page.evaluate(() => [window.fake.cur().split(':').pop(), window.fake.sdk.filter((c) => c === 'next').length,
+        window.fake.calls.filter((c) => c.path === '/me/player/next').length])
+      await few(3, [
+        async () => {
+          const { page, close } = await start()
+          await upTab(page); await out(page, 'Slow Elevator'); await listTab(page) // the later one, t8
+          await row(page, 3).locator('.row').click(); await on(page, 3); await sleep(1500)
+          is('a song you choose plays when another copy of it was taken out', await state(page), ['t3', 0, 0])
+          await page.evaluate(() => window.fake.skip(4)); await on(page, 7); await sleep(400)
+          await page.keyboard.press('ArrowRight')
+          is('and the copy you took out is still skipped later', await on(page, 9))
+          await close()
+        },
+        async () => {
+          const { page, close } = await start()
+          await row(page, 8).locator('.add').dispatchEvent('click'); await sleep(600)
+          await upTab(page); await page.getByLabel('Remove Slow Elevator from Up next').first().dispatchEvent('click'); await listTab(page)
+          await row(page, 3).locator('.row').click(); await on(page, 3); await sleep(1500)
+          is('also when the copy taken out was one you lined up', await state(page), ['t3', 0, 0])
+          await page.keyboard.press('ArrowRight'); await on(page, 4); await sleep(800)
+          is('which is then skipped when its turn comes', await state(page), ['t4', 2, 0])
+          await close()
+        },
+        async () => {
+          const { page, close } = await start()
+          await row(page, 0).locator('.row').click(); await sleep(1500) // the song playing, from the start
+          await page.keyboard.press('ArrowRight'); await on(page, 1); await sleep(400)
+          await row(page, 0).locator('.add').dispatchEvent('click'); await sleep(600)
+          await upTab(page); await page.getByLabel('Remove Paper Lanterns from Up next').first().dispatchEvent('click'); await sleep(200)
+          await page.keyboard.press('ArrowRight')
+          is('a song chosen earlier and taken out afterwards is skipped', await on(page, 2))
+          await close()
+        },
+      ])
+    },
   }
 }
