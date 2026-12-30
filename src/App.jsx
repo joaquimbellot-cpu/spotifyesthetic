@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getToken, handleCallback, isLoggedIn, logout } from './spotify/auth.js'
 import { getLiked, getMe, getMyPlaylists, isSaved, save, unsave } from './spotify/api.js'
-import { usePlayer } from './spotify/usePlayer.js'
+import { IN_APP_FAILED, usePlayer } from './spotify/usePlayer.js'
 import { songsAround, useAccent, useLoad, useStored, useWindowShown } from './util.js'
 import { Login } from './components/Login.jsx'
 import { Aesthetic } from './components/Aesthetic.jsx'
@@ -122,7 +122,7 @@ function Player({ onLogout }) {
   // Notes like "Lost the connection for a moment" go away by themselves; the
   // one that says the app can't play here stays until you've dealt with it.
   useEffect(() => {
-    if (!p.sdkError || p.inAppFailed) return
+    if (!p.sdkError || (p.inAppFailed && p.sdkError.startsWith(IN_APP_FAILED))) return
     const id = setTimeout(p.clearError, 8000)
     return () => clearTimeout(id)
   }, [p.sdkError, p.inAppFailed])
@@ -233,7 +233,7 @@ function Player({ onLogout }) {
       <ErrorBoundary onError={() => setShowSet(false)}>
         {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}
       </ErrorBoundary>
-      {p.sdkError && (set.output === 'app' || !p.sdkError.startsWith('The in-app')) && (
+      {p.sdkError && (set.output === 'app' || !p.sdkError.startsWith(IN_APP_FAILED)) && (
         <div className="toast" role="alert">
           <span>{p.sdkError}</span>
           {set.output === 'app' && p.inAppFailed && (

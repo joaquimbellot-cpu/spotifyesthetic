@@ -160,4 +160,19 @@ export default ({ open, sleep, is, until, ready }) => ({
     is('music on your phone stays on your phone', await far.page.evaluate(() => [window.fake.st.remote?.id, window.fake.calls.filter((c) => c.method === 'PUT').length]), ['phone', 0])
     await far.close()
   },
+  // The note that the app can't play inside itself: it is for those who chose the app.
+  async inAppNote() {
+    const { page, close } = await open({ settings: { output: 'spotify' } })
+    await ready(page)
+    await page.evaluate(() => window.fake.fire('initialization_error', { message: 'no Widevine' }))
+    await sleep(500)
+    is('no note about the in-app player when the Spotify app is the output', await page.locator('.toast').count(), 0)
+    await close()
+    const app = await open({ settings: { output: 'app' } })
+    await ready(app.page)
+    await app.page.evaluate(() => window.fake.fire('initialization_error', { message: 'no Widevine' }))
+    await until(app.page, () => document.querySelector('.toast')?.textContent.includes("Music can't play inside the app here"))
+    is('the note stays when the app is the output, with a way out', await app.page.locator('.toast button.link').count(), 1)
+    await app.close()
+  },
 })
