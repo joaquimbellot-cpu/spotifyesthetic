@@ -155,6 +155,8 @@ async function threeAtATime(count, job, wanted = () => true) {
 // Every song of a long list, up to `max`. The first 50 are handed to `onPart`
 // as soon as they arrive; the other pages are then fetched a few at a time,
 // for as long as `wanted` says the list is still needed.
+// A list that isn't all there (still loading, or longer than `max`) carries
+// Spotify's own number of songs as `total`.
 async function allSongs(path, pick, { max = 1000, onPart, known, wanted = () => true } = {}) {
   const LIMIT = 50
   const get = (offset) => api(path, { query: { limit: LIMIT, offset } })
@@ -164,12 +166,14 @@ async function allSongs(path, pick, { max = 1000, onPart, known, wanted = () => 
   const have = known?.(pages[0], first?.total)
   if (have) return have
   if (!first?.next) return pages[0]
-  onPart?.(pages[0])
+  onPart?.(Object.assign(pages[0], { total: first.total }))
   const count = Math.ceil(Math.min(first.total ?? max, max) / LIMIT)
-  const all = await threeAtATime(count, async (i) => { pages[i] = songs(await get(i * LIMIT)) }, wanted)
+  const through = await threeAtATime(count, async (i) => { pages[i] = songs(await get(i * LIMIT)) }, wanted)
   // (an error, so that part of a list is never remembered as the whole of it)
-  if (!all) throw new Error('Left before the list had loaded')
-  return pages.flat()
+  if (!through) throw new Error('Left before the list had loaded')
+  const all = pages.flat()
+  if (first.total > max) all.total = first.total
+  return all
 }
 
 // The songs of a playlist. Spotify answers 403 or 404 for the ones it won't
@@ -270,11 +274,14 @@ export async function getLiked(opts) {
 export const knownSongs = (id) => (id === 'liked' ? likedSongs : lists.get(id))?.songs || null
 // Keeps the songs of this list for the next start, which takes them up again with
 // recallLists. After a logout, or for a new login, nothing may be left of them.
-export const keepList = (id) => keepSongs(id, id === 'liked' ? likedSongs : lists.get(id))
+export const keepList = (id) => { const l = id === 'liked' ? likedSongs : lists.get(id); keepSongs(id, l && { ...l, total: l.total ?? l.songs.total }) }
 export function recallLists() {
   const l = recall()
   if (l?.id === 'liked') likedSongs = { songs: l.songs, total: l.total }
-  else if (l) lists.set(l.id, { songs: l.songs, version: l.version, old: true })
+  else if (l) {
+    if (l.total) l.songs.total = l.total // (of a list too long to have all of it; it isn't saved with the songs)
+    lists.set(l.id, { songs: l.songs, version: l.version, old: true })
+  }
 }
 export function forgetLists() {
   likedSongs = null

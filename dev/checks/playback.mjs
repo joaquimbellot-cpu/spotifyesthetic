@@ -109,7 +109,7 @@ export default ({ open, sleep, is, until, ready, few }) => {
       if (body === 'hang') held[n] = () => give(script(n))
       else return give(body ?? script(n))
     })
-    await h.page.reload()
+    await h.page.reload({ waitUntil: 'domcontentloaded' }) // (a script that hangs holds up the rest)
     return {
       ...h, asked,
       late: async (n) => { await held[n]?.(); await sleep(300) },
@@ -272,13 +272,14 @@ export default ({ open, sleep, is, until, ready, few }) => {
         },
         async () => {
           const { page, sound, close } = await loadedAgain()
+          // The part around everything breaks: the one that draws the red notes.
           await page.evaluate(() => {
-            const now = window.player.state()
-            now.track_window.current_track = { ...now.track_window.current_track, uri: 'spotify:track:t9', name: { not: 'a name' } }
-            window.player.fire('player_state_changed', now)
+            window.make = document.createElement
+            document.createElement = function (tag, o) { if (tag === 'span') throw new Error('broken on purpose'); return window.make.call(this, tag, o) }
+            window.player.fire('account_error', {})
           })
-          const broke = await until(page, () => document.querySelector('.oops'))
-          await page.evaluate(() => { window.fake.setPos(window.fake.position()); Object.assign(window.fake.st, { active: false, paused: true }) })
+          const broke = await until(page, () => document.querySelector('.oops') && !document.querySelector('.view'))
+          await page.evaluate(() => { document.createElement = window.make; window.fake.setPos(window.fake.position()); Object.assign(window.fake.st, { active: false, paused: true }) })
           is('music carries on after the screen had to be rebuilt', [broke, await sound()], [true, true])
           await close()
         },

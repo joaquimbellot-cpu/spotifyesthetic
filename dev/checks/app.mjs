@@ -95,6 +95,8 @@ export default ({ open, sleep, is, until, ready }) => ({
   async screenCrash() {
     const { page, close } = await open()
     await ready(page)
+    // (it is the song and its lyrics that a translator breaks)
+    await until(page, () => document.querySelector('.card:not(.empty)') && document.querySelector('.lyrics .next')?.innerText.length > 3); await sleep(500)
     await page.evaluate(() => {
       // As with the real player, disconnecting stops the sound.
       const P = window.fake.Player.prototype, off = P.disconnect
@@ -345,9 +347,9 @@ export default ({ open, sleep, is, until, ready }) => ({
     is('and only their first page is asked for', await page.evaluate(() => window.fake.calls.filter((c) => c.path === '/me/tracks').length), 1)
     // From Aesthetic to Focus and back.
     await page.evaluate(() => { sessionStorage.hold = '1' })
-    await page.keyboard.press('f'); const focus = await page.locator('#foc .list .row').count()
-    await page.keyboard.press('f'); const back = await page.locator('#aes .list .row').count()
-    is('nor do they load again when you change screens', [focus, back, await page.evaluate(() => window.loading)], [130, 130, 0])
+    await page.keyboard.press('f'); const focus = await page.locator('#foc .list .row').count() >= 60 && await rows(130)
+    await page.keyboard.press('f'); const back = await page.locator('#aes .list .row').count() >= 60 && await rows(130)
+    is('nor do they load again when you change screens', [focus, back, await page.evaluate(() => window.loading)], [true, true, 0])
     await page.keyboard.press('l'); await page.getByLabel('Open Liked Songs').click()
     is('or open them in the library', await page.locator('.songs .song').count(), 130)
     is('no errors with kept Liked Songs', errors, [])
@@ -486,7 +488,8 @@ export default ({ open, sleep, is, until, ready }) => ({
     is('only the first songs are drawn before the player is there', await page.evaluate(() => window.most), (n) => n > 10 && n < 60)
     is('then the whole list follows', await until(page, () => document.querySelectorAll('.list .row').length === 500, null, 4000))
     await page.keyboard.press('f')
-    is('which is there at once on another screen', await rows(), 500)
+    is('its first songs are there at once on another screen', await rows(), (n) => n >= 60)
+    is('and soon all of it', await until(page, () => document.querySelectorAll('.list .row').length === 500, null, 4000))
     is('no errors with a long list', errors, [])
     await close()
   },

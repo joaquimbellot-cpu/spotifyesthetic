@@ -256,9 +256,10 @@ function Player({ onLogout }) {
       <ErrorBoundary onError={up.clearNote}>
         <UpNote note={up.note} quiet={!showLib} close={up.clearNote} />
       </ErrorBoundary>
+      {/* The editor takes its list when it opens: start it again if they arrive later. */}
       <ErrorBoundary onError={() => setShowBar(false)}>
         {showBar && (
-          <PlaylistBarEditor playlists={lists} order={set.barOrder} hidden={set.barHidden} onClose={() => setShowBar(false)}
+          <PlaylistBarEditor key={lists === NONE} playlists={lists} order={set.barOrder} hidden={set.barHidden} onClose={() => setShowBar(false)}
             onSave={(order, hidden) => setSet((s) => ({ ...s, barOrder: order, barHidden: hidden }))} />
         )}
       </ErrorBoundary>
