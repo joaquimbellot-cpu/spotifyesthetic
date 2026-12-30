@@ -786,6 +786,61 @@ export default ({ open, sleep, is, until, ready, few }) => {
         },
       ].map((f) => f()))
     },
+    // The player pauses by itself between two songs, so a pause near the start or the end of
+    // one can be a stall. Not the one you just pressed, also when the player is a bit behind.
+    async pauseNearTheStart() {
+      const press = (page, name) => page.evaluate((name) => document.querySelector(`[aria-label="${name}"]`).click(), name)
+      // Every command reaches the player `late` ms after it was given.
+      const slow = async (late, opt = {}) => {
+        const h = await asking(opt, () => {})
+        await h.page.evaluate((late) => {
+          for (const k of ['nextTrack', 'pause']) { const real = window.fake.Player.prototype[k]; window.fake.Player.prototype[k] = async function () { await new Promise((r) => setTimeout(r, late)); return real.call(this) } }
+          window.fake.sdk.length = 0
+        }, late)
+        return { ...h, end: async () => { await sleep(7000); const s = [...await h.now(), await h.page.evaluate(() => window.fake.sdk.join())]; await h.close(); return s } }
+      }
+      // Pause, `then` something that starts music again, and that song stalls at its start.
+      const stalls = (name, then, wait = 300) => async () => {
+        const { page, close } = await asking({ index: 3 }, () => {})
+        await press(page, 'Pause')
+        await sleep(wait)
+        await then(page)
+        await sleep(150)
+        await page.evaluate(async () => {
+          const f = window.fake
+          f.st.paused = false; f.setPos(0); f.emit()
+          await new Promise((r) => setTimeout(r, 200))
+          f.setPos(200); f.st.paused = true; f.emit(); f.sdk.length = 0
+        })
+        is(name, [await playing(page), await page.evaluate(() => window.fake.sdk.join())], [true, 'resume'])
+        await close()
+      }
+      await Promise.all([
+        async () => {
+          const { page, end } = await slow(250)
+          await page.evaluate(async () => {
+            document.querySelector('[aria-label="Next"]').click()
+            await new Promise((r) => setTimeout(r, 100))
+            document.querySelector('[aria-label="Pause"]').click()
+          })
+          is('pause pressed right after Next keeps the new song paused', await end(), ['spotify:track:t1', true, 0, 'next,pause'])
+        },
+        ...[[900, 'at the start of a song'], [177500, 'in the last seconds of one']].map(([at, where]) => async () => {
+          const { page, end } = await slow(60, { position: 60000 })
+          await page.evaluate((at) => {
+            window.fake.setPos(at); window.fake.emit()
+            document.querySelector('[aria-label="Pause"]').click()
+            window.fake.emit() // it still says "playing" once
+          }, at)
+          is(`pause pressed ${where} keeps it paused`, await end(), ['spotify:track:t0', true, 0, 'pause'])
+        }),
+        stalls('a song that stalls after pause and play is started again', (page) => press(page, 'Play')),
+        stalls('and so is one after pause and Next', (page) => press(page, 'Next')),
+        stalls('after pause and Previous', (page) => press(page, 'Previous')),
+        stalls('after pause and a click on a song', (page) => page.locator('.list .row').nth(6).dispatchEvent('click')),
+        stalls('or when the music was started from a phone a moment after the pause', () => {}, 3200),
+      ].map((f) => f()))
+    },
     // "Play sound on: Spotify app", chosen while this app's own player is the one in use.
     async throughSpotifyApp() {
       await Promise.all([
