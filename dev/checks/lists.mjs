@@ -441,4 +441,30 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors', errors, [])
     await close()
   },
+
+  // The player reports every few seconds: the songs of an open list are left alone then.
+  async librarySongsKept() {
+    const { page, errors, close } = await open({ playlists: [12, 210], songMs: 900000 })
+    await ready(page); await page.keyboard.press('l')
+    await page.getByLabel('Open Morning coffee', { exact: true }).click()
+    await until(page, () => document.querySelectorAll('.detail .song').length === 210)
+    await sleep(1000)
+    // (each row asks whether its song is lined up every time it is drawn)
+    await page.evaluate(() => { window.asked = 0; const has = Set.prototype.has; Set.prototype.has = function (x) { if (String(x).startsWith('spotify:track:')) window.asked++; return has.call(this, x) } })
+    const reports = await apiCalls(page, 'GET', '/me/player')
+    // (coming back to the window asks the player at once, as its timer does every few seconds)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await sleep(3000)
+    is('the player has reported', await apiCalls(page, 'GET', '/me/player'), (n) => n > reports)
+    is('and no song was drawn again', await page.evaluate(() => window.asked), (n) => n < 20)
+    const row = (n) => page.locator('.detail .rowwrap').nth(n)
+    const name = await row(3).locator('b').innerText()
+    await row(3).locator('.song').click()
+    is('a click still plays that song', await until(page, (x) => document.querySelector('.bar .mid b').innerText.startsWith(x), name, 3000))
+    is('and marks it in the list', await until(page, (x) => document.querySelector('.detail .song.on b')?.innerText === x, name, 3000))
+    await row(7).locator('.add').dispatchEvent('click')
+    is('+ shows that the song is lined up', await until(page, () => document.querySelectorAll('.detail .rowwrap')[7].querySelector('.add.on'), null, 3000))
+    is('no errors', errors, [])
+    await close()
+  },
 })
