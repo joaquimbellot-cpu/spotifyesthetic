@@ -195,8 +195,9 @@ function Player({ onLogout }) {
       </div>
       {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} up={up} />}
       <UpNote note={up.note} quiet={!showLib} close={up.clearNote} />
+      {/* The editor takes its list when it opens: start it again if they arrive later. */}
       {showBar && (
-        <PlaylistBarEditor playlists={lists} order={set.barOrder} hidden={set.barHidden} onClose={() => setShowBar(false)}
+        <PlaylistBarEditor key={lists === NONE} playlists={lists} order={set.barOrder} hidden={set.barHidden} onClose={() => setShowBar(false)}
           onSave={(order, hidden) => setSet((s) => ({ ...s, barOrder: order, barHidden: hidden }))} />
       )}
       {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}

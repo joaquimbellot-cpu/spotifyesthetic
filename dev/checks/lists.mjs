@@ -42,4 +42,30 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors', errors, [])
     await close()
   },
+
+  async barEditorBeforePlaylists() {
+    const { page, errors, close } = await open({ settings: { mode: 'aes', barOrder: ['p3', 'p1', 'liked', 'p0'], barHidden: ['p5', 'p6'] } })
+    // The playlists can't be fetched, as right after the computer starts.
+    await page.addInitScript(() => {
+      window.listsDown = true
+      window.fake.respond = (u) => { if (window.listsDown && u.pathname.endsWith('/me/playlists')) throw new TypeError('Failed to fetch') }
+    })
+    const kept = () => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('player-settings')); return [s.barOrder, s.barHidden] })
+    const saved = await kept()
+    await page.reload(); await ready(page)
+    const pencil = page.getByLabel('Edit the playlist bar'), ed = page.locator('.bared')
+    const save = () => ed.getByRole('button', { name: 'Save' }).click()
+    await pencil.click(); await save()
+    is('saving before the playlists have loaded closes the editor', await ed.count(), 0)
+    is('and keeps the saved order and hidden list', await kept(), saved)
+    await pencil.click()
+    await page.evaluate(() => { window.listsDown = false; window.dispatchEvent(new Event('online')) })
+    is('an editor left open fills in when they arrive', await until(page, () => document.querySelectorAll('.barlist li').length === 9, null, 3000))
+    is('in the saved order', (await ed.locator('li label span').allInnerTexts()).slice(0, 3), await page.evaluate(() => ['p3', 'p1'].map((id) => window.fake.playlists.find((x) => x.id === id).name).concat('Liked Songs')))
+    is('with the hidden ones unticked', await ed.locator('li.off').count(), 2)
+    await save()
+    is('and saving then keeps them', [(await kept())[0].slice(0, 4), (await kept())[1]], [saved[0], saved[1]])
+    is('no errors', errors.filter((e) => !/Failed to fetch/.test(e)), [])
+    await close()
+  },
 })

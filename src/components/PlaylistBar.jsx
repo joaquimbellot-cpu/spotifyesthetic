@@ -141,7 +141,8 @@ export function PlaylistBarEditor({ playlists, order, hidden, onSave, onClose })
     return n
   })
   const flip = (id) => setOff((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n })
-  const save = () => { onSave(list, [...off].filter((id) => byId.has(id))); onClose() }
+  // Before the playlists have loaded there is nothing to save, only your settings to lose.
+  const save = () => { if (playlists.length) onSave(list, [...off].filter((id) => byId.has(id))); onClose() }
   const reset = () => { setList(playlists.map((pl) => pl.id)); setOff(new Set()) }
   const shownCount = list.filter((id) => !off.has(id)).length
 
