@@ -120,6 +120,7 @@ const isDeviceMissing = (e) => (e?.status === 404 && /device/i.test(e?.message |
 // Spotify's own wording ("Device not found") means nothing to most people.
 const friendly = (e) => {
   if (isDeviceMissing(e)) return 'Lost the connection to Spotify for a moment. Reconnecting, try again in a few seconds.'
+  if (e?.name === 'TypeError' && /fetch|load failed|network/i.test(e.message)) return 'Could not reach Spotify. Check your internet connection and try again.'
   return e?.message || 'Something went wrong talking to Spotify.'
 }
 

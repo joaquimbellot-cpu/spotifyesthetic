@@ -488,6 +488,28 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
       await close()
     },
 
+    // While a song repeats, Spotify lists only that song. That says nothing about the lined up ones.
+    async upNextRepeat() {
+      const { page, close } = await open({ playlists: [12], position: 4000, index: 1, latency: 150, settings: { songsShrink: false } })
+      await ready(page); await sleep(500)
+      const plus = (n) => page.locator('.list .rowwrap').nth(n).locator('.add').dispatchEvent('click')
+      const repeat = () => page.locator('.ctl .mode').nth(1).dispatchEvent('click')
+      const names = () => page.locator('.upn .row b').allInnerTexts()
+      await plus(5); await sleep(400); await plus(9); await sleep(600)
+      await page.getByRole('tab', { name: /Up next/ }).click(); await page.waitForSelector('.upn .row'); await sleep(900)
+      const [out, stays] = await names()
+      await page.getByLabel(`Remove ${out} from Up next`).first().dispatchEvent('click'); await sleep(6500)
+      await repeat(); await sleep(500); await repeat(); await sleep(2500)
+      is('while the song repeats, the lined up one still shows', await names(), [stays])
+      await page.evaluate(() => { window.most = 0; setInterval(() => { const n = {}; document.querySelectorAll('.upn .row b').forEach((b) => { n[b.textContent] = (n[b.textContent] || 0) + 1; window.most = Math.max(window.most, n[b.textContent]) }) }, 20) })
+      await repeat(); await sleep(4500)
+      is('and after that too, without the one taken out', [(await names())[0], await page.locator('.qtabs i').innerText()], [stays, '1'])
+      is('the repeated song is not listed 20 times', await page.evaluate(() => window.most), (x) => x <= 2)
+      await page.keyboard.press('ArrowRight')
+      is('Next plays the one that stayed', await until(page, (n) => document.querySelector('.bar .mid b').textContent.startsWith(n), stays, 4000))
+      await close()
+    },
+
     async upNextEditedPlaylist() {
       const { page, close } = await open({ playlists: [12, 8] })
       // The list of your playlists only gets through later, when one of them has

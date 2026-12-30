@@ -169,6 +169,24 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     await close()
   },
 
+  // In a narrower window the picture reaches under the songs at the side: both can still be clicked.
+  async bigcoversongs() {
+    const { page, close } = await open({ width: 960, height: 1040, playlists: [40, 60], names: Object.fromEntries(Array.from({ length: 70 }, (_, k) => [k, `A longer song name, take ${k}`])), settings: { mode: 'aes', bigArt: true, video: false, songsShrink: false, playlist: 'p1' } })
+    await ready(page); await sleep(1500)
+    const covered = () => page.evaluate(() => {
+      const list = document.querySelector('.queue .list').getBoundingClientRect(), out = new Set()
+      const look = (e, home, name) => { const r = e.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); if (top && !top.closest(home)) out.add(name) }
+      for (const w of document.querySelectorAll('.queue .rowwrap')) { const r = w.querySelector('.add').getBoundingClientRect(); if (r.top >= list.top && r.bottom <= list.bottom) look(w.querySelector('.add'), '.queue', w.querySelector('b').textContent) }
+      for (const b of document.querySelectorAll('.bar button')) look(b, '.bar', b.ariaLabel || b.title)
+      return [...out]
+    })
+    for (const [width, height] of [[960, 1040], [1000, 700], [1100, 800], [1280, 720]]) {
+      await page.setViewportSize({ width, height }); await page.mouse.move(100, 300); await sleep(900)
+      is(`the big cover leaves the songs' + and the buttons free (${width}x${height})`, await covered(), [])
+    }
+    await close()
+  },
+
   // With the cover as the background, the last one stays up until the next has loaded and faded in.
   async bigcoverchange() {
     const { page, ctx, errors, close } = await open({ settings: { mode: 'aes', bigArt: true, video: false }, songMs: 60000 })

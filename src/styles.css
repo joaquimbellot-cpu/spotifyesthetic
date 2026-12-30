@@ -337,6 +337,7 @@ body.libopen #aes [data-near],body.libopen .curwrap{animation-play-state:paused}
 #aes.big .lyrics{position:fixed;left:50%;bottom:calc(50% - var(--ph)/2 + 206px);width:calc(var(--pw)*.76);transform:translateX(-50%);text-align:center}
 #aes.big .lyrics :is(.prev,.next){display:none}
 #aes.big .lyrics{cursor:zoom-out}
+#aes.big .queue{z-index:2} /* narrow windows: over the words and buttons where they meet */
 #aes.big .lyrics:has(.vibetag.open){cursor:auto}
 #aes.big .lyrics .curwrap{margin:0;align-items:end}
 #aes.big .lyrics .cur.ghost{opacity:.42}

@@ -470,6 +470,13 @@ export default ({ open, sleep, is, until, ready, few }) => {
       is('and the music carries on', await page.evaluate(() => [window.fake.st.paused, window.fake.position() > 60000]), [false, true])
       await close()
     },
+    async offlineClick() {
+      const { page, close } = await open({ position: 4000 })
+      await page.waitForSelector('.list .row'); await sleep(1500)
+      await page.evaluate(() => { window.fake.offline = true }); await page.locator('.list .row').nth(4).dispatchEvent('click')
+      is('picking a song without internet says what is wrong in plain words', await until(page, () => document.querySelector('.toast')?.innerText.includes('Check your internet connection'), null, 15000))
+      await close()
+    },
     // A try to connect that hung and says no later on must not disturb the one that worked.
     async lateNoToConnect() {
       const { page, close } = await dropped()

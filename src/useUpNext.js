@@ -18,7 +18,7 @@ let n = 0
 export function useUpNext(p, shown) {
   const [added, setAdded] = useState([])
   const [removed, setRemoved] = useState([])
-  const [data, setData] = useState(null) // { queue, order, track, context }
+  const [data, setData] = useState(null) // { queue, order, track, context, one: asked while this song repeats }
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState(null)
@@ -79,8 +79,12 @@ export function useUpNext(p, shown) {
       // The Web API runs a second or so behind: an answer about the song before
       // this one is no use, ask again shortly.
       if (r.current && now && !same(r.current, now) && tries < 3) { setTimeout(() => my === round.current && load(tries + 1), 1200); return }
+      // While a song repeats, Spotify lists only that song, 20 times, and still
+      // does for a moment after repeat is off again.
+      const one = pRef.current.repeat === 'track'
+      if (!one && r.queue.length > 1 && order?.length !== 1 && r.queue.every((t) => same(t, now)) && tries < 3) { setTimeout(() => my === round.current && load(tries + 1), 1200); return }
       setFailed(false)
-      setData({ queue: r.queue, order, track: now, context })
+      setData({ queue: r.queue, order, track: now, context, one })
     } catch { if (my === round.current) setFailed(true) }
   }, [])
   const nextUri = p.local ? p.upcoming?.uri || 'none' : ''
@@ -99,7 +103,7 @@ export function useUpNext(p, shown) {
   }, [failed, wanted, load])
 
   const list = useMemo(() => {
-    if (!data) return null
+    if (!data || (data.one && p.repeat !== 'track')) return null
     let queue = data.queue
     // The song just changed and Spotify hasn't answered yet: move the list up.
     const at = same(data.track, p.track) ? -1 : queue.findIndex((t) => same(t, p.track))
