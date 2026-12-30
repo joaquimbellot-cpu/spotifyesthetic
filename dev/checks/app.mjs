@@ -550,4 +550,49 @@ export default ({ open, sleep, is, until, ready }) => ({
     is('no errors but the ones Spotify sent', errors.filter((e) => !/status of (403|429|50[02])/.test(e)), [])
     await close()
   },
+  // The desktop app, hidden, asks once for a big buffer, which starts a clean-up
+  // of what the screen leaves behind. A browser tab manages that by itself.
+  async hiddenCleanUp() {
+    const asked = async (app) => {
+      const { page, errors, close } = await open()
+      await page.clock.install()
+      await page.addInitScript((app) => {
+        window.big = []
+        window.ArrayBuffer = class extends ArrayBuffer { constructor(n, ...r) { super(n, ...r); if (n >= 64 << 20) window.big.push(n >> 20) } }
+        if (app) window.desktop = { onVisibility: (cb) => { (window.shows ||= new Set()).add(cb); return () => window.shows.delete(cb) } }
+      }, app)
+      await page.reload()
+      await ready(page)
+      const show = (vis) => page.evaluate(([app, vis]) => {
+        if (app) return window.shows.forEach((cb) => cb(vis))
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (vis ? 'visible' : 'hidden') })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }, [app, vis])
+      const pass = async (ms) => { await page.clock.fastForward(ms); await sleep(150) }
+      const big = () => page.evaluate(() => window.big)
+      const seen = []
+      await show(false); await pass(14000); await show(true); await pass(10000)
+      seen.push(await big())
+      await show(false); await pass(15500)
+      seen.push(await page.evaluate(() => document.querySelector('.view').hidden), await big())
+      await pass(3500)
+      seen.push(await big())
+      await pass(60000)
+      seen.push(await big())
+      await show(true); await show(false); await pass(15500); await show(true); await pass(10000)
+      seen.push(await big())
+      const out = { seen, errors: [...errors] }
+      await close()
+      return out
+    }
+    const app = await asked(true)
+    is('a window hidden for a moment starts no clean-up', app.seen[0], [])
+    is('nor does one just put out of sight', app.seen.slice(1, 3), [true, []])
+    is('a few seconds later the desktop app asks for the clean-up', app.seen[3], [96])
+    is('only once while it stays hidden', app.seen[4], [96])
+    is('and not when it is back before that', app.seen[5], [96])
+    const tab = await asked(false)
+    is('a browser tab never asks', [tab.seen[1], tab.seen[4], tab.seen[5]], [true, [], []])
+    is('no page errors while cleaning up', [...app.errors, ...tab.errors], [])
+  },
 })

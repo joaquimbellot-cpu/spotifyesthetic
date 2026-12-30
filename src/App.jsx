@@ -104,6 +104,14 @@ function Player({ onLogout }) {
   // Minimized or hidden for a while: stop drawing the screen (the music, the
   // timer and the mini player carry on), which frees what it takes to draw it.
   const windowShown = useWindowShown()
+  // Hidden, the desktop app gets round to clearing what the screen leaves behind
+  // only by luck. Asking for a big buffer makes it do so now; never written to,
+  // the buffer itself takes no memory.
+  useEffect(() => {
+    if (windowShown || !window.desktop) return
+    const t = setTimeout(() => { try { new ArrayBuffer(96 << 20) } catch { /* no room: skip it */ } }, 3000)
+    return () => clearTimeout(t)
+  }, [windowShown])
   const up = useUpNext(p, windowShown && !showLib && (set.songs || set.mode !== 'aes'))
   if (up.isOut(p.upcoming)) p.upcoming = null // it will be skipped, so it isn't what comes next
 
