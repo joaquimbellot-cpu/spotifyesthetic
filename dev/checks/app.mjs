@@ -1,5 +1,33 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
 export default ({ open, sleep, is, until, ready }) => ({
+  // Someone the shared Spotify app doesn't list: they can log in, then every request is turned down.
+  async notAllowed() {
+    const { page, errors, close } = await open()
+    // Loads the app again with /me (and with `all`, everything else) answering `status`.
+    await page.addInitScript(() => {
+      const [status, all] = JSON.parse(sessionStorage.getItem('turned-down') || '[0]')
+      if (status) window.fake.respond = (u) => u.hostname === 'api.spotify.com' && (all || u.pathname === '/v1/me')
+        ? new Response(JSON.stringify({ error: { status, message: 'User not registered in the Developer Dashboard' } }), { status }) : undefined
+    })
+    const load = async (...how) => { await page.evaluate((how) => sessionStorage.setItem('turned-down', JSON.stringify(how)), how); await page.reload() }
+    const notes = () => page.evaluate(() => [...document.querySelectorAll('.toast span')].map((x) => x.textContent))
+    const help = "Spotify says you're not allowed. Ask the person who shared the app to add your Spotify email in their Spotify developer dashboard."
+    await load(403, true)
+    await until(page, () => document.querySelector('.toast'), null, 4000)
+    is('someone not allowed on the Spotify app is told what to do', await notes(), [help])
+    await page.evaluate(() => window.fake.fire('account_error', { message: 'not allowed' }))
+    await sleep(300)
+    is('and no note about Premium takes its place', await notes(), [help])
+    const dismiss = page.getByLabel('Dismiss')
+    if (await dismiss.count()) await dismiss.click()
+    is('the note can be closed', (await notes()).includes(help), false)
+    await load(503)
+    const tries = () => window.fake.calls.filter((c) => c.path === '/me').length > 1
+    is('when Spotify is only down, the app asks again', await until(page, tries, null, 6000))
+    is('and says nothing about being allowed', await notes(), [])
+    is('no page errors when turned down', errors.filter((e) => !/User not registered|status of 50?3/.test(e)), [])
+    await close()
+  },
   // The heart, while Spotify is slow to answer or says no.
   async heart() {
     const { page, errors, close } = await open()

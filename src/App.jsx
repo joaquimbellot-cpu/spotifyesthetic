@@ -29,6 +29,7 @@ const TIMING = ['lyricsDelay', 'videoOffset']
 
 const NONE = [] // the playlists haven't loaded yet
 const likedFirst = () => getLiked().then((l) => songsAround(l))
+const NOT_ALLOWED = "Spotify says you're not allowed. Ask the person who shared the app to add your Spotify email in their Spotify developer dashboard."
 
 export default function App() {
   const [authed, setAuthed] = useState(false)
@@ -61,6 +62,7 @@ export default function App() {
 function Player({ onLogout }) {
   const [set, setSet] = useStored('player-settings', DEFAULTS, TIMING)
   const [me, setMe] = useState(null)
+  const [denied, setDenied] = useState(false) // you can log in, but the Spotify app doesn't list you
   const [playlists, setPlaylists] = useState(NONE)
   // What the bar can hold: your Liked Songs and your playlists. Liking a song
   // changes `likes`, which makes an open Liked Songs list look again.
@@ -97,7 +99,12 @@ function Player({ onLogout }) {
   const up = useUpNext(p, windowShown && !showLib && (set.songs || set.mode !== 'aes'))
   if (up.isOut(p.upcoming)) p.upcoming = null // it will be skipped, so it isn't what comes next
 
-  useLoad(async (live) => { const x = await getMe(); if (live()) setMe(x) })
+  useLoad(async (live) => {
+    try { const x = await getMe(); if (live()) setMe(x) } catch (e) {
+      if (e.status === 403 && live()) setDenied(true)
+      throw e
+    }
+  })
   useLoad(async (live) => {
     const pls = await getMyPlaylists()
     if (!live()) return
@@ -233,7 +240,13 @@ function Player({ onLogout }) {
       <ErrorBoundary onError={() => setShowSet(false)}>
         {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}
       </ErrorBoundary>
-      {p.sdkError && (set.output === 'app' || !p.sdkError.startsWith(IN_APP_FAILED)) && (
+      {/* Before any note from the player: whatever it says then comes from this. */}
+      {denied ? (
+        <div className="toast" role="alert">
+          <span>{NOT_ALLOWED}</span>
+          <button onClick={() => setDenied(false)} aria-label="Dismiss">✕</button>
+        </div>
+      ) : p.sdkError && (set.output === 'app' || !p.sdkError.startsWith(IN_APP_FAILED)) && (
         <div className="toast" role="alert">
           <span>{p.sdkError}</span>
           {set.output === 'app' && p.inAppFailed && (
