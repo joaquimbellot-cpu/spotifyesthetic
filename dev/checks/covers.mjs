@@ -118,4 +118,97 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors with songs without a cover', errors, [])
     await close()
   },
+
+  // With the cover as the background, the last one stays up until the next has loaded and faded in.
+  async bigcoverchange() {
+    const { page, ctx, errors, close } = await open({ settings: { mode: 'aes', bigArt: true, video: false }, songMs: 60000 })
+    let hold = false, fail = false
+    const held = []
+    await ctx.route(/i\.scdn\.co\/image\/\d+-640/, async (route) => {
+      if (fail) return route.fulfill({ status: 404, body: '' })
+      if (hold) await new Promise((go) => held.push(go))
+      await route.fallback().catch(() => {})
+    })
+    const slow = () => { hold = true }
+    const arrive = () => { hold = false; held.splice(0).forEach((go) => go()) }
+    await ready(page)
+    // Every frame: is one whole cover there at full strength, and how strong is the newest.
+    await page.evaluate(() => {
+      const look = () => {
+        const all = [...document.querySelectorAll('.bigart img')], last = all.at(-1)
+        const whole = (i) => i.complete && i.naturalWidth > 0
+        if (window.seen && document.querySelector('.bigart')) {
+          if (!all.some((i) => whole(i) && getComputedStyle(i).opacity === '1')) window.seen.bare++
+          if (last && whole(last)) window.seen.faint = Math.min(window.seen.faint, +getComputedStyle(last).opacity)
+        }
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    const watch = () => page.evaluate(() => { window.seen = { bare: 0, faint: 1 } })
+    const seen = () => page.evaluate(() => window.seen)
+    const covers = () => page.evaluate(() => [...document.querySelectorAll('.bigart img')].map((i) => +i.src.match(/(\d+)-640/)[1]))
+    const alone = (n) => until(page, (n) => { const all = document.querySelectorAll('.bigart img'); return all.length === 1 && all[0].src.endsWith(`/${n}-640`) && all[0].complete && getComputedStyle(all[0]).opacity === '1' }, n, 4000)
+    const skip = async (d, n) => { await page.keyboard.press(d > 0 ? 'ArrowRight' : 'ArrowLeft'); await until(page, (n) => document.querySelector('.card img')?.src.endsWith(`/${n}-300`), n) }
+    await alone(0); await sleep(300)
+
+    await page.evaluate(() => { document.querySelector('.bigart img').kept = true })
+    await watch(); slow(); await skip(1, 1); await sleep(1200)
+    is('the last cover stays while the next one is slow to load', [(await seen()).bare, await covers()], [0, [0, 1]])
+    is('and it is the same picture, not loaded again', await page.evaluate(() => document.querySelector('.bigart img').kept === true))
+    await watch(); arrive()
+    is('the new one is soon left on its own', await alone(1))
+    is('after fading in over the old one', await seen(), (s) => s.bare === 0 && s.faint < 0.5)
+
+    await watch(); slow(); await skip(1, 2); await skip(1, 3); await sleep(1100)
+    is('skipping twice keeps the last cover that loaded', await covers(), [1, 3])
+    arrive(); await alone(3)
+    slow(); await skip(1, 4); await skip(-1, 3); await sleep(200); arrive()
+    is('going back before the next one loads keeps the cover up', [await alone(3), (await seen()).bare], [true, 0])
+
+    await watch(); await skip(1, 4); await until(page, () => document.querySelector('.bigart img.in')); await skip(-1, 3)
+    is('going back in the middle of a fade ends on the right cover', [await alone(3), (await seen()).bare], [true, 0])
+
+    fail = true; await skip(1, 4)
+    is('a cover that does not load takes the old one away', await until(page, () => document.querySelectorAll('.bigart img').length === 1, null, 4000))
+    fail = false; await skip(1, 5)
+    is('and the one after it shows', await alone(5))
+
+    await page.keyboard.press('Escape'); await until(page, () => !document.querySelector('.bigart'))
+    await skip(1, 6); slow(); await page.locator('.card').click(); await sleep(200)
+    is('opened again after a song change, only the new cover is there', await covers(), [6])
+    arrive()
+    is('no errors changing the big cover', errors.filter((e) => !e.includes('404')), [])
+    await close()
+  },
+
+  // The music video hides the card, so the big cover can't shrink back into it.
+  async bigcovervideo() {
+    const { page, errors, close } = await open({ settings: { mode: 'aes', bigArt: true }, songMs: 60000 })
+    await page.addInitScript(() => {
+      localStorage.setItem('own-youtube-key', 'fake')
+      window.YT = { Player: class {
+        constructor(el, o) { this.o = o; this.state = -1; setTimeout(() => o.events.onReady({ target: this }), 30) }
+        loadVideoById() { setTimeout(() => { this.state = 1; this.o.events.onStateChange({ target: this, data: 1 }) }, 600) }
+        getPlayerState() { return this.state }
+        getCurrentTime() { return 0 }
+        getDuration() { return 200 }
+        mute() {} seekTo() {} playVideo() {} pauseVideo() {} destroy() {}
+      } }
+      window.fake.respond = (u) => u.hostname === 'www.googleapis.com' ? new Response(JSON.stringify({ items: [{ id: { videoId: 'v' }, snippet: { title: 'x', channelTitle: '' } }] })) : undefined
+      // while the video layout is on: the narrowest and the faintest the big cover gets
+      window.seen = { width: 1e9, faint: 1 }
+      const look = () => {
+        const art = document.querySelector('#aes.mvon') && document.querySelector('.bigart .art')
+        if (art) { window.seen.width = Math.min(window.seen.width, art.getBoundingClientRect().width); window.seen.faint = Math.min(window.seen.faint, +getComputedStyle(art).opacity) }
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    await page.reload()
+    is('the video starts and the big cover goes', await until(page, () => document.querySelector('#aes.mvon') && !document.querySelector('.bigart')))
+    is('fading out where it is, not flying into the corner', await page.evaluate(() => window.seen), (s) => s.width >= 1440 && s.faint < 0.5)
+    is('no errors as the video takes over', errors, [])
+    await close()
+  },
 })
