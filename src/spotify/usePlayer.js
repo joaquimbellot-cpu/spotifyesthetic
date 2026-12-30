@@ -246,6 +246,14 @@ export function usePlayer(output, { fallbackContext } = {}) {
     } finally { over() }
   }
 
+  // When music was last sent to the player here (0: not, or elsewhere since).
+  const hereAtRef = useRef(0)
+  const sendTo = async (id, fn) => {
+    const note = () => { hereAtRef.current = id === deviceRef.current ? Date.now() : 0 }
+    note()
+    try { const r = await fn(id); note(); return r } catch (e) { hereAtRef.current = 0; throw e }
+  }
+
   const sdkNow = () => Promise.resolve(playerRef.current?.getCurrentState?.()).catch(() => null)
 
   // 1. Start the in-app player, and keep it connected and playing.
@@ -643,11 +651,18 @@ export function usePlayer(output, { fallbackContext } = {}) {
     const came = Date.now()
     if (n < askRef.current.used) return // a later question was answered first
     askRef.current.used = n
+    const sent = Date.now() - hereAtRef.current < 5000 // music was just sent here
     // Ask the in-app player again: its answer from before the Web API's is old by
     // now, which would set the song (and the lyrics) back by that much.
-    if (st) st = await sdkNow()
+    // (Just after music was sent here it may only now have a state at all.)
+    if (st || (sent && id)) st = await sdkNow()
+    const away = p?.device?.id && p.device.id !== id
+    // The Web API can still tell of the device the music was on before. Once the screen
+    // shows the song from here, that must not bring the old one back.
+    const behind = away && sent && st && sdkUri(st) === sRef.current.track?.uri
+    if (behind) again(700)
     // Another device plays, or was playing and is paused now.
-    const elsewhere = p?.device?.id && p.device.id !== id && (p.is_playing || (p.device.id === sRef.current.device?.id && !sound.alive()))
+    const elsewhere = away && !behind && (p.is_playing || (p.device.id === sRef.current.device?.id && !sound.alive()))
     if (st && !elsewhere) {
       setSdkActive(true)
       setS((o) => {
@@ -731,14 +746,14 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const send = useCallback(async (press, fn) => {
     let id = await target(press)
     if (!isLast(press)) return
-    try { return await fn(id) } catch (e) {
+    try { return await sendTo(id, fn) } catch (e) {
       if (!isDeviceMissing(e)) throw e
     }
     if (!isLast(press)) return
     await sp.transfer(id, false).catch(() => {})
     await sleep(800)
     if (!isLast(press)) return
-    try { return await fn(id) } catch (e) {
+    try { return await sendTo(id, fn) } catch (e) {
       if (!isDeviceMissing(e) || id !== deviceRef.current) throw e
     }
     if (!isLast(press)) return
@@ -747,7 +762,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
     id = await waitForDevice(15000)
     if (!isLast(press)) return
     if (!id) throw new Error('Could not reach Spotify. Check your internet connection and try again.')
-    return fn(id)
+    return sendTo(id, fn)
   }, [target, waitForDevice])
 
   // Commands for whatever is playing right now, wherever it is (pause, next,
@@ -913,7 +928,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       const play = !sRef.current.paused
       if (play) wantPlay()
       const id = await waitForDevice()
-      if (id) await sp.transfer(id, play)
+      if (id) await sendTo(id, (to) => sp.transfer(to, play))
     }),
     reconnect: () => { setSdkError(null); reconnectRef.current() },
   }

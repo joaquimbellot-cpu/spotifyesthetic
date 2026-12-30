@@ -205,6 +205,42 @@ export default ({ open, sleep, is, until, ready, few }) => {
     }
   }
 
+  // A phone plays when something here moves the music to this app. Spotify's Web API
+  // runs a little behind: for `window.lag` ms more it still tells of the phone.
+  // `window.slow` makes those answers come late, `titles` are the songs shown one
+  // after the other, and `shuffled` says which device a press of Shuffle went to.
+  const fromPhone = async () => {
+    const h = await open({ position: 60000, remote: { id: 'phone', name: 'Phone', type: 'Smartphone' } })
+    await ready(h.page)
+    await until(h.page, () => document.querySelector('.card b')?.innerText === 'Paper Lanterns' && document.querySelector('[aria-label="Pause"]'))
+    await h.page.evaluate(() => {
+      const f = window.fake
+      let before = null, till = 0
+      window.lag = 1500
+      window.titles = [document.querySelector('.card b').innerText]
+      new MutationObserver(() => { const t = document.querySelector('.card b')?.innerText; if (t && t !== window.titles.at(-1)) window.titles.push(t) }).observe(document.body, { subtree: true, childList: true, characterData: true })
+      const tells = () => JSON.stringify({ timestamp: f.st.at, is_playing: !f.st.paused, progress_ms: f.position(), item: f.track(+f.cur().split(':t').pop()), context: { uri: f.st.context }, device: { ...f.st.remote, is_active: true, volume_percent: 70 } })
+      f.respond = (u, method, init) => {
+        const moves = u.pathname === '/v1/me/player/play' || (u.pathname === '/v1/me/player' && method === 'PUT' && JSON.parse(init.body).play !== undefined)
+        if (moves && f.st.remote) { before = tells(); till = Date.now() + window.lag }
+        if (u.pathname !== '/v1/me/player' || method !== 'GET') return null
+        if (Date.now() >= till) return null
+        const old = new Response(before)
+        return window.slow ? new Promise((r) => setTimeout(() => r(old), window.slow)) : old
+      }
+    })
+    return {
+      ...h,
+      click: (n) => h.page.locator('.list .row').nth(n).dispatchEvent('click'),
+      titles: () => h.page.evaluate(() => window.titles),
+      shuffled: async () => {
+        await h.page.locator('[aria-label="Shuffle"]').first().dispatchEvent('click')
+        await until(h.page, () => window.fake.calls.some((c) => c.path === '/me/player/shuffle'), null, 3000)
+        return h.page.evaluate(() => window.fake.calls.filter((c) => c.path === '/me/player/shuffle').map((c) => new URLSearchParams(c.q).get('device_id')))
+      },
+    }
+  }
+
   return {
     // The page of the desktop app is loaded again (after a crash, or with Ctrl+R).
     async playsOnAfterReload() {
@@ -1042,6 +1078,73 @@ export default ({ open, sleep, is, until, ready, few }) => {
           await press('epeat', 2)
           await until(page, () => window.got.length, null, 3000)
           is('a press that is never answered does not block the button', [await mode(page), await got()], [2, ['track']])
+          await close()
+        },
+      ].map((f) => f()))
+    },
+    // The screen must not go back to what the phone played once it shows the song here.
+    async phoneToHere() {
+      await Promise.all([
+        async () => {
+          const { page, click, titles, shuffled, errors, close } = await fromPhone()
+          await click(2)
+          // (once the question that follows a click has had its answer)
+          await until(page, () => { const c = window.fake.calls, i = c.findIndex((x) => x.path === '/me/player/play'); return i >= 0 && c.slice(i).some((x) => x.method === 'GET' && x.path === '/me/player' && Date.now() - x.t > 200) })
+          is('Shuffle pressed just after the click goes to this app', await shuffled(), ['dev-app'])
+          await sleep(1500)
+          is('the song clicked here stays on the screen', await titles(), ['Paper Lanterns', 'Copper Sky'])
+          is('no errors after taking over from the phone', errors, [])
+          await close()
+        },
+        async () => {
+          const { page, click, titles, close } = await fromPhone()
+          // It has the song only after 0.6 s, and the answers take 0.4 s.
+          await page.evaluate(() => {
+            const f = window.fake, state = f.Player.prototype.state
+            let from = 0
+            f.Player.prototype.state = function () {
+              if (!from && !f.st.remote) { from = Date.now() + 600; setTimeout(f.emit, 620) }
+              return Date.now() < from ? null : state.call(this)
+            }
+            window.slow = 400
+          })
+          await click(2)
+          await sleep(2300)
+          is('also when the in-app player is slow to have the song', await titles(), ['Paper Lanterns', 'Copper Sky'])
+          await close()
+        },
+        async () => {
+          const { page, click, titles, close } = await fromPhone()
+          await click(2)
+          await until(page, () => window.titles.length > 1)
+          await page.locator('[aria-label="Pause"]').first().dispatchEvent('click')
+          await sleep(1800)
+          is('and when pause is pressed right away', [await titles(), await page.evaluate(() => window.fake.st.paused), await page.locator('[aria-label="Play"]').count() > 0], [['Paper Lanterns', 'Copper Sky'], true, true])
+          await close()
+        },
+        async () => {
+          const { page, close } = await fromPhone()
+          const said = () => page.getByText('Music is playing on Phone').count()
+          await page.getByRole('button', { name: 'Style', exact: true }).click()
+          await page.getByRole('button', { name: 'Move it here' }).click()
+          await until(page, () => !document.body.innerText.includes('Music is playing on Phone'), null, 3000)
+          let back = 0
+          for (let i = 0; i < 12; i++) { await sleep(100); back += await said() }
+          is('music moved here by the button does not show as on the phone again', back, 0)
+          await close()
+        },
+        // The phone takes the music back and nobody tells the in-app player.
+        async () => {
+          const { page, click, close } = await fromPhone()
+          await click(2)
+          await until(page, () => window.titles.length > 1)
+          await page.evaluate(() => {
+            const f = window.fake, was = f.Player.prototype.state
+            f.Player.prototype.state = function () { const r = f.st.remote; f.st.remote = null; const s = was.call(this); f.st.remote = r; return s }
+            f.st.remote = { id: 'phone', name: 'Phone', type: 'Smartphone' }
+            f.st.i = 5
+          })
+          is('music that really moved to a phone still shows as playing there', await until(page, () => document.querySelector('.card b').innerText === 'Radio Silence', null, 9000))
           await close()
         },
       ].map((f) => f()))
