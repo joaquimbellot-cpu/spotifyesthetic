@@ -399,4 +399,23 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors opening and closing it', errors, [])
     await close()
   },
+
+  // The night sky is worked out when it is first shown, not at every start, and it is always the same one.
+  async nightsky() {
+    const { page, errors, close } = await open({ paused: true, position: 10000, settings: { mode: 'lyr', lyStyle: 'neon', video: false } })
+    // the search for a star's place hands Math.min every star before it
+    await page.addInitScript(() => { const min = Math.min; window.searched = 0; Math.min = (...n) => { if (n.length > 30) window.searched++; return min(...n) } })
+    await page.reload(); await page.waitForSelector('#lyr .ls .wd')
+    is('no night sky is worked out for a start without one', await page.evaluate(() => window.searched), 0)
+    const sky = () => page.locator('.lybg > .night').evaluate((n) => [...n.querySelectorAll('path, i')].map((x) => x.getAttribute('d') || x.getAttribute('style')).join('|'))
+    const pick = async (name) => { await page.getByRole('button', { name, exact: true }).click() }
+    await page.keyboard.press('s'); await pick('Constellation')
+    const first = await sky()
+    is('the night sky is the same as ever', createHash('sha1').update(first).digest('hex'), '5c5ada9cb5ed2cf24289c768b458df822fdde95b')
+    const n = await page.evaluate(() => window.searched)
+    await pick('Neon'); await page.waitForSelector('.lybg > .night', { state: 'detached' }); await pick('Constellation')
+    is('and is not worked out again when it comes back', [await sky() === first, await page.evaluate(() => window.searched)], [true, n])
+    is('no errors showing it', errors, [])
+    await close()
+  },
 })
