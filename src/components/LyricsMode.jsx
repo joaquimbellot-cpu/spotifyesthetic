@@ -99,7 +99,11 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
   const art = useArt(t?.thumb || t?.image)
   const auto = set.lyStyle === 'auto'
   const guess = useVibe(t, ly, auto)
-  const vibe = auto ? (t && getPick(t.uri)) || guess?.vibe : null
+  // Until the guess is for this song, the last shown look stays on: not the last
+  // song's guess, which your own pick may have overruled.
+  const shown = useRef(null)
+  const vibe = auto ? (t && getPick(t.uri)) || (guess && guess.uri === t?.uri ? guess.vibe : shown.current) : null
+  shown.current = vibe
   const style = styleOf(auto ? AUTO[vibe] : set.lyStyle)
   const look = useMemo(() => lookFor(style, set, art), [style, set.lyText, set.lyKey, set.lyBg, set.lyBgColour, art])
   const font = useMemo(() => FONTS.find((f) => f.id === set.lyFont), [set.lyFont])

@@ -71,4 +71,35 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors leaving early', errors, [])
     await close()
   },
+  // Skipping from a song you picked a style for: it stays until the next song's own
+  // look is known. The guess you overruled is never shown.
+  async lyricsSkipFromOwnPick() {
+    const skip = async (mode, sel, look, last) => {
+      const { page, errors, close } = await open({ settings: { mode, lyStyle: 'auto', video: false } })
+      await page.evaluate(() => localStorage.setItem('vibe-picks', JSON.stringify({ 'spotify:track:t0': 'dark' })))
+      await page.reload()
+      await page.waitForSelector(sel + look('dark'), { state: 'attached' })
+      await sleep(800) // (long enough for the guess you overruled to be there too)
+      await page.evaluate((s) => {
+        // (the next song's genres are slow to come, so its guess is too)
+        window.fake.respond = (u) => u.pathname === '/v1/artists/a1' && new Promise((r) => setTimeout(() => r(new Response('{"genres":["dance pop"]}')), 700))
+        const now = () => document.querySelector(s)?.className.match(/\b(ls|v)-\w+/)?.[0]
+        window.looks = [now()]
+        new MutationObserver(() => { const c = now(); if (c && c !== window.looks.at(-1)) window.looks.push(c) }).observe(document.body, { subtree: true, childList: true, attributes: true })
+        window.fake.skip(1)
+      }, sel)
+      // (the Aesthetic screen changes looks only between lines)
+      await until(page, (w) => window.looks.includes(w), last, 6000)
+      return { seen: await page.evaluate(() => window.looks), errors, close }
+    }
+    await Promise.all([
+      ['lyr', '#lyr .ls', (v) => `.ls-${{ dark: 'deep', party: 'neon' }[v]}`, ['ls-deep', 'ls-neon'], 'the Lyrics screen'],
+      ['aes', '.lyrics', (v) => `.v-${v}`, ['v-dark', 'v-party'], 'the Aesthetic screen'],
+    ].map(async ([mode, sel, look, want, name]) => {
+      const { seen, errors, close } = await skip(mode, sel, look, want[1])
+      is(`${name} goes straight from your pick to the next song's look`, seen, want)
+      is(`no errors on ${name}`, errors, [])
+      await close()
+    }))
+  },
 })

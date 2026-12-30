@@ -82,9 +82,10 @@ export function Lyrics({ p, edit, offsetMs = 0, vibeOn = true }) {
   useEffect(() => { setPickState(uri ? getPick(uri) : null) }, [uri])
 
   // The guess is for the current song only once it has caught up; until then
-  // the last song's look stays on.
+  // the last song's look stays on (not its guess, which your own pick may have
+  // overruled).
   const autoNow = auto && auto.uri === uri ? auto.vibe : null
-  const want = vibeOn ? (pick || auto?.vibe || null) : null, art = auto?.art
+  const want = vibeOn ? pick || autoNow : null, art = auto?.art
   const [{ vibe, art: cover }, setLook] = useState({ vibe: null, art: null })
 
   // While the words pop in one by one there is nothing to read ahead, so lines
@@ -99,7 +100,7 @@ export function Lyrics({ p, edit, offsetMs = 0, vibeOn = true }) {
   // Another look starts the words' animation again, so it waits for the next line,
   // unless you picked it yourself, there was none yet or nobody is singing.
   const free = !vibe || !lines[i] || lines[i].rest
-  useLayoutEffect(() => { setLook((o) => (o.vibe === want && o.art === art ? o : { vibe: want, art })) }, [i, uri, pick, vibeOn, free && want, free && art])
+  useLayoutEffect(() => { setLook((o) => { const v = vibeOn ? want || o.vibe : null; return o.vibe === v && o.art === art ? o : { vibe: v, art } }) }, [i, uri, pick, vibeOn, free && want, free && art])
 
   const colors = vibe ? vibeColors(vibe, cover) : null
   const vstyle = colors ? { '--ly-main0': colors.main, '--ly-key0': colors.key, '--ly-glow': colors.glow, '--ly-dim': colors.dim } : undefined
