@@ -3,9 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 const still = () => matchMedia('(prefers-reduced-motion:reduce)').matches
 const EASE = 'cubic-bezier(.3,.9,.25,1)'
 
-// The album cover as the whole background, like on an iPhone's lock screen. It
-// grows out of the cover on the card (`card` is its ref) and shrinks back into
-// it. Only a transform moves, so it stays smooth.
+// The album cover in a wide window with black around it. The cover itself is whole
+// and sharp in the middle; to the sides it goes on as its own soft mirror image.
+// It grows out of the cover on the card (`card` is its ref) and shrinks back into it.
 export function BigArt({ src, open, card }) {
   const [there, setThere] = useState(open)
   // The last cover that has loaded (`top`) and, while that one fades in, the one under it.
@@ -26,7 +26,7 @@ export function BigArt({ src, open, card }) {
   // A picture that stayed on the page has no second load event (going back to the
   // song before while the new cover is still fading in).
   useLayoutEffect(() => {
-    const img = ref.current?.querySelector('.art').lastChild
+    const img = [...(ref.current?.querySelectorAll('.sharp') || [])].at(-1)
     if (img?.complete && img.naturalWidth) loaded()
   }, [src, there])
   useEffect(() => {
@@ -42,12 +42,13 @@ export function BigArt({ src, open, card }) {
     first.current = false
     if (start && was.current) return
     was.current = open
-    const art = ref.current.querySelector('.art'), shade = ref.current.querySelector('.shade')
+    const art = ref.current.querySelector('.art'), dark = ref.current.querySelector('.dark')
     const ms = still() ? 1 : open ? 620 : 460
+    const whole = { transform: 'none', clipPath: `inset(0 0 round ${getComputedStyle(art).borderRadius})` }
     const place = from(card.current?.querySelector('img'), art)
     const moves = [
-      art.animate(open ? [place, {}] : [{}, place], { duration: ms, easing: EASE, fill: 'both' }),
-      shade.animate([{ opacity: open ? 0 : 1 }, { opacity: open ? 1 : 0 }], { duration: ms, easing: 'ease', fill: 'both' }),
+      art.animate(open ? [place, whole] : [whole, place], { duration: ms, easing: EASE, fill: 'both' }),
+      dark.animate([{ opacity: open ? 0 : 1 }, { opacity: open ? 1 : 0 }], { duration: ms, easing: 'ease', fill: 'both' }),
     ]
     let live = true
     moves[0].finished.then(() => {
@@ -61,17 +62,25 @@ export function BigArt({ src, open, card }) {
   if (!there || !src) return null
   return (
     <div className="bigart" ref={ref} aria-hidden="true">
+      <div className="dark" />
       <div className="art">
-        {under && <img key={under} src={under} alt="" />}
+        {under && <Cover key={under} src={under} />}
         {/* Unseen until it has loaded, then it fades in. One that can't load takes the old one with it. */}
-        <img key={src} className={!under ? '' : src === top ? 'in' : 'wait'} src={src} alt="" onLoad={loaded} onError={() => setCovers({})} />
+        <Cover key={src} src={src} look={!under ? '' : src === top ? ' in' : ' wait'} onLoad={loaded} onError={() => setCovers({})} />
+        <div className="shade" />
       </div>
-      <div className="shade" />
     </div>
   )
 }
 
-// Where the cover on the card is, seen from the big one. The card leans toward
+const Cover = ({ src, look = '', ...loads }) => (
+  <div className={`cover1${look}`}>
+    <div className="soft"><img src={src} alt="" /><img src={src} alt="" /><img src={src} alt="" /></div>
+    <img className="sharp" src={src} alt="" {...loads} />
+  </div>
+)
+
+// Where the cover on the card is, seen from the big one (only its square middle shows there). The card leans toward
 // the mouse, so its place is measured from its layout and not from the screen.
 function from(img, art) {
   // No card, or it is hidden for the music video: fade where it is.
@@ -79,6 +88,6 @@ function from(img, art) {
   if (!box) return { opacity: 0 }
   const el = img.closest('.card')
   const x = box.left + el.offsetLeft + img.offsetLeft + img.offsetWidth / 2, y = box.top + el.offsetTop + img.offsetTop + img.offsetHeight / 2
-  const k = img.offsetWidth / art.offsetWidth
-  return { transform: `translate(${x - innerWidth / 2}px,${y - innerHeight / 2}px) scale(${k})`, borderRadius: `${12 / k}px` }
+  const w = art.offsetWidth, h = art.offsetHeight, side = Math.min(w, h), k = img.offsetWidth / side
+  return { transform: `translate(${x - innerWidth / 2}px,${y - innerHeight / 2}px) scale(${k})`, clipPath: `inset(${(h - side) / 2}px ${(w - side) / 2}px round ${12 / k}px)` }
 }

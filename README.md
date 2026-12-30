@@ -12,9 +12,11 @@ In Aesthetic mode the buttons at the top (**Lyrics**, **Focus**, **Style**) disa
 
 Without a music video, the background takes the album cover's colours: strongest at the edges of the screen, and fading into the middle. A black and white cover has no colours to give, so it gets a soft blue, or the clock colour you last picked under **Style**.
 
+A thin **ring of light** glows around the edge of the screen. Under **Style → Ring of light** you can make it white, give it the song's colour, or turn it off.
+
 The clock takes the song's colour too, in a light shade that is easy to read. If you'd rather have one colour that never changes, turn off **Style → Clock colour matches the song** and pick one.
 
-Click the album cover and it grows into the whole background, like on a phone's lock screen. Click the middle of the screen or press **Esc** to make it small again.
+Click the album cover and it grows into a wide window with black around it: the picture, the words being sung, and the buttons low over it. The small screen button there goes through the **Ring of light** (white, the song's colour, off). Click the picture or press **Esc** to make it small again.
 
 The songs at the side of Aesthetic mode float. Leave them alone and they shrink to a few round covers around the song that's playing; move the mouse to the left edge of the screen and they grow back. Press **H** (or the **✕** above them) to take them away completely, and **H** or **Songs** at the top to bring them back. If you'd rather have them big all the time, switch off **Style → Make them small when I'm not using them**.
 

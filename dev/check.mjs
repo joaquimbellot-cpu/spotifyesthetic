@@ -402,6 +402,29 @@ const CHECKS = {
     await idle.close()
   },
   // Aesthetic mode's background: colour everywhere, also with a black cover.
+  // The ring of light around Aesthetic mode, and its setting.
+  async ring() {
+    const { page, close, errors } = await open({ settings: { video: false } })
+    await ready(page)
+    const ring = page.locator('.ringlight'), pick = async (name) => { await page.evaluate(() => [...document.querySelectorAll('.tool')].at(-1).click()); await page.locator('.dlg').getByRole('button', { name, exact: true }).click(); await page.getByRole('button', { name: 'Done' }).click() }
+    const line = () => ring.evaluate((x) => getComputedStyle(x).boxShadow)
+    is('ring: there from the start, also with older settings', await ring.count(), 1)
+    is('ring: goes around the whole screen and lets clicks through', await ring.evaluate((x) => { const r = x.getBoundingClientRect(); return [r.x, r.y, r.width === innerWidth, r.height === innerHeight, getComputedStyle(x).pointerEvents] }), [0, 0, true, true, 'none'])
+    const white = await line()
+    await pick("Song's colour"); await sleep(1000)
+    is('ring: takes the song’s colour', (await line()) !== white)
+    await pick('Off')
+    is('ring: can be turned off', await ring.count(), 0)
+    await page.reload(); await ready(page)
+    is('ring: and stays off', await ring.count(), 0)
+    await pick('White')
+    is('ring: and back on', await ring.count(), 1)
+    await page.keyboard.press('f'); await sleep(300)
+    is('ring: not in Focus mode', await ring.count(), 0)
+    is('ring: no errors', errors, [])
+    await close()
+  },
+
   async colours() {
     // A cover of one colour, with a mark of another one in the middle.
     const cover = (all, mark) => { const d = new Uint8ClampedArray(N * N * 4); for (let i = 0; i < N * N; i++) d.set([...(mark && Math.hypot((i % N) - N / 2, Math.floor(i / N) - N / 2) < 1.5 ? mark : all), 255], i * 4); return d }
@@ -474,24 +497,30 @@ const CHECKS = {
     is('no errors with the colours', errors, [])
     await close()
   },
-  // The cover grows into the whole background, and back into the card.
+  // The cover grows into a wide window with black around it, and back into the card.
   async bigCover() {
     const { page, errors, close } = await open()
     await ready(page)
-    const art = () => page.evaluate(() => { const a = document.querySelector('.bigart .art')?.getBoundingClientRect(); return a ? [a.x, a.y, a.width].map(Math.round) : null })
+    const art = () => page.evaluate(() => { const a = document.querySelector('.bigart .art')?.getBoundingClientRect(); return a ? [a.x, a.y, a.width, a.height].map(Math.round) : null })
+    const inside = (a) => a && a[2] > 900 && a[2] < 1200 && Math.abs(a[0] * 2 + a[2] - 1440) < 3 && Math.abs(a[1] * 2 + a[3] - 900) < 3
     const card = await page.evaluate(() => { const i = document.querySelector('.card img'); return i.offsetWidth })
     // How wide it is the first time it can be seen.
     const start = page.evaluate(() => new Promise((done) => { const look = () => { const a = document.querySelector('.bigart .art'); if (a) done(Math.round(a.getBoundingClientRect().width)); else requestAnimationFrame(look) }; look() }))
     await page.locator('.card').click()
     is('the cover starts from the card', await start, (w) => w >= card && w < 1100)
     await sleep(800)
-    is('and ends up filling the whole screen', await art(), (a) => a[0] <= 0 && a[1] <= 0 && a[2] >= 1440)
+    is('and ends up in the middle, with room around it', await art(), inside)
+    is('what is around it is black', await page.evaluate(() => { const d = document.querySelector('.bigart .dark'), r = d.getBoundingClientRect(), c = getComputedStyle(d); return [r.width === innerWidth, r.height === innerHeight, c.backgroundColor, c.opacity] }), [true, true, 'rgb(0, 0, 0)', '1'])
+    is('title and buttons are over the picture', await page.evaluate(() => { const a = document.querySelector('.bigart .art').getBoundingClientRect(), b = document.querySelector('.bar').getBoundingClientRect(); return b.top > a.top && b.bottom < a.bottom && b.left > a.left && b.right < a.right }))
+    const ring = page.getByRole('button', { name: 'Ring of light' }), rings = []
+    for (let i = 0; i < 3; i++) { await ring.click(); rings.push(await page.evaluate(() => document.querySelector('.ringlight')?.className || 'off')) }
+    is('its button goes through the rings of light', rings, ['ringlight song', 'off', 'ringlight warm'])
     is('the clock, songs, lyrics and buttons stay', await page.evaluate(() => ['.clock b', '.queue', '.lyrics', '.bar'].every((x) => { const r = document.querySelector(x).getBoundingClientRect(); return document.querySelector('#aes').contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })))
     const before = await page.evaluate(() => document.querySelector('.bigart img').src)
     await page.keyboard.press('ArrowRight'); await sleep(1500)
-    is('the next song brings its own cover', await page.evaluate((was) => { const f = window.fake; const imgs = document.querySelectorAll('.bigart img'); const src = imgs[imgs.length - 1]?.src; return [imgs.length, src === f.track(f.st.i).album.images[0].url, src !== was] }, before), [1, true, true])
+    is('the next song brings its own cover', await page.evaluate((was) => { const f = window.fake; const src = document.querySelector('.bigart .sharp').src; return [document.querySelectorAll('.bigart .cover1').length, src === f.track(f.st.i).album.images[0].url, src !== was] }, before), [1, true, true])
     await page.reload(); await ready(page); await sleep(1100)
-    is('it stays big after a restart', await art(), (a) => a && a[2] >= 1440)
+    is('it stays big after a restart', await art(), inside)
     await page.getByLabel('Make the cover small again').click(); await sleep(900)
     is('one more click and it is the card again', [await art(), await page.evaluate(() => getComputedStyle(document.querySelector('.card')).visibility)], [null, 'visible'])
     await page.locator('.card').click(); await sleep(150); await page.keyboard.press('Escape'); await sleep(900)

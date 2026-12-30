@@ -158,11 +158,11 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     // Every frame: is one whole cover there at full strength, and how strong is the newest.
     await page.evaluate(() => {
       const look = () => {
-        const all = [...document.querySelectorAll('.bigart img')], last = all.at(-1)
-        const whole = (i) => i.complete && i.naturalWidth > 0
+        const all = [...document.querySelectorAll('.bigart .sharp')], last = all.at(-1)
+        const whole = (i) => i.complete && i.naturalWidth > 0, seen = (i) => getComputedStyle(i.closest('.cover1')).opacity
         if (window.seen && document.querySelector('.bigart')) {
-          if (!all.some((i) => whole(i) && getComputedStyle(i).opacity === '1')) window.seen.bare++
-          if (last && whole(last)) window.seen.faint = Math.min(window.seen.faint, +getComputedStyle(last).opacity)
+          if (!all.some((i) => whole(i) && seen(i) === '1')) window.seen.bare++
+          if (last && whole(last)) window.seen.faint = Math.min(window.seen.faint, +seen(last))
         }
         requestAnimationFrame(look)
       }
@@ -170,15 +170,15 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     })
     const watch = () => page.evaluate(() => { window.seen = { bare: 0, faint: 1 } })
     const seen = () => page.evaluate(() => window.seen)
-    const covers = () => page.evaluate(() => [...document.querySelectorAll('.bigart img')].map((i) => +i.src.match(/(\d+)-640/)[1]))
-    const alone = (n) => until(page, (n) => { const all = document.querySelectorAll('.bigart img'); return all.length === 1 && all[0].src.endsWith(`/${n}-640`) && all[0].complete && getComputedStyle(all[0]).opacity === '1' }, n, 4000)
+    const covers = () => page.evaluate(() => [...document.querySelectorAll('.bigart .sharp')].map((i) => +i.src.match(/(\d+)-640/)[1]))
+    const alone = (n) => until(page, (n) => { const all = document.querySelectorAll('.bigart .sharp'); return all.length === 1 && all[0].src.endsWith(`/${n}-640`) && all[0].complete && getComputedStyle(all[0].closest('.cover1')).opacity === '1' }, n, 4000)
     const skip = async (d, n) => { await page.keyboard.press(d > 0 ? 'ArrowRight' : 'ArrowLeft'); await until(page, (n) => document.querySelector('.card img')?.src.endsWith(`/${n}-300`), n) }
     await alone(0); await sleep(300)
 
-    await page.evaluate(() => { document.querySelector('.bigart img').kept = true })
+    await page.evaluate(() => { document.querySelector('.bigart .sharp').kept = true })
     await watch(); slow(); await skip(1, 1); await sleep(1200)
     is('the last cover stays while the next one is slow to load', [(await seen()).bare, await covers()], [0, [0, 1]])
-    is('and it is the same picture, not loaded again', await page.evaluate(() => document.querySelector('.bigart img').kept === true))
+    is('and it is the same picture, not loaded again', await page.evaluate(() => document.querySelector('.bigart .sharp').kept === true))
     await watch(); arrive()
     is('the new one is soon left on its own', await alone(1))
     is('after fading in over the old one', await seen(), (s) => s.bare === 0 && s.faint < 0.5)
@@ -189,11 +189,11 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     slow(); await skip(1, 4); await skip(-1, 3); await sleep(200); arrive()
     is('going back before the next one loads keeps the cover up', [await alone(3), (await seen()).bare], [true, 0])
 
-    await watch(); await skip(1, 4); await until(page, () => document.querySelector('.bigart img.in')); await skip(-1, 3)
+    await watch(); await skip(1, 4); await until(page, () => document.querySelector('.bigart .cover1.in')); await skip(-1, 3)
     is('going back in the middle of a fade ends on the right cover', [await alone(3), (await seen()).bare], [true, 0])
 
     fail = true; await skip(1, 4)
-    is('a cover that does not load takes the old one away', await until(page, () => document.querySelectorAll('.bigart img').length === 1, null, 4000))
+    is('a cover that does not load takes the old one away', await until(page, () => document.querySelectorAll('.bigart .cover1').length === 1, null, 4000))
     fail = false; await skip(1, 5)
     is('and the one after it shows', await alone(5))
 
@@ -230,7 +230,7 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     })
     await page.reload()
     is('the video starts and the big cover goes', await until(page, () => document.querySelector('#aes.mvon') && !document.querySelector('.bigart')))
-    is('fading out where it is, not flying into the corner', await page.evaluate(() => window.seen), (s) => s.width >= 1440 && s.faint < 0.5)
+    is('fading out where it is, not flying into the corner', await page.evaluate(() => window.seen), (s) => s.width > 1000 && s.faint < 0.5)
     is('no errors as the video takes over', errors, [])
     await close()
   },
@@ -286,12 +286,12 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
       (async () => {
         const h = await start({ mode: 'lyr', lyStyle: 'sing' })
         const { page } = h
-        const look = () => page.evaluate(() => [document.querySelector('canvas.bg').getContext('2d').getImageData(32, 20, 1, 1).data.slice(0, 3).join(), document.querySelector('.ls').getAttribute('style')])
+        const look = () => page.evaluate(() => [document.querySelector('.bg').style.getPropertyValue('--art'), document.querySelector('.ls').getAttribute('style')])
         await sleep(800)
         h.down = true; await skip(page); await sleep(1200)
         const [flat, plain] = await look()
         h.down = false; await page.evaluate(() => window.dispatchEvent(new Event('online')))
-        is('the lyrics screen gets its background and colours back too', await until(page, ([flat, plain]) => document.querySelector('canvas.bg').getContext('2d').getImageData(32, 20, 1, 1).data.slice(0, 3).join() !== flat && document.querySelector('.ls').getAttribute('style') !== plain, [flat, plain], 4000))
+        is('the lyrics screen gets its background and colours back too', await until(page, ([flat, plain]) => document.querySelector('.bg').style.getPropertyValue('--art') !== flat && document.querySelector('.ls').getAttribute('style') !== plain, [flat, plain], 4000))
         await h.close()
       })(),
       (async () => {

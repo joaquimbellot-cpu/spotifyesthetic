@@ -4,6 +4,8 @@ import { getOwnYoutubeKey, setOwnYoutubeKey } from '../config.js'
 
 const CLK = ['#5b9bff', '#c6ff3a', '#ff6b9a', '#f2f2f2', '#b18cff', '#ffb84d']
 
+export const RINGS = [['off', 'Off'], ['warm', 'White'], ['song', "Song's colour"]]
+
 export function Toggle({ label, on, onClick }) {
   return <div className="opt"><span>{label}</span><button className={`tog${on ? ' on' : ''}`} onClick={onClick} aria-label={label} aria-pressed={on} /></div>
 }
@@ -67,6 +69,11 @@ export function Settings({ set, setSet, onClose, p, me, onLogout }) {
         )}
         <Toggle label="Lyrics match each song's vibe" on={set.vibe} onClick={flip('vibe')} />
         <Toggle label="Edge glow" on={set.glow} onClick={flip('glow')} />
+        <div className="opt"><span>Ring of light</span>
+          <span className="seg" role="group" aria-label="Ring of light">
+            {RINGS.map(([k, name]) => <button key={k} className={set.ring === k ? 'on' : ''} aria-pressed={set.ring === k} onClick={() => setSet((s) => ({ ...s, ring: k }))}>{name}</button>)}
+          </span>
+        </div>
         <Toggle label="Clock in Focus mode" on={set.focusClock} onClick={flip('focusClock')} />
         <div className="opt"><span>Play sound on</span>
           <span className="seg">
