@@ -339,9 +339,9 @@ body.libopen #aes [data-near],body.libopen .curwrap{animation-play-state:paused}
 #aes.big .lyrics{cursor:zoom-out}
 #aes.big .vibetag.open{cursor:auto}
 #aes.big .lyrics .curwrap{margin:0;align-items:end}
-#aes.big .lyrics .cur.ghost{opacity:.42;animation:none}
+#aes.big .lyrics .cur.ghost{opacity:.42;animation-name:overart}
 #aes.big .lyrics .cur{font-size:calc(clamp(20px,2.3vw,36px)*var(--ly-fs,1));text-shadow:0 2px 18px rgba(0,0,0,.65)}
-@media(prefers-reduced-motion:reduce){.bigart .cover1.in,#aes.big .bar{animation:none}}
+@media(prefers-reduced-motion:reduce){.bigart .cover1.in,#aes.big .bar,#aes.big .lyrics .cur.ghost{animation:none}}
 /* lyrics that match the song's vibe (src/vibe.js picks one per song).
    Only opacity and transform animate, so each line stays cheap to draw. */
 /* On the album's own colours a red word on a red cover would be lost: there the

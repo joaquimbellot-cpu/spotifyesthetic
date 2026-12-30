@@ -43,7 +43,8 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
   const ringAt = Math.max(0, RINGS.findIndex(([k]) => k === set.ring))
   const setBig = (bigArt) => { onLeave(); setSet((s) => ({ ...s, bigArt })) }
   // On the words of the big cover a click makes it small again too, as everywhere on the picture.
-  const onWords = (e) => { if (e.target.closest('.lyrics') && !e.target.closest('button,.vibetag.open')) setBig(false) }
+  // (Not while their style menu is open: a click beside one of its buttons may land on them.)
+  const onWords = (e) => { if (e.target.closest('.lyrics') && !e.target.closest('button') && !e.currentTarget.querySelector('.vibetag.open')) setBig(false) }
 
   // The next song's pictures are fetched while this one plays, so they're there
   // as soon as it starts. (Not right away: while you're skipping, it isn't the

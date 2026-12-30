@@ -240,6 +240,7 @@
 @media(prefers-reduced-motion:reduce){
   .ls *,.ls *::before,.ls *::after{animation:none!important;transition:none!important}
   .ls-sing .wd.on::after{clip-path:none}
+  .ls-chat .frame::after{content:none!important}
   .ls-neon .wd.on::after,.ls-type .wd.on i{opacity:1}
   .ls .line.out,.ls .sky.out{display:none}
 }

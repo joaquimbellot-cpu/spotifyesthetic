@@ -178,7 +178,7 @@ function Wall({ s, song, onSeek }) {
       // Back from that, the line is simply there, not scrolled to from where it was.
       if (unseen.current) el.style.transition = 'none'
       el.style.transform = `translate3d(0,${-(row.offsetTop + (at === row ? 0 : at.offsetTop) + at.offsetHeight / 2)}px,0)`
-      if (unseen.current) {
+      if (unseen.current && s.i >= 0) {
         unseen.current = false
         el.offsetHeight // takes the new place in before it may scroll again
         el.style.transition = ''

@@ -411,8 +411,8 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     await close()
   },
 
-  // One of the last songs plays, so the whole list is drawn at once: it must stay whole after that.
-  async sideSongsStayPut() {
+  // Where the side list is after one of its last songs, and when another list is picked.
+  async sideListPlaces() {
     const { page, close } = await open({ playlists: [12, 300, 200, 90], index: 70, context: 'spotify:playlist:p3', songMs: 900000, settings: { mode: 'foc', playlist: 'p3', video: false } })
     await ready(page); await page.mouse.move(900, 700)
     const list = () => page.evaluate(() => { const l = document.querySelector('.list'); return [l.querySelectorAll('.rowwrap').length, Math.round(l.scrollTop)] })
@@ -430,6 +430,43 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     await page.evaluate(() => { document.querySelector('.list').scrollTop = 9000 }); await sleep(200)
     await pick(names.find((n) => n.startsWith('Late night drive')), 12); await pick(names.find((n) => n.startsWith('Morning coffee')), 300)
     is('another list, without the playing song, starts at its top', (await list())[1], 0)
+    await close()
+  },
+
+  // Songs that are on the screen stay there, whatever plays next.
+  async sideSongsStayPut() {
+    const { page, errors, close } = await open({ playlists: [100, 40], index: 75, songMs: 900000, settings: { mode: 'aes', playlist: 'p0', video: false } })
+    await ready(page)
+    // Another song plays, or (without a number) one from another playlist.
+    const play = async (i) => {
+      await page.evaluate((k) => window.fake.start(Array.from({ length: k === undefined ? 40 : 100 }, (_, n) => `spotify:track:t${window.fake.playlists[k === undefined ? 1 : 0].first + n}`), k || 0, `spotify:playlist:p${k === undefined ? 1 : 0}`), i)
+      await until(page, (k) => [...document.querySelectorAll('.list .row')].findIndex((x) => x.matches('.on')) === k, i ?? -1)
+    }
+    const flip = async (to) => { await page.keyboard.press('f'); await page.waitForSelector(`${to} .row.on`) }
+    // How many songs there are, and the first one you can see.
+    const top = () => page.evaluate(() => { const l = document.querySelector('.list'); return [l.children.length, [...l.children].findIndex((x) => x.getBoundingClientRect().bottom > l.getBoundingClientRect().top)] })
+    for (const [name, screen, other] of [['Focus', '#foc', '#aes'], ['Aesthetic', '#aes', '#foc']]) {
+      for (const [what, i] of [['an early song', 5], ['a song from another playlist', undefined]]) {
+        await play(75)
+        // (the list starts anew, close to its end)
+        if (await page.locator(screen).count()) await flip(other)
+        await flip(screen)
+        await until(page, () => document.querySelectorAll('.list .rowwrap').length === 100)
+        await page.locator('.list').hover(); await sleep(700)
+        await page.evaluate(() => {
+          const l = document.querySelector('.list')
+          l.scrollTop = l.scrollHeight
+          window.fewest = l.children.length
+          new MutationObserver(() => { window.fewest = Math.min(window.fewest, l.children.length) }).observe(l, { childList: true })
+        })
+        await sleep(100)
+        const before = await top()
+        await play(i); await sleep(400)
+        is(`${name} mode keeps all songs in the list when ${what} starts`, await page.evaluate(() => window.fewest), 100)
+        is(`${name} mode stays where you scrolled to when ${what} starts`, [before[1] > 75, await top()], [true, before])
+      }
+    }
+    is('no errors', errors, [])
     await close()
   },
 

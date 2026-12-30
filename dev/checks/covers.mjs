@@ -155,7 +155,14 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     await page.mouse.move(words.x + words.width / 2, words.y + words.height / 2)
     await page.waitForSelector('.lyrics .vt'); await page.locator('.lyrics .vt').click(); await sleep(200)
     is('the style menu opens without closing the cover', await page.evaluate(() => [Boolean(document.querySelector('.vibetag.open')), Boolean(document.querySelector('.bigart'))]), [true, true])
+    const now = await page.locator('.lyrics .cur:not(.ghost):not(.out)').first().boundingBox()
+    await page.mouse.click(now.x + now.width / 2, now.y + now.height / 2); await sleep(200)
+    is('while it is open, a click beside its buttons does nothing', await page.evaluate(() => Boolean(document.querySelector('.bigart'))))
     await page.locator('.lyrics .vt').click(); await sleep(200)
+    is('the next line fades in there as it does elsewhere', await page.evaluate(() => {
+      const e = document.createElement('p'); e.className = 'cur ghost'; document.querySelector('.lyrics .curwrap').append(e)
+      const s = getComputedStyle(e), seen = [s.animationName !== 'none', +s.opacity < 0.1]; e.remove(); return seen
+    }), [true, true])
     await page.mouse.click(words.x + words.width / 2, words.y + words.height / 2)
     is('a click on the words makes the cover small again', await until(page, () => !document.querySelector('.bigart'), null, 3000))
     is('no errors with the words on the cover', errors, [])

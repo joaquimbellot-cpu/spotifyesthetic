@@ -22,8 +22,9 @@ export function BgArt({ src }) {
     let live = true
     const show = (img) => {
       const next = new Image()
-      // (put up only once it is loaded: no empty frame between two covers)
-      next.onload = () => live && ref.current.style.setProperty('--art', `url(${next.src})`)
+      // (put up only once it is loaded: no empty frame between two covers. By then the
+      // background itself may just have gone.)
+      next.onload = () => live && ref.current?.style.setProperty('--art', `url(${next.src})`)
       next.src = picture(img)
     }
     const stop = loadCover(src, show, () => show(null))
