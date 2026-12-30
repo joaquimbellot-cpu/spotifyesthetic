@@ -1,4 +1,6 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
+import { readFileSync } from 'node:fs'
+
 export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
   const PHONE = { id: 'phone', name: 'Phone', type: 'Smartphone' }
   // Answers 429 to the requests whose path starts with `path`, the first `times` of them.
@@ -121,6 +123,77 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
           is('a button that gets no answer says so in plain words', await until(page, () => /Could not reach Spotify/.test(document.querySelector('.toast')?.textContent), null, 6000))
           await sleep(500)
           is('and does not ask for the song alone instead, which would stop the music after it', await apiCalls(page, 'PUT', '/me/player/play'), 1)
+          await close()
+        },
+      ])
+    },
+
+    // The web version open in two tabs: both renew the login at the same moment,
+    // and this Spotify takes each renewal key only once.
+    async twoTabs() {
+      const fake = readFileSync(new URL('../fake-spotify.js', import.meta.url), 'utf8')
+      const expire = () => localStorage.setItem('sp-token', JSON.stringify({ access_token: 'old', refresh_token: 'r', expires_at: 0 }))
+      // Makes a tab ask what plays right now, as when you come back to it.
+      const look = () => document.dispatchEvent(new Event('visibilitychange'))
+      // `refusal` is how much longer the second tab's "no" takes, `yes` the first tab's new login.
+      const run = async ({ yes = 0, refusal = 0, revoked = false }) => {
+        const { page, ctx, url, close } = await open()
+        const other = await ctx.newPage()
+        await other.addInitScript({ content: `window.__fakeOptions={"loggedIn":false};\n${fake}` })
+        await other.goto(url)
+        const tabs = [page, other]
+        await Promise.all(tabs.map(ready))
+        let good = revoked ? 'none' : 'r', asked = 0, joined
+        const both = new Promise((r) => { joined = r })
+        await ctx.exposeFunction('spotifyRenew', async (sent) => {
+          const second = ++asked === 2
+          if (second) joined()
+          const ok = sent === good
+          if (ok) good = 'r2'
+          // (held back until the other tab has asked too, if it is going to)
+          await Promise.race([both, sleep(1500)])
+          await sleep(ok ? yes : second ? refusal : 0)
+          return ok ? [200, { access_token: 'new', refresh_token: 'r2', expires_in: 3600 }] : [400, { error: 'invalid_grant' }]
+        })
+        for (const tab of tabs) {
+          await tab.evaluate(() => {
+            window.fake.respond = (u, method, init) => (u.hostname === 'accounts.spotify.com'
+              ? window.spotifyRenew(init.body.get('refresh_token')).then(([status, body]) => new Response(JSON.stringify(body), { status })) : null)
+          })
+        }
+        await page.evaluate(expire)
+        await Promise.all(tabs.map((t) => t.evaluate(look)))
+        await sleep(3000)
+        const seen = {
+          kept: await page.evaluate(() => JSON.parse(localStorage.getItem('sp-token') || 'null')?.refresh_token ?? null),
+          loginScreens: (await Promise.all(tabs.map((t) => t.locator('.login').count()))).join(),
+          asked,
+        }
+        await close()
+        return seen
+      }
+      await few(3, [
+        async () => is('two tabs renewing together both stay logged in', await run({ refusal: 500 }), { kept: 'r2', loginScreens: '0,0', asked: 1 }),
+        async () => is('also when the no would come before the yes', await run({ yes: 500 }), { kept: 'r2', loginScreens: '0,0', asked: 1 }),
+        async () => {
+          const seen = await run({ revoked: true, refusal: 500 })
+          is('a login that Spotify really refuses shows the login screen in both tabs', [seen.kept, seen.loginScreens], [null, '1,1'])
+        },
+        async () => {
+          const { page, close } = await open()
+          await ready(page)
+          // Another tab stores a newer login while this one's renewal is on its way.
+          await page.evaluate(() => {
+            window.fake.respond = (u) => {
+              if (u.hostname !== 'accounts.spotify.com') return null
+              localStorage.setItem('sp-token', JSON.stringify({ access_token: 'theirs', refresh_token: 'r2', expires_at: Date.now() + 3600e3 }))
+              return new Response('{}', { status: 400 })
+            }
+          })
+          await page.evaluate(expire)
+          await page.evaluate(look)
+          await sleep(1000)
+          is('a no for a login that was renewed meanwhile does not log you out', [await page.evaluate(() => JSON.parse(localStorage.getItem('sp-token') || 'null')?.access_token), await page.locator('.login').count()], ['theirs', 0])
           await close()
         },
       ])
