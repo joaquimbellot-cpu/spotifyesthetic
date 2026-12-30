@@ -25,7 +25,7 @@ const is = (name, got, want = true) => {
 const apiCalls = (page, method, path = '') => page.evaluate(([m, p]) => window.fake.calls.filter((c) => c.host === 'api.spotify.com' && c.method === m && c.path.startsWith(p)).length, [method, path])
 const until = (page, fn, arg, timeout = 12000) => page.waitForFunction(fn, arg, { timeout, polling: 50 }).then(() => true, () => false)
 // For a wait that the next steps need: if it never comes true, the group fails.
-const must = async (page, fn, arg, timeout) => { if (!(await until(page, fn, arg, timeout))) throw new Error(`waited in vain for ${fn}`) }
+const must = async (page, fn, arg, timeout) => { if (!(await until(page, fn, arg, timeout))) throw new Error(`waited in vain for ${fn}`); return true }
 const ready = (page, timeout) => must(page, () => window.fake.st.listed && document.querySelector('.list .row'), null, timeout)
 // Runs jobs a few at a time.
 const few = async (n, jobs) => { const list = [...jobs]; await Promise.all(Array.from({ length: n }, async () => { while (list.length) await list.shift()() })) }

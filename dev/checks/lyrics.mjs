@@ -113,9 +113,9 @@ export default ({ open, sleep, is, until }) => {
       await words(page)
       // A connection that never answers, and time that goes ten times as fast.
       const waits = await page.evaluate(() => {
-        const real = AbortSignal.timeout.bind(AbortSignal); window.waits = []
-        AbortSignal.timeout = (ms) => { window.waits.push(ms); return real(ms / 10) }
-        window.fake.respond = (u, m, init) => (u.hostname === 'lrclib.net' ? new Promise((_, no) => init.signal.addEventListener('abort', () => no(init.signal.reason))) : undefined)
+        const real = AbortSignal.timeout.bind(AbortSignal), limit = new Map(); window.waits = []
+        AbortSignal.timeout = (ms) => { const s = real(ms / 10); limit.set(s, ms); return s }
+        window.fake.respond = (u, m, init) => (u.hostname === 'lrclib.net' ? new Promise((_, no) => window.waits.push(limit.get(init.signal)) && init.signal.addEventListener('abort', () => no(init.signal.reason))) : undefined)
         window.fake.skip(1); window.fake.skip(1); window.fake.emit()
         return new Promise((r) => setTimeout(() => r(window.waits), 700))
       })

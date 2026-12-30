@@ -215,7 +215,7 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
         await other.addInitScript({ content: `window.__fakeOptions={"loggedIn":false};\n${fake}` })
         await other.goto(url)
         const tabs = [page, other]
-        await Promise.all(tabs.map(ready))
+        await Promise.all(tabs.map((t) => ready(t)))
         let good = revoked ? 'none' : 'r', asked = 0, joined
         const both = new Promise((r) => { joined = r })
         await ctx.exposeFunction('spotifyRenew', async (sent) => {
@@ -388,6 +388,7 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
       const asked = []
       page.on('request', (r) => { if (r.url().startsWith('https://accounts.spotify.com/authorize')) asked.push(new URL(r.url()).searchParams.get('state')) })
       // (the harness refuses the page change to Spotify, so the app is opened again between the presses)
+      await page.waitForSelector('.chip.sp')
       await page.evaluate(() => document.querySelector('.chip.sp').click())
       await sleep(400)
       await page.goto(url)
