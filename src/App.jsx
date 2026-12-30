@@ -40,8 +40,10 @@ export default function App() {
     handleCallback()
       .then(async () => {
         // A refresh that fails only because the network isn't up yet keeps you
-        // logged in: the player retries by itself once it is.
-        await getToken().catch(() => {})
+        // logged in: the player retries by itself once it is. A login server
+        // that says nothing must not leave the window empty either: after a
+        // second the player shows, and its requests wait for that same answer.
+        await Promise.race([getToken().catch(() => {}), new Promise((r) => setTimeout(r, 1000))])
         setAuthed(isLoggedIn())
       })
       .catch((e) => setError(e.message))

@@ -206,6 +206,48 @@ export default ({ open, sleep, is, until, ready }) => ({
     is('the note stays when the app is the output, with a way out', await app.page.locator('.toast button.link').count(), 1)
     await app.close()
   },
+  // The saved login has run out and the login server is slow: the window isn't left empty.
+  async slowLogin() {
+    const { page, url, errors, close } = await open()
+    await ready(page)
+    // From the next load on, the login server answers after `ms` with `status`, or never.
+    await page.addInitScript(() => {
+      const how = JSON.parse(sessionStorage.getItem('login-server') || 'null')
+      if (!how) return
+      const [ms, status] = how
+      window.seen = {}
+      new MutationObserver(() => { for (const x of ['#aes', '.login']) if (document.querySelector(x)) window.seen[x] = true }).observe(document, { childList: true, subtree: true })
+      window.fake.respond = (u) => u.hostname !== 'accounts.spotify.com' ? undefined : new Promise((r) => {
+        if (ms !== null) setTimeout(() => r(new Response(JSON.stringify(status === 200 ? { access_token: 'new', expires_in: 3600 } : { error: 'invalid_grant' }), { status })), ms)
+      })
+    })
+    const server = (ms, status) => page.evaluate((how) => {
+      sessionStorage.setItem('login-server', how)
+      localStorage.setItem('sp-token', JSON.stringify({ access_token: 'old', refresh_token: 'r', expires_at: 0 }))
+    }, JSON.stringify([ms, status]))
+    const load = async (ms, status = 200) => { await server(ms, status); await page.reload() }
+    const shows = (sel) => until(page, (sel) => document.querySelector(sel), sel, 5000)
+    const seen = () => page.evaluate(() => Object.keys(window.seen))
+    await load(null)
+    is('the player is on screen although the login server never answers', await shows('#aes'))
+    await load(2500)
+    await shows('#aes')
+    is('when the answer comes after all, the songs follow', await ready(page))
+    await load(100, 400)
+    await shows('.login'); await sleep(1500)
+    is('a login refused at once goes straight to the login screen', await seen(), ['.login'])
+    await load(2500, 400)
+    is('one refused late ends on the login screen too', await shows('.login'))
+    // Back from Spotify's login page: it waits for the new login, however long that takes.
+    await server(1800, 200)
+    await page.evaluate(() => { localStorage.removeItem('sp-token'); sessionStorage.setItem('sp-state', 'x'); sessionStorage.setItem('sp-verifier', 'v') })
+    await page.goto(`${url}/callback?code=c&state=x`)
+    await shows('#aes')
+    is('logging in with a slow answer goes straight to the player', await seen(), ['#aes'])
+    // (the request that was refused late has no one left to tell)
+    is('no errors with a slow login server', errors.filter((e) => !/Not logged in/.test(e)), [])
+    await close()
+  },
   // The web page open in two tabs: a change in one keeps what was changed in the other.
   async twoTabs() {
     const { page: a, ctx, url, errors, close } = await open({ settings: { mode: 'aes' } })
