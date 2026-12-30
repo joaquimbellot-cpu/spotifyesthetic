@@ -27,9 +27,10 @@ const DIST = path.join(__dirname, '..', 'dist')
 // 5173 matches the Redirect URI already saved in the Spotify dashboard
 // (http://127.0.0.1:5173/callback). If it's busy (on Windows, Hyper-V/WSL often
 // reserve ports around it), any port works too, because Spotify accepts any
-// loopback port for PKCE logins. We try a few fixed ports first and remember the
-// one that worked, because the app's saved login and settings belong to the
-// address (port included): a new random port each launch would log people out.
+// loopback port for PKCE logins. The app's saved login and settings belong to the
+// address (port included), so the first port that ever worked is remembered for
+// good: one launch while another program holds it must not move the app for ever
+// (that looks like being logged out). The port used instead is remembered too.
 const PREFERRED_PORTS = [5173, 27173, 37173, 15173, 45173]
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
@@ -89,13 +90,16 @@ async function startServer() {
     server.once('listening', ok)
     server.listen(port, '127.0.0.1')
   })
-  let last = 0
-  try { last = JSON.parse(fs.readFileSync(portFile(), 'utf8')).port | 0 } catch { /* first launch */ }
-  const tries = [...new Set([last, ...PREFERRED_PORTS].filter(Boolean)), 0]
+  let saved
+  try { saved = JSON.parse(fs.readFileSync(portFile(), 'utf8')) } catch { /* first launch */ }
+  const home = saved?.port | 0, fallback = saved?.fallback | 0
+  const tries = [...new Set([home, fallback, ...PREFERRED_PORTS].filter(Boolean)), 0]
   for (const port of tries) {
     try {
       const got = await listen(port)
-      if (got !== last) { try { fs.writeFileSync(portFile(), JSON.stringify({ port: got })) } catch { /* ignore */ } }
+      if (got !== home && got !== fallback) {
+        try { fs.writeFileSync(portFile(), JSON.stringify(home ? { port: home, fallback: got } : { port: got })) } catch { /* ignore */ }
+      }
       return got
     } catch (e) {
       console.warn(`Port ${port} unavailable (${e.code || e.message}), trying another`)
