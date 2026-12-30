@@ -42,7 +42,8 @@ function artFile(url) {
   if (hit) return Promise.resolve(hit)
   const file = path.join(ART_DIR, crypto.createHash('sha1').update(url).digest('hex').slice(0, 20) + '.jpg')
   if (fs.existsSync(file)) { artCache.set(url, file); return Promise.resolve(file) }
-  const job = net.fetch(url)
+  // A download that stalls is given up, so that a later report tries again.
+  const job = net.fetch(url, { signal: AbortSignal.timeout(15000) })
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
     .then((buf) => {
       fs.mkdirSync(ART_DIR, { recursive: true })
@@ -83,12 +84,14 @@ function snapshot() {
   const out = { running: true, window: true, loggedIn: Boolean(s.loggedIn) }
   if (!s.loggedIn || !s.track) return out
   const position = s.paused ? s.position : s.position + (Date.now() - s.at)
+  // The cache holds a promise while a cover downloads; the top bar needs text.
+  const art = artCache.get(s.track.image)
   return {
     ...out,
     paused: s.paused,
     position: Math.max(0, Math.min(position || 0, s.track.duration || 0)),
     device: s.device || '',
-    track: { ...s.track, art: s.track.art || artCache.get(s.track.image) || '' },
+    track: { ...s.track, art: s.track.art || (typeof art === 'string' ? art : '') },
   }
 }
 

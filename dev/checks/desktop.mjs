@@ -130,6 +130,40 @@ function gnomeHome(enabled = [], disabled = []) {
   return pc
 }
 
+// The hub as on Ubuntu (outside GNOME, so nothing is installed) with a window that
+// reports songs. Cover downloads stay open until the check answers them or their
+// time limit, ended by hand with `expire`, runs out.
+function loadTopbarCovers() {
+  const file = fileURLToPath(new URL('../../desktop/electron/topbar.cjs', import.meta.url))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-cover-'))
+  const fetches = []
+  let report
+  const net = {
+    fetch: (url, { signal } = {}) => new Promise((answer, fail) => {
+      fetches.push({ url, signal, answer: () => answer({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }) })
+      signal?.addEventListener('abort', () => fail(signal.reason))
+    }),
+  }
+  const timeouts = []
+  const limit = { timeout: (ms) => { const c = new AbortController(); timeouts.push({ ms, expire: () => c.abort() }); return c.signal } }
+  const fakes = {
+    electron: { app: {}, ipcMain: { on: (channel, fn) => { if (channel === 'topbar:state') report = fn } }, net, Notification: {} },
+    'node:fs': fs, 'node:path': path, 'node:os': os, 'node:crypto': crypto, 'node:child_process': { execFile },
+  }
+  const env = { XDG_CONFIG_HOME: path.join(home, 'config'), XDG_CACHE_HOME: path.join(home, 'cache') }
+  const mod = { exports: {} }
+  new Function('require', 'module', '__dirname', 'process', 'console', 'AbortSignal', readFileSync(file, 'utf8'))(
+    (id) => fakes[id], mod, path.dirname(file), { platform: 'linux', env }, console, limit)
+  const webContents = {}
+  mod.exports.start({ port: 1, window: () => ({ webContents }), show() {} })
+  return {
+    fetches, timeouts,
+    song: (image) => report({ sender: webContents }, { loggedIn: true, paused: true, position: 0, track: { name: 'Song', image, duration: 1000 } }),
+    art: () => JSON.parse(JSON.stringify(mod.exports.snapshot())).track.art,
+    remove: () => fs.rmSync(home, { recursive: true, force: true }),
+  }
+}
+
 // The tray mini player (tray.cjs) as on Windows, with stand-ins for Electron and for
 // timers. Like Electron's, a window that was closed throws on almost any use.
 function loadTray() {
@@ -262,6 +296,25 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     await again.launch()
     is('desktop app: installing anew takes it off the switched-off list', [on(again), again.lists['disabled-extensions']], [[[us], 1], ['other@z']])
     for (const pc of homes) pc.remove()
+  },
+  // The GNOME button reads the cover as a file name, so anything but text stops
+  // its popup from updating. A download that stalls must also end, to be retried.
+  desktopTopbarCover: async () => {
+    const t = loadTopbarCovers()
+    const settle = () => new Promise((r) => setTimeout(r, 10))
+    const image = 'https://i.scdn.co/image/abc'
+    t.song(image)
+    is('desktop app: the top bar gets an empty cover while it downloads', t.art(), '')
+    is('desktop app: the cover download has a time limit', [Boolean(t.fetches[0].signal), t.timeouts.map((x) => x.ms)], [true, [15000]])
+    t.timeouts[0]?.expire()
+    await settle()
+    is('desktop app: still empty when the download gives up', t.art(), '')
+    t.song(image)
+    is('desktop app: the next report tries the cover again', t.fetches.length, 2)
+    t.fetches[1]?.answer()
+    await settle()
+    is('desktop app: then the top bar gets the cover file', [typeof t.art(), String(t.art()).endsWith('.jpg')], ['string', true])
+    t.remove()
   },
   // The saved login and settings belong to the address the page opens on, port included.
   desktopPort: async () => {
