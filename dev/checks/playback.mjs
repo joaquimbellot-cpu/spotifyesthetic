@@ -958,5 +958,93 @@ export default ({ open, sleep, is, until, ready, few }) => {
         }),
       ].map((f) => f()))
     },
+    // Repeat and shuffle pressed again before Spotify has answered. `slow` says what
+    // happens to the requests for these two, in turn: a wait in ms, an error to
+    // answer with, or 'never' answered. `got` is what Spotify was told, in order.
+    async modePresses() {
+      const pressing = async (slow) => {
+        const h = await open({ position: 60000 })
+        await ready(h.page)
+        await until(h.page, () => document.querySelector('[aria-label="Pause"]') && document.querySelector('button.mode:enabled'))
+        await h.page.evaluate((slow) => {
+          const real = window.fetch
+          window.got = []
+          window.fetch = async (input, init) => {
+            const u = new URL(String(input), location.href)
+            if (!/\/me\/player\/(repeat|shuffle)$/.test(u.pathname)) return real(input, init)
+            const how = slow.shift()
+            if (how === 'never') return new Promise(() => {})
+            if (how === 429 || how === 502) {
+              await new Promise((r) => setTimeout(r, 600))
+              return new Response(`{"error":{"status":${how},"message":"Spotify said ${how}"}}`, { status: how, headers: { 'Retry-After': '1' } })
+            }
+            if (how) await new Promise((r) => setTimeout(r, how))
+            window.got.push(u.searchParams.get('state'))
+            return real(input, init)
+          }
+        }, slow)
+        const button = (name) => h.page.locator(`button.mode[aria-label*="${name}"]`).first()
+        return {
+          ...h,
+          press: async (name, times = 1) => { for (let i = 0; i < times; i++) { await button(name).dispatchEvent('click'); await sleep(120) } },
+          label: () => button('epeat').getAttribute('aria-label'),
+          on: () => button('Shuffle').getAttribute('aria-pressed'),
+          got: () => h.page.evaluate(() => window.got),
+          // The screen holds on to a press for 3 s; this asks Spotify after that.
+          look: async () => { await sleep(3100); await h.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await sleep(400) },
+        }
+      }
+      const mode = (page) => page.evaluate(() => window.fake.st.repeat)
+      await Promise.all([
+        async () => {
+          const { page, press, label, look, got, close } = await pressing([400])
+          await press('epeat', 2)
+          await look()
+          is('repeat pressed twice ends as pressed last, also with a slow first request', [await mode(page), await label(), await got()], [2, 'Repeating this song', ['context', 'track']])
+          await close()
+        },
+        async () => {
+          const { page, press, on, look, close } = await pressing([429])
+          await press('Shuffle', 2)
+          await look()
+          is('so does shuffle when the first try has to be repeated', [await page.evaluate(() => window.fake.st.shuffle), await on()], [false, 'false'])
+          await close()
+        },
+        async () => {
+          const { page, press, got, close } = await pressing([1000])
+          await press('epeat', 3)
+          await until(page, () => window.got.length > 1)
+          await sleep(300)
+          is('a press that a newer one replaced is not sent', [await mode(page), await got()], [0, ['context', 'off']])
+          await close()
+        },
+        async () => {
+          const { page, press, label, look, close } = await pressing([4000])
+          await press('epeat', 2)
+          await look() // (the first is still on its way, so this is Spotify's old mode)
+          await until(page, () => window.got.length > 1)
+          await sleep(100)
+          is('after a long wait the button shows the press that is sent', [await mode(page), await label()], [2, 'Repeating this song'])
+          await close()
+        },
+        async () => {
+          const { page, press, got, close } = await pressing([502])
+          await press('epeat', 2)
+          await until(page, () => window.got.length)
+          await sleep(300)
+          is('a press that failed does not stop the next one', [await mode(page), await got(), await page.getByText('Spotify said 502').count() > 0], [2, ['track'], true])
+          await close()
+        },
+        async () => {
+          const { page, press, got, close } = await pressing(['never'])
+          // (the 10 s it is waited for pass at once here)
+          await page.evaluate(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms === 10000 ? 300 : ms, ...a) })
+          await press('epeat', 2)
+          await until(page, () => window.got.length, null, 3000)
+          is('a press that is never answered does not block the button', [await mode(page), await got()], [2, ['track']])
+          await close()
+        },
+      ].map((f) => f()))
+    },
   }
 }

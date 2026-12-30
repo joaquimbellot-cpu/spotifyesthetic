@@ -221,10 +221,29 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // The same goes for shuffle and repeat, just after you pressed them.
   const modeAtRef = useRef(0)
   const withModes = (o, n) => (Date.now() - modeAtRef.current < 3000 ? { ...n, shuffle: o.shuffle, repeat: o.repeat } : n)
+  // Presses of one button go out one after another: side by side, Spotify may take
+  // them in the wrong order. One that a newer press has replaced is not sent.
+  const modePressRef = useRef({}) // the newest press of each of the two buttons
   const setMode = async (mode, send) => {
-    modeAtRef.current = Date.now()
-    setS((o) => ({ ...o, ...mode }))
-    try { await onActive(send) } catch (e) { modeAtRef.current = 0; throw e }
+    const [button] = Object.keys(mode)
+    const before = modePressRef.current[button]
+    let over
+    const press = modePressRef.current[button] = { over: new Promise((r) => { over = r }) }
+    const newest = () => modePressRef.current[button] === press
+    const show = () => { modeAtRef.current = Date.now(); setS((o) => ({ ...o, ...mode })) }
+    show()
+    try {
+      if (before) {
+        // (Not for ever: a request that is never answered mustn't block the button.)
+        await Promise.race([before.over, sleep(10000)])
+        if (!newest()) return
+        show() // the wait may have outlasted the 3 s above
+      }
+      await onActive(send)
+    } catch (e) {
+      if (newest()) modeAtRef.current = 0
+      throw e
+    } finally { over() }
   }
 
   const sdkNow = () => Promise.resolve(playerRef.current?.getCurrentState?.()).catch(() => null)
