@@ -57,7 +57,7 @@
   const urisOf = (ctx) => {
     const [, kind, id] = ctx.split(':')
     if (kind === 'playlist') { const p = PLAYLISTS.find((x) => x.id === id); return Array.from({ length: p?.n || 0 }, (_, k) => `spotify:track:t${p.first + k}`) }
-    if (kind === 'album') return Array.from({ length: 10 }, (_, k) => `spotify:track:t${+id.slice(2) + k * 40}`)
+    if (kind === 'album') return Array.from({ length: opt.longAlbums ? 80 : 10 }, (_, k) => `spotify:track:t${+id.slice(2) + k * 40}`)
     return Array.from({ length: 10 }, (_, k) => `spotify:track:t${k * 5}`)
   }
   // The song playing: an added one (st.now) or the one st.i points at in the playlist or album.

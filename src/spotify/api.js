@@ -200,6 +200,15 @@ export async function getLiked(opts) {
   likedSongs = { songs, total }
   return songs
 }
-export const getAlbumTracks = (id) => api(`/albums/${id}/tracks`, { query: { limit: 50 } }).then((d) => d?.items || [])
+// Every song of an album, in pages of 50 (an album can have more). Kept as Spotify
+// sends them, so linked_from stays: songOrder needs it.
+export async function getAlbumTracks(id) {
+  const out = []
+  for (let offset = 0; ; offset += 50) {
+    const d = await api(`/albums/${id}/tracks`, { query: { limit: 50, offset } })
+    out.push(...(d?.items || []))
+    if (!d?.next || !d.items?.length) return out
+  }
+}
 export const setShuffle = (on, deviceId) => api('/me/player/shuffle', { method: 'PUT', query: { state: on, device_id: deviceId } })
 export const setRepeat = (state, deviceId) => api('/me/player/repeat', { method: 'PUT', query: { state, device_id: deviceId } })

@@ -310,5 +310,32 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
       is('finishing the first login page still logs you in', [await page.evaluate(() => Boolean(localStorage.getItem('sp-token'))), await page.locator('.login .err').count()], [true, 0])
       await close()
     },
+
+    // An album of more than 50 songs: Spotify sends them in pages, and all of
+    // them have to be shown, counted and shuffled. (With longAlbums the fake
+    // album has 80 songs; a short one still comes in one request.)
+    async albumPages() {
+      const SONGS = '.songs .song'
+      const albumPage = async (opt) => {
+        const o = await open(opt)
+        await ready(o.page)
+        await o.page.keyboard.press('l'); await o.page.fill('#libq', 'slow elevator'); await sleep(900)
+        await o.page.getByLabel(/^Open .* LP$/).first().click()
+        await o.page.waitForSelector(SONGS, { timeout: 8000 })
+        return o
+      }
+      const long = await albumPage({ longAlbums: true })
+      is('an album of 80 songs shows all 80', await until(long.page, (s) => document.querySelectorAll(s).length === 80, SONGS, 8000))
+      is('and says so', await long.page.evaluate(() => /· 80 songs/.test(document.querySelector('.dhead')?.textContent)))
+      is('it takes two requests for the songs', await apiCalls(long.page, 'GET', '/albums/'), 2)
+      await long.page.evaluate(() => { Math.random = () => 0.99 })
+      await long.page.locator('.dhead').getByRole('button', { name: 'Shuffle', exact: true }).click()
+      is('shuffle can start at the 80th song', await until(long.page, () => window.fake.st.i === 79, null, 6000))
+      await long.close()
+
+      const short = await albumPage({})
+      is('an album of 10 songs shows 10 and asks once', [await short.page.locator(SONGS).count(), await apiCalls(short.page, 'GET', '/albums/')], [10, 1])
+      await short.close()
+    },
   }
 }
