@@ -547,6 +547,11 @@ body{overflow:auto}
 .song .st b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .song .st span{display:block;font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .song .dur{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
+/* a long list comes in blocks of songs, and only the blocks near the screen are laid out and painted
+   (not the one with the focus: its ring reaches outside the block) */
+.block{display:flex;flex-direction:column;gap:2px;--row:56px;contain-intrinsic-size:calc(var(--rows)*(var(--row) + 2px) - 2px)}
+.block:not(:focus-within){content-visibility:auto}
+.block:has(.n){--row:52.6px} /* an album's rows have a number and no cover */
 .detail .dhead{display:flex;gap:24px;align-items:flex-end;margin-bottom:20px;flex-wrap:wrap}
 .cover.big{width:clamp(140px,20vw,220px);flex:none}
 .detail h2{font:700 clamp(32px,5vw,56px)/1 "Big Shoulders Display",sans-serif;margin:4px 0 6px;text-wrap:balance}

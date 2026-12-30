@@ -409,4 +409,35 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors', errors, [])
     await close()
   },
+
+  // A long list in the Library only lays out the songs near the screen, and looks as long as it is.
+  async librarySongBlocks() {
+    const { page, errors, close } = await open({ playlists: [12, 210], playing: false, settings: { mode: 'foc' } })
+    await ready(page); await page.keyboard.press('l')
+    await page.getByLabel('Open Morning coffee', { exact: true }).click()
+    await until(page, () => document.querySelectorAll('.detail .song').length === 210)
+    await sleep(200)
+    const laidOut = (i) => page.evaluate((k) => [...document.querySelectorAll('.detail .song')].at(k).checkVisibility({ contentVisibilityAuto: true }), i)
+    // How far the height of the list is from its songs at full size, with 2 px between them.
+    const off = (row) => page.evaluate((h) => { const l = document.querySelector('.detail .songs'), n = l.querySelectorAll('.song').length; return Math.round(Math.abs(l.getBoundingClientRect().height - (n * (h + 2) - 2))) }, row)
+    is('the first songs are laid out', await laidOut(0))
+    is('songs far below the screen are not', [await laidOut(100), await laidOut(-1)], [false, false])
+    is('the list is still as long as all its songs', await off(56), (d) => d <= 1)
+    await page.fill('.lib .filter', 'night'); await sleep(200); await page.fill('.lib .filter', ''); await sleep(200)
+    is('also after filtering it', await off(56), (d) => d <= 1)
+    await page.evaluate(() => { const b = document.querySelector('.libbody'); b.scrollTop = b.scrollHeight })
+    is('the last song is there when you scroll to it', await until(page, () => [...document.querySelectorAll('.detail .song')].at(-1).checkVisibility({ contentVisibilityAuto: true }), null, 3000))
+    // With the keyboard, across the edge of a block.
+    await page.locator('.detail .song').nth(19).focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Tab')
+    is('Tab goes on to the next songs', await page.evaluate(() => [...document.querySelectorAll('.detail .song')].indexOf(document.activeElement)), 20)
+    is('the ring around the focused song is not cut off', await page.evaluate(() => getComputedStyle(document.activeElement.closest('.block')).contentVisibility), 'visible')
+    // An album's rows are lower.
+    await page.getByLabel('Back', { exact: true }).click()
+    await page.fill('#libq', 'neon orchard')
+    await page.locator('.lib section', { has: page.getByRole('heading', { name: 'Albums', exact: true }) }).locator('.tileopen').first().click()
+    await until(page, () => document.querySelector('.detail .song .n'))
+    is('an album is as long as its songs too', await off(52.6), (d) => d <= 1)
+    is('no errors', errors, [])
+    await close()
+  },
 })

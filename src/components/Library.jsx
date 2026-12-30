@@ -8,6 +8,7 @@ import { fmt, pickImage, songsAround } from '../util.js'
 const img = (x, px = 150) => pickImage(x?.images?.length ? x.images : x?.album?.images, px)
 const names = (t) => (t?.artists || []).map((a) => a.name).join(', ')
 const total = (pl) => pl?.items?.total ?? pl?.tracks?.total ?? 0
+const BLOCK = 20 // songs per block of a long list (see .block in styles.css)
 
 // A recent pick keeps one picture and one line of text. Shaped like what Spotify
 // sends, playing or opening it again keeps them instead of saving blanks.
@@ -159,6 +160,8 @@ function Tile({ title, sub, image, onOpen, onPlay, round, liked, playing }) {
   )
 }
 
+const blocks = (list) => Array.from({ length: Math.ceil((list?.length || 0) / BLOCK) }, (_, b) => list.slice(b * BLOCK, (b + 1) * BLOCK))
+
 function SongRow({ t, onClick, current, n, up }) {
   return (
     <div className="rowwrap">
@@ -252,7 +255,11 @@ function Detail({ view, p, me, playCtx, addRecent, up }) {
         <input className="filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={`Filter ${tracks.length} songs`} aria-label="Filter songs" />
       )}
       <div className="songs">
-        {shown?.map((t, i) => <SongRow key={t.uri + i} up={up} t={kind === 'album' ? { ...t, album: item } : t} n={kind === 'album' ? i + 1 : undefined} current={p.track?.uri} onClick={() => playAt(t)} />)}
+        {blocks(shown).map((block, b) => (
+          <div className="block" key={b} style={{ '--rows': block.length }}>
+            {block.map((t, k) => { const i = b * BLOCK + k; return <SongRow key={t.uri + i} up={up} t={kind === 'album' ? { ...t, album: item } : t} n={kind === 'album' ? i + 1 : undefined} current={p.track?.uri} onClick={() => playAt(t)} /> })}
+          </div>
+        ))}
       </div>
     </section>
   )
