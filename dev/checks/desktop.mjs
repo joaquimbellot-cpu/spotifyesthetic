@@ -165,11 +165,12 @@ function loadTopbarCovers() {
 }
 
 // The tray mini player (tray.cjs) as on Windows, with stand-ins for Electron and for
-// timers. Like Electron's, a window that was closed throws on almost any use.
+// time, which only passes in `wait`. Like Electron's, a window that was closed
+// throws on almost any use. `draw` is its page reporting that it has drawn.
 function loadTray() {
   const file = fileURLToPath(new URL('../../desktop/electron/tray.cjs', import.meta.url))
-  const app = new EventEmitter(), main = new EventEmitter(), windows = [], timers = new Set(), sent = []
-  let publish
+  const app = new EventEmitter(), main = new EventEmitter(), windows = [], timers = new Set(), later = new Set(), sent = [], ipc = {}
+  let publish, icon, now = 1e6
   class BrowserWindow extends EventEmitter {
     shown = false
     gone = false
@@ -177,7 +178,7 @@ function loadTray() {
     constructor() { super(); windows.push(this) }
     use() { if (this.gone) throw new TypeError('Object has been destroyed') }
     get webContents() { this.use(); return this.contents }
-    loadFile() {}
+    async loadFile() {}
     isVisible() { this.use(); return this.shown }
     show() { this.use(); this.shown = true }
     hide() { this.use(); this.shown = false }
@@ -189,6 +190,7 @@ function loadTray() {
     close() { let kept = false; this.emit('close', { preventDefault: () => { kept = true } }); if (!kept) this.destroy() }
   }
   class Tray extends EventEmitter {
+    constructor() { super(); icon = this }
     setToolTip() {}
     setContextMenu() {}
     getBounds() { return { x: 900, y: 740, width: 16, height: 16 } }
@@ -196,21 +198,30 @@ function loadTray() {
   }
   const area = { x: 0, y: 0, width: 1280, height: 720 }
   const electron = {
-    app, Tray, BrowserWindow, Menu: { buildFromTemplate() {} }, ipcMain: { on() {}, handle() {} },
+    app, Tray, BrowserWindow, Menu: { buildFromTemplate() {} }, ipcMain: { on: (channel, fn) => { ipc[channel] = fn }, handle() {} },
     nativeImage: { createEmpty: () => ({ addRepresentation() {}, isEmpty: () => false }) },
     screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }), getDisplayNearestPoint: () => ({ workArea: area, bounds: area }) },
   }
   const fakes = { electron, 'node:fs': { readFileSync() {} }, 'node:path': path }
   const mod = { exports: {} }
-  new Function('require', 'module', '__dirname', 'process', 'setInterval', 'clearInterval', readFileSync(file, 'utf8'))(
+  new Function('require', 'module', '__dirname', 'process', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date', readFileSync(file, 'utf8'))(
     (id) => fakes[id], mod, path.dirname(file), { platform: 'win32', env: {} },
-    (fn) => { const timer = { fn }; timers.add(timer); return timer }, (timer) => timers.delete(timer))
+    (fn) => { const timer = { fn }; timers.add(timer); return timer }, (timer) => timers.delete(timer),
+    (fn, ms) => { const timer = { fn, due: now + ms }; later.add(timer); return timer }, (timer) => later.delete(timer), { now: () => now })
   mod.exports.start({ hub: { onChange: (fn) => { publish = fn } }, show() {}, icon: '', window: () => main })
+  const wait = (ms) => {
+    const end = now + ms
+    for (let t; (t = [...later].filter((x) => x.due <= end).sort((a, b) => a.due - b.due)[0]);) { later.delete(t); now = t.due; t.fn() }
+    now = end
+  }
+  const draw = () => { const p = windows.at(-1); if (p && !p.gone) { ipc['tray:height']({ sender: p.contents }, 240); wait(30) } }
   // What each of these throws would stop the real app behind an error box.
   const tried = (fn) => { try { fn(); return 'ok' } catch (e) { return `threw ${e.message}` } }
   return {
-    app, main, popup: windows[0], sent,
-    open: () => tried(mod.exports.open),
+    app, main, windows, sent, wait, draw,
+    get icon() { return icon },
+    get popup() { return windows.at(-1) },
+    open: () => tried(() => { mod.exports.open(); draw() }),
     tick: () => tried(() => { for (const t of timers) t.fn() }),
     publish: () => tried(() => publish({ loggedIn: false })),
   }
@@ -377,6 +388,38 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     u.open()
     u.main.emit('closed')
     is('desktop app: closing the main window still takes the mini player with it', [u.popup.gone, u.tick(), u.publish()], [true, 'ok', 'ok'])
+  },
+  // The tray popup is a process of its own: it costs memory, and before it was
+  // first shown it kept asking for the state.
+  desktopTrayOnDemand: async () => {
+    const t = loadTray()
+    const alive = () => t.windows.filter((w) => !w.gone).length
+    const hover = (ms) => { t.icon.emit('mouse-enter'); t.wait(ms) }
+    const leave = () => { t.icon.emit('mouse-leave'); t.wait(1000) }
+    const click = () => { t.wait(1000); t.icon.emit('click') }
+    t.wait(60000)
+    is('tray popup: none is made until it is wanted', t.windows.length, 0)
+    hover(60); leave()
+    is('tray popup: a pointer passing over the icon makes none', t.windows.length, 0)
+    hover(150)
+    is('tray popup: resting on the icon starts loading it, not yet shown', [alive(), t.popup?.shown], [1, false])
+    leave()
+    is('tray popup: leaving before it opens lets it go again', alive(), 0)
+    hover(1000)
+    is('tray popup: it is not shown before its page has drawn', [alive(), t.popup?.shown], [1, false])
+    t.draw()
+    is('tray popup: then it shows and is told so', [t.popup?.shown, t.sent], [true, ['tray:opened']])
+    t.icon.emit('mouse-leave'); click(); hover(150); leave()
+    is('tray popup: passing by keeps one that was open a moment ago', [alive(), t.popup?.shown], [1, false])
+    t.wait(4 * 60000); click()
+    is('tray popup: it opens again at once, the same one', [t.windows.length, t.popup?.shown], [2, true])
+    click(); t.wait(6 * 60000)
+    is('tray popup: closed for more than five minutes, it is let go', alive(), 0)
+    click(); t.icon.emit('mouse-leave'); t.draw()
+    is('tray popup: a click makes it anew, also if the pointer leaves while it loads', [alive(), t.popup?.shown], [1, true])
+    const u = loadTray()
+    u.icon.emit('mouse-enter'); u.main.emit('closed'); u.wait(1000)
+    is('tray popup: none is made once the main window has closed', u.windows.length, 0)
   },
   // Switching the GNOME button on must never cost the person their other
   // extensions, and must be tried again until it has worked once.
