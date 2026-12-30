@@ -14,6 +14,7 @@ import { useUpNext } from './useUpNext.js'
 import { LIKED, PlaylistBarEditor, barPlaylists } from './components/PlaylistBar.jsx'
 import { useFocusTimer } from './focusTimer.js'
 import { useTopbar } from './topbar.js'
+import { ErrorBoundary } from './ErrorBoundary.jsx'
 import { LYRIC_DEFAULTS } from './lyricStyles.js'
 
 const DEFAULTS = {
@@ -182,24 +183,37 @@ function Player({ onLogout }) {
     openLib: () => setShowLib(true),
   }
 
+  // Each part of the screen has its own ErrorBoundary: one that breaks is rebuilt
+  // by itself, so this player, and with it the music, stays.
   return (
     <>
       <div className="view" hidden={!windowShown}>
-        {inLyrics ? (
-          <LyricsMode p={p} set={set} setSet={setSet} panel={lyPanel} setPanel={setLyPanel} leave={leaveLyrics} toFocus={() => goMode('foc')} toAes={() => goMode('aes')}
-            liked={liked} toggleLike={toggleLike} windowShown={windowShown} />
-        ) : set.mode === 'foc'
-          ? <Focus p={p} set={set} setSet={setSet} timer={timer} toAes={flipMode} queueProps={queueProps} />
-          : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} toLyrics={() => goMode('lyr')} queueProps={queueProps} windowShown={windowShown}
-            flipSongs={flipSongs} editingBar={showBar} />}
+        <ErrorBoundary onError={() => { setLyPanel(false); up.setOpen(false) }}>
+          {inLyrics ? (
+            <LyricsMode p={p} set={set} setSet={setSet} panel={lyPanel} setPanel={setLyPanel} leave={leaveLyrics} toFocus={() => goMode('foc')} toAes={() => goMode('aes')}
+              liked={liked} toggleLike={toggleLike} windowShown={windowShown} />
+          ) : set.mode === 'foc'
+            ? <Focus p={p} set={set} setSet={setSet} timer={timer} toAes={flipMode} queueProps={queueProps} />
+            : <Aesthetic p={p} set={set} setSet={setSet} liked={liked} toggleLike={toggleLike} openSettings={() => setShowSet(true)} toFocus={flipMode} toLyrics={() => goMode('lyr')} queueProps={queueProps} windowShown={windowShown}
+              flipSongs={flipSongs} editingBar={showBar} />}
+        </ErrorBoundary>
       </div>
-      {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} up={up} />}
-      <UpNote note={up.note} quiet={!showLib} close={up.clearNote} />
-      {showBar && (
-        <PlaylistBarEditor playlists={lists} order={set.barOrder} hidden={set.barHidden} onClose={() => setShowBar(false)}
-          onSave={(order, hidden) => setSet((s) => ({ ...s, barOrder: order, barHidden: hidden }))} />
-      )}
-      {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}
+      {/* What lies over the screen is closed too, so it can't keep breaking in your way. */}
+      <ErrorBoundary onError={() => setShowLib(false)}>
+        {showLib && <Library p={p} playlists={playlists} me={me} recents={rec.list} addRecent={addRecent} onClose={() => setShowLib(false)} up={up} />}
+      </ErrorBoundary>
+      <ErrorBoundary onError={up.clearNote}>
+        <UpNote note={up.note} quiet={!showLib} close={up.clearNote} />
+      </ErrorBoundary>
+      <ErrorBoundary onError={() => setShowBar(false)}>
+        {showBar && (
+          <PlaylistBarEditor playlists={lists} order={set.barOrder} hidden={set.barHidden} onClose={() => setShowBar(false)}
+            onSave={(order, hidden) => setSet((s) => ({ ...s, barOrder: order, barHidden: hidden }))} />
+        )}
+      </ErrorBoundary>
+      <ErrorBoundary onError={() => setShowSet(false)}>
+        {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}
+      </ErrorBoundary>
       {p.sdkError && (set.output === 'app' || !p.sdkError.startsWith('The in-app')) && (
         <div className="toast" role="alert">
           <span>{p.sdkError}</span>
