@@ -6,7 +6,7 @@ export default ({ open, sleep, is, until }) => ({
     // A made-up YouTube: searches answer after a while, and the player only notes which video it was given.
     await page.addInitScript(() => {
       localStorage.setItem('own-youtube-key', 'k')
-      window.ytWait = 600
+      window.ytWait = 1500
       window.fake.respond = (u) => u.hostname === 'www.googleapis.com' && new Promise((r) => setTimeout(() => r(new Response(JSON.stringify({ items: [{ id: { videoId: u.searchParams.get('q') }, snippet: { title: '', channelTitle: '' } }] }))), window.ytWait))
       window.YT = { Player: class { constructor(el, o) { window.ytPlayer = this; this.events = o.events; setTimeout(() => o.events.onReady({ target: this })) } mute() {} loadVideoById(v) { this.id = v.videoId } destroy() {} } }
     })
@@ -17,7 +17,7 @@ export default ({ open, sleep, is, until }) => ({
     const skip = (d) => page.evaluate((d) => window.fake.skip(d), d)
     await until(page, () => localStorage.getItem('yt-cache-v1'))
     for (let n = 2; n <= 6; n++) { await skip(1); await searched(n); await sleep(100) }
-    await sleep(900)
+    await sleep(1800)
     is('songs skipped quickly are all remembered', [await searches(), Object.keys(await cache()).length], [6, 6])
     // A video turns out to be unplayable while the search for another song is still under way.
     const uri = await page.evaluate(() => window.fake.cur())
@@ -29,6 +29,54 @@ export default ({ open, sleep, is, until }) => ({
     await sleep(2200)
     const after = await cache()
     is('an unplayable video stays given up on', [Object.keys(after).length, after[uri]], [7, null])
+    await close()
+  },
+
+  // Every search costs a hundredth of the day's free quota, so songs you only skip past aren't searched.
+  async videoSkips() {
+    const { page, close } = await open()
+    await page.addInitScript(() => {
+      localStorage.setItem('own-youtube-key', 'k')
+      window.fake.respond = (u) => u.hostname === 'www.googleapis.com' && (window.ytSpent
+        ? new Response(JSON.stringify({ error: { errors: [{ reason: 'quotaExceeded' }] } }), { status: 403 })
+        : new Response(JSON.stringify({ items: [{ id: { videoId: u.searchParams.get('q') }, snippet: { title: '', channelTitle: '' } }] })))
+      window.YT = { Player: class { constructor(el, o) { setTimeout(() => o.events.onReady({ target: this })) } mute() {} loadVideoById() {} destroy() {} } }
+    })
+    await page.reload()
+    const searches = () => page.evaluate(() => window.fake.calls.filter((c) => c.host === 'www.googleapis.com').length)
+    const skip = (d) => page.evaluate((d) => window.fake.skip(d), d)
+    const remembered = () => until(page, () => window.fake.cur() in JSON.parse(localStorage.getItem('yt-cache-v1') || '{}'))
+    await remembered()
+    await sleep(1600)
+    let before = await searches()
+    await skip(1); await sleep(200)
+    is('a single skip searches at once', await searches() - before, 1)
+    await sleep(1500)
+    before = await searches()
+    for (let n = 0; n < 6; n++) { await skip(1); await sleep(150) }
+    await remembered()
+    await sleep(700)
+    is('six quick skips search only the first and last song', await searches() - before, 2)
+    // A song already looked up isn't held back, however quickly you get to it.
+    await skip(-6); await sleep(100); await skip(1); await sleep(900)
+    is('songs skipped past are not searched later', await searches() - before, 2)
+    // The quota runs out: Style says why there are no new videos.
+    const note = async () => {
+      await page.getByRole('button', { name: 'Style', exact: true }).click()
+      const n = await page.locator('.dlg', { hasText: 'daily limit' }).count()
+      await page.getByRole('button', { name: 'Done' }).click()
+      return n
+    }
+    is('no word of a limit while searches work', await note(), 0)
+    await sleep(1600)
+    await page.evaluate(() => { window.ytSpent = true })
+    before = await searches()
+    await skip(3); await sleep(300)
+    is('a used-up YouTube limit is explained under Style', [await searches() - before, await note()], [1, 1])
+    await page.evaluate(() => { window.ytSpent = false })
+    await sleep(1600)
+    await skip(1); await remembered()
+    is('the explanation goes once a search works again', await note(), 0)
     await close()
   },
 

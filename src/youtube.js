@@ -19,6 +19,13 @@ function remember(uri, id) {
   try { localStorage.setItem(STORE, JSON.stringify(cache)) } catch { /* storage full */ }
 }
 
+export const knownVideo = (uri) => uri in readCache()
+
+// The day and key for which YouTube said the quota is used up. Its days are Californian.
+let spent = null
+const quotaDay = () => `${new Date().toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles' })} ${getYoutubeKey()}`
+export const quotaUsedUp = () => spent === quotaDay()
+
 // YouTube sends titles HTML-escaped, and either side may use curly quotes.
 const ENTITY = { amp: '&', quot: '"', lt: '<', gt: '>', '#39': "'" }
 const plain = (s) => (s || '').replace(/&(amp|quot|lt|gt|#39);/g, (_, e) => ENTITY[e])
@@ -35,7 +42,12 @@ export async function findVideo(track) {
     videoEmbeddable: 'true', videoCategoryId: '10',
   })
   const res = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`)
-  if (!res.ok) return null
+  if (!res.ok) {
+    const why = res.status === 403 && await res.json().catch(() => null)
+    if (why?.error?.errors?.some((e) => e.reason === 'quotaExceeded')) spent = quotaDay()
+    return null
+  }
+  spent = null
   const data = await res.json()
   const items = data.items || []
   const score = (it) => {

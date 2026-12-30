@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { findVideo, forgetVideo, loadYouTubeApi } from '../youtube.js'
+import { findVideo, forgetVideo, knownVideo, loadYouTubeApi } from '../youtube.js'
 
 // How long a new video may take to start before we give up on it for this song.
 const START_TIMEOUT = 8000
@@ -9,6 +9,10 @@ const SHOW_DELAY = 350
 // Matches the fade in styles.css (.ytbg): the old video fades out fully before
 // the next one is loaded, so YouTube's black loading screen is never seen.
 const FADE = 480
+// A song that changes this soon after the last one means you're skipping through:
+// wait a moment before searching, so songs you only pass don't use up the quota.
+const SKIPPING = 1500
+const SEARCH_WAIT = 600
 // YouTube picks the video quality from the player's size: a full-screen player
 // gets 1080p (or more), which takes a lot of memory to decode and keep. In
 // "light" quality the player is laid out at 854×480, so YouTube sends 480p, and
@@ -114,24 +118,30 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
     }
   }, [])
 
+  const last = useRef(null) // the last song change: { uri, at }
   // 2. A new song: fade the old video out at once, then find and load the new one.
   useEffect(() => {
     let live = true
     const t = p.track
     want.current = null
-    cancel('start'); cancel('show'); cancel('apply')
+    cancel('start'); cancel('show'); cancel('apply'); cancel('search')
     setShown(false)
     hiddenAt.current = Date.now()
     if (!t) { report.current?.('none'); return }
     report.current?.('searching')
-    findVideo(t).then((id) => {
+    const prev = last.current
+    last.current = { uri: t.uri, at: Date.now() }
+    const skipping = prev && prev.uri !== t.uri && Date.now() - prev.at < SKIPPING
+    const search = () => findVideo(t).then((id) => {
       if (!live) return
       if (!id) { report.current?.('none'); return }
       want.current = { uri: t.uri, id }
       report.current?.('loading')
       apply()
     }).catch(() => live && report.current?.('none'))
-    return () => { live = false }
+    if (skipping && !knownVideo(t.uri)) later('search', SEARCH_WAIT, search)
+    else search()
+    return () => { live = false; cancel('search') }
   }, [p.track?.uri])
 
   // Light quality: scale the small player up so it covers the window.
