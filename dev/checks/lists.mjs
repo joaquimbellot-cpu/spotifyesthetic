@@ -309,4 +309,56 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors at the edge', errors, [])
     await close()
   },
+
+  // Only the songs near the screen are watched, and the marks still follow what is on it.
+  async sideSongsWatched() {
+    const { page, errors, close } = await open({ playlists: [300, 40], index: 3, songMs: 900000, settings: { mode: 'aes', playlist: 'p0', video: false } })
+    // Count the songs being watched.
+    await page.addInitScript(() => {
+      const P = IntersectionObserver.prototype, { observe, unobserve, disconnect } = P, on = new Map()
+      const of = (io) => on.get(io) || on.set(io, new Set()).get(io)
+      P.observe = function (x) { if (x.matches('.rowwrap')) of(this).add(x); observe.call(this, x) }
+      P.unobserve = function (x) { of(this).delete(x); unobserve.call(this, x) }
+      P.disconnect = function () { on.delete(this); disconnect.call(this) }
+      window.watched = () => [...on.values()].reduce((n, x) => n + x.size, 0)
+    })
+    await page.reload(); await ready(page)
+    await page.mouse.move(150, 500) // (the list is big and the songs hold still)
+    const rows = (n) => until(page, (k) => document.querySelectorAll('.queue .rowwrap').length === k, n)
+    // Songs marked otherwise than where they are on the screen says. (In between,
+    // for a song cut by the edge, either mark is right.)
+    const wrong = () => {
+      const l = document.querySelector('.queue .list').getBoundingClientRect()
+      const bad = [...document.querySelectorAll('.queue .rowwrap')].flatMap((x, i) => {
+        const b = x.getBoundingClientRect(), r = (Math.min(b.bottom, l.bottom) - Math.max(b.top, l.top)) / b.height
+        if (Math.abs(r) < .03) return []
+        const near = x.hasAttribute('data-near'), edge = x.hasAttribute('data-edge')
+        return near !== r > 0 || (r > 0 && r < .8 && !edge) || ((r <= 0 || r > .99) && edge) ? [`${i}: ${r.toFixed(2)} ${near} ${edge}`] : []
+      })
+      return bad.slice(0, 5)
+    }
+    const right = async () => { await until(page, `!(${wrong})().length`, null, 4000); return page.evaluate(wrong) }
+    const scroll = (f) => page.evaluate((f) => { const l = document.querySelector('.queue .list'); l.scrollTop = f * (l.scrollHeight - l.clientHeight) }, f)
+    await rows(300); await sleep(1500)
+    is('at the top the songs on the screen are marked, and no others', await right(), [])
+    is('only the songs near the screen are watched', await page.evaluate(() => window.watched()), (n) => n > 8 && n < 30)
+    await scroll(.5)
+    is('so they are after jumping to the middle', await right(), [])
+    await scroll(1)
+    is('and to the end', await right(), [])
+    await scroll(.2)
+    await page.evaluate(() => new Promise((done) => { const l = document.querySelector('.queue .list'); let i = 0; const go = () => { l.scrollTop += 23; if (++i < 40) requestAnimationFrame(go); else done() }; go() }))
+    is('and after scrolling on a little at a time', await right(), [])
+    await page.setViewportSize({ width: 1440, height: 560 })
+    is('in a lower window', await right(), [])
+    await page.setViewportSize({ width: 1440, height: 1300 })
+    is('and in a higher one', await right(), [])
+    await page.getByRole('button', { name: 'Morning coffee' }).click(); await rows(40); await sleep(1200)
+    is('and in another playlist', await right(), [])
+    is('still watching only a few', await page.evaluate(() => window.watched()), (n) => n > 8 && n < 30)
+    await page.getByRole('tab', { name: /Up next/ }).click(); await page.waitForSelector('.upn .rowwrap'); await sleep(1200)
+    is('and in Up next', await right(), [])
+    is('no errors', errors, [])
+    await close()
+  },
 })

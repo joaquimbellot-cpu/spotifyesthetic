@@ -151,15 +151,37 @@ export function useFloat(ref, { on, small, leaving, current, songs, shows }) {
   useEffect(() => {
     const list = on && listOf(ref.current)
     if (!list) return
-const io = new IntersectionObserver((es) => {
+    const all = songsOf(list)
+    // Only the songs on the screen and a few around it are watched: the browser
+    // checks every watched one on every frame.
+    let watched = new Set(all.filter((x) => x.hasAttribute('data-near')))
+    const io = new IntersectionObserver((es) => {
       for (const e of es) {
+        if (!watched.has(e.target)) continue // (news from before it was let go)
         e.target.toggleAttribute('data-near', e.isIntersecting)
         // (nothing changes in between, or the drifting would make a song at the edge flicker)
         if (e.intersectionRatio < 0.82 || e.intersectionRatio > 0.98) e.target.toggleAttribute('data-edge', e.isIntersecting && e.intersectionRatio < 0.82)
       }
     }, { root: list, threshold: [0, 0.82, 0.99] })
-    for (const x of songsOf(list)) io.observe(x)
-    return () => io.disconnect()
+    // The first song that ends below y, found in a few steps however long the list is.
+    const below = (y) => {
+      let a = 0, b = all.length
+      while (a < b) { const m = (a + b) >> 1; if (all[m].offsetTop - list.offsetTop + all[m].offsetHeight > y) b = m; else a = m + 1 }
+      return a
+    }
+    const look = () => {
+      const h = list.clientHeight
+      if (!h) return // nothing has a place now (a minimized window)
+      const now = new Set(all.slice(Math.max(0, below(list.scrollTop) - 4), below(list.scrollTop + h) + 5))
+      for (const x of watched) if (!now.has(x)) { io.unobserve(x); x.removeAttribute('data-near'); x.removeAttribute('data-edge') }
+      watched = now
+      for (const x of now) io.observe(x) // (does nothing for one it has already)
+    }
+    look()
+    list.addEventListener('scroll', look, { passive: true })
+    const ro = new ResizeObserver(look)
+    ro.observe(list)
+    return () => { list.removeEventListener('scroll', look); ro.disconnect(); io.disconnect() }
   }, [on, songs])
 
   // They float in one after the other, and out again when you hide the list.
