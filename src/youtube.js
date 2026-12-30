@@ -11,6 +11,14 @@ function readCache() {
   try { return JSON.parse(localStorage.getItem(STORE) || '{}') } catch { return {} }
 }
 
+// Reads the cache again just before writing: a copy from before a search would
+// undo what was remembered while it ran.
+function remember(uri, id) {
+  const cache = readCache()
+  cache[uri] = id
+  try { localStorage.setItem(STORE, JSON.stringify(cache)) } catch { /* storage full */ }
+}
+
 export async function findVideo(track) {
   const KEY = getYoutubeKey()
   if (!KEY || !track) return null
@@ -37,16 +45,13 @@ export async function findVideo(track) {
   }
   const best = items.sort((a, b) => score(b) - score(a))[0]
   const id = best?.id?.videoId || null
-  cache[track.uri] = id
-  try { localStorage.setItem(STORE, JSON.stringify(cache)) } catch { /* storage full */ }
+  remember(track.uri, id)
   return id
 }
 
 // That video can't be played here: remember the song has no usable video.
 export function forgetVideo(uri) {
-  const cache = readCache()
-  cache[uri] = null
-  try { localStorage.setItem(STORE, JSON.stringify(cache)) } catch { /* storage full */ }
+  remember(uri, null)
 }
 
 let ytReady = null
