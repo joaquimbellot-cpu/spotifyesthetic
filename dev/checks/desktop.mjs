@@ -96,6 +96,40 @@ function topbarRequest(handle, headers) {
   catch (e) { return `threw ${e.name}` }
 }
 
+// The same hub as on Ubuntu, with a home folder of its own and a pretend gsettings.
+// Each launch starts topbar.cjs afresh. `fail` names a call ('get enabled-extensions')
+// that errors; with `hang` it never answers, as when the app is closed during it.
+function gnomeHome(enabled = [], disabled = []) {
+  const file = fileURLToPath(new URL('../../desktop/electron/topbar.cjs', import.meta.url))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-gnome-'))
+  const lists = { 'enabled-extensions': enabled, 'disabled-extensions': disabled }
+  const pc = { lists, notes: 0, writes: 0 }
+  pc.launch = async ({ fail, hang } = {}) => {
+    const run = (cmd, [verb, , key, value], options, done) => {
+      if (cmd !== 'gsettings') return done(null, 'GNOME Shell 46.0')
+      if (hang) return
+      if (`${verb} ${key}` === fail) return done(new Error('timed out'), '')
+      if (verb === 'set') { pc.writes++; lists[key] = [...value.matchAll(/'([^']*)'/g)].map((m) => m[1]); return done(null, '') }
+      done(null, lists[key].length ? `[${lists[key].map((x) => `'${x}'`).join(', ')}]\n` : '@as []\n')
+    }
+    class Notification { static isSupported() { return true } show() { pc.notes++ } }
+    const fakes = {
+      electron: { app: {}, ipcMain: { on() {} }, net: {}, Notification },
+      'node:fs': fs, 'node:path': path, 'node:os': os, 'node:crypto': crypto, 'node:child_process': { execFile: run },
+    }
+    const env = { XDG_CURRENT_DESKTOP: 'ubuntu:GNOME', XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'), XDG_CACHE_HOME: path.join(home, 'cache') }
+    const mod = { exports: {} }
+    new Function('require', 'module', '__dirname', 'process', 'console', readFileSync(file, 'utf8'))(
+      (id) => fakes[id], mod, path.dirname(file), { platform: 'linux', env }, console)
+    mod.exports.start({ port: 1, window: () => null, show() {} })
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  pc.installedBefore = () => fs.cpSync(path.join(path.dirname(file), '..', 'topbar-extension'),
+    path.join(home, 'data', 'gnome-shell', 'extensions', 'aesthetic-player@joaquimbellot-cpu.github.io'), { recursive: true })
+  pc.remove = () => fs.rmSync(home, { recursive: true, force: true })
+  return pc
+}
+
 // The tray mini player (tray.cjs) as on Windows, with stand-ins for Electron and for
 // timers. Like Electron's, a window that was closed throws on almost any use.
 function loadTray() {
@@ -183,6 +217,51 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     u.open()
     u.main.emit('closed')
     is('desktop app: closing the main window still takes the mini player with it', [u.popup.gone, u.tick(), u.publish()], [true, 'ok', 'ok'])
+  },
+  // Switching the GNOME button on must never cost the person their other
+  // extensions, and must be tried again until it has worked once.
+  desktopTopbarSwitchOn: async () => {
+    const us = 'aesthetic-player@joaquimbellot-cpu.github.io', others = ['dock@x', 'tray@y']
+    const homes = []
+    const home = (...lists) => { const pc = gnomeHome(...lists); homes.push(pc); return pc }
+    const on = (pc) => [pc.lists['enabled-extensions'], pc.notes]
+
+    for (const call of ['get enabled-extensions', 'get disabled-extensions', 'set enabled-extensions']) {
+      const pc = home([...others])
+      await pc.launch({ fail: call })
+      is(`desktop app: a failed "${call}" keeps the other extensions and claims nothing`, on(pc), [others, 0])
+      await pc.launch()
+      is('desktop app: the next launch switches the top-bar button on beside them', on(pc), [[...others, us], 1])
+    }
+    const cut = home([...others])
+    await cut.launch({ hang: true })
+    await cut.launch()
+    is('desktop app: a first launch closed too early is finished by the next', on(cut), [[...others, us], 1])
+
+    const off = home([...others])
+    await off.launch()
+    Object.assign(off.lists, { 'enabled-extensions': [...others], 'disabled-extensions': [us] })
+    await off.launch()
+    off.lists['disabled-extensions'] = []
+    await off.launch()
+    is('desktop app: a top-bar button the person switched off stays off', on(off), [others, 1])
+
+    const between = home([...others])
+    await between.launch({ fail: 'get enabled-extensions' })
+    between.lists['disabled-extensions'] = [us]
+    await between.launch()
+    is('desktop app: also when it was switched off before a retry', [on(between), between.writes], [[others, 0], 0])
+
+    // An earlier version left only the extension's own files behind.
+    const before = home([...others])
+    before.installedBefore()
+    await before.launch()
+    is('desktop app: an install from an earlier version is left as it is', [on(before), before.writes], [[others, 0], 0])
+
+    const again = home([], [us, 'other@z'])
+    await again.launch()
+    is('desktop app: installing anew takes it off the switched-off list', [on(again), again.lists['disabled-extensions']], [[[us], 1], ['other@z']])
+    for (const pc of homes) pc.remove()
   },
   // The saved login and settings belong to the address the page opens on, port included.
   desktopPort: async () => {

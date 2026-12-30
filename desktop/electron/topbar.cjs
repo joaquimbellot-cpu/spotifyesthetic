@@ -171,8 +171,11 @@ function handle(req, res, url) {
 const run = (cmd, args) => new Promise((resolve) => {
   execFile(cmd, args, { timeout: 5000 }, (err, stdout) => resolve(err ? null : String(stdout).trim()))
 })
+// null when it could not be read (an empty list reads as '@as []'): writing over
+// a list we have not seen would switch off the person's other extensions.
 const parseList = (s) => {
-  try { return JSON.parse(String(s || '[]').replace(/^@as\s*/, '').replace(/'/g, '"')) } catch { return null }
+  if (!s) return null
+  try { return JSON.parse(s.replace(/^@as\s*/, '').replace(/'/g, '"')) } catch { return null }
 }
 const gvList = (list) => `[${list.map((x) => `'${x}'`).join(', ')}]`
 
@@ -193,6 +196,10 @@ async function installExtension() {
   const files = { 'metadata.json': Buffer.from(JSON.stringify(meta, null, 2) + '\n') }
   for (const f of fs.readdirSync(EXT_SRC)) if (f !== 'metadata.json') files[f] = fs.readFileSync(path.join(EXT_SRC, f))
   fs.mkdirSync(dest, { recursive: true })
+  // Marks an install still to be switched on. Made before the files, so that a
+  // launch cut short or a gsettings failure is made up for by a later one.
+  const pending = path.join(dest, '.not-switched-on')
+  if (firstTime) fs.writeFileSync(pending, '')
   for (const [f, data] of Object.entries(files)) {
     let cur = null
     try { cur = fs.readFileSync(path.join(dest, f)) } catch { /* new file */ }
@@ -201,19 +208,33 @@ async function installExtension() {
 
   // Switch it on, once (if the person switches it off later, it stays off).
   // It shows up the next time they log in.
-  if (firstTime) {
-    const enabled = parseList(await run('gsettings', ['get', 'org.gnome.shell', 'enabled-extensions']))
-    if (enabled && !enabled.includes(EXT_UUID)) await run('gsettings', ['set', 'org.gnome.shell', 'enabled-extensions', gvList([...enabled, EXT_UUID])])
-    const disabled = parseList(await run('gsettings', ['get', 'org.gnome.shell', 'disabled-extensions']))
-    if (disabled?.includes(EXT_UUID)) await run('gsettings', ['set', 'org.gnome.shell', 'disabled-extensions', gvList(disabled.filter((x) => x !== EXT_UUID))])
-  }
+  if (!fs.existsSync(pending)) return
+  const result = await switchOn(!firstTime)
+  if (!result) return
+  fs.rmSync(pending, { force: true })
 
-  if (firstTime && Notification.isSupported()) {
+  if (result === 'on' && Notification.isSupported()) {
     new Notification({
       title: 'Top-bar player added',
       body: 'Log out and back in once, then hover the ♪ at the top of your screen to control the music.',
     }).show()
   }
+}
+
+// Adds the button to GNOME's lists. 'on' or 'off' says how it ended up, null that
+// gsettings failed. On a retry, "switched off" is the person's choice and stays.
+async function switchOn(retry) {
+  const get = async (key) => parseList(await run('gsettings', ['get', 'org.gnome.shell', key]))
+  const set = async (key, list) => (await run('gsettings', ['set', 'org.gnome.shell', key, gvList(list)])) !== null
+  const disabled = await get('disabled-extensions')
+  const enabled = await get('enabled-extensions')
+  if (!disabled || !enabled) return null
+  if (disabled.includes(EXT_UUID)) {
+    if (retry) return 'off'
+    if (!await set('disabled-extensions', disabled.filter((x) => x !== EXT_UUID))) return null
+  }
+  if (!enabled.includes(EXT_UUID) && !await set('enabled-extensions', [...enabled, EXT_UUID])) return null
+  return 'on'
 }
 
 // ---------- start / stop ----------
