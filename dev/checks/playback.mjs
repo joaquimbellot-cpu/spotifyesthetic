@@ -848,5 +848,60 @@ export default ({ open, sleep, is, until, ready, few }) => {
         },
       ].map((f) => f()))
     },
+    // The volume slider moved while no song is loaded here (a first start, say).
+    async volumeBeforePlaying() {
+      const phone = { id: 'phone', name: 'Phone', type: 'Smartphone' }
+      const set = async (page, pct) => { await page.locator('.right input').fill(String(pct)); await sleep(500) }
+      const told = (page) => page.evaluate(() => [window.fake.st.volume, localStorage.getItem('player-volume')])
+      await Promise.all([
+        async () => {
+          const { page, close } = await open({ playing: false })
+          await until(page, () => window.fake.st.listed && document.querySelectorAll('.list .row').length > 8)
+          await sleep(1200)
+          await set(page, 10)
+          is('a volume set with no song loaded reaches the player here and is remembered', await told(page), [10, '10'])
+          await page.locator('.list .row').nth(2).dispatchEvent('click')
+          await playing(page)
+          await sleep(4500) // (by now the slider shows what Spotify says)
+          is('and the song starts at it', [await page.locator('.right input').inputValue(), ...await told(page)], ['10', 10, '10'])
+          await close()
+        },
+        async () => {
+          const { page, setSdkDown, close } = await open({ playing: false, sdkDown: true })
+          await until(page, () => document.querySelector('.right input'))
+          await set(page, 20)
+          // A player that takes no volume before it is connected, and connects when `join()` lets it.
+          await page.evaluate(() => {
+            const proto = window.fake.Player.prototype, { connect, setVolume, fire } = proto
+            const held = new Promise((r) => { window.join = r })
+            proto.connect = async function () { window.own = this; await held; return connect.call(this) }
+            proto.setVolume = async function (v) { if (window.joined) await setVolume.call(this, v) }
+            proto.fire = function (ev, d) { if (ev === 'ready') window.joined = true; fire.call(this, ev, d) }
+          })
+          setSdkDown(false)
+          await page.evaluate(() => window.dispatchEvent(new Event('online')))
+          await until(page, () => window.own)
+          is('a volume set before the player is loaded is the one it starts with', (await told(page))[0], 20)
+          await set(page, 40)
+          await page.evaluate(() => window.join())
+          await until(page, () => window.fake.st.listed)
+          is('one set while it connects is given to it once it has', await told(page), [40, '40'])
+          // Turned down from a phone since: connecting again leaves that alone.
+          await page.evaluate(() => { window.fake.st.volume = 15; window.joined = window.fake.st.listed = false; window.own.fire('not_ready', {}) })
+          await until(page, () => window.fake.st.listed, null, 9000)
+          is('and not once more on a later reconnect', (await told(page))[0], 15)
+          await close()
+        },
+        ...[[{ remote: phone }, 'with the music on a phone the slider only turns the phone'], [{ playing: false, settings: { output: 'spotify' } }, 'playing through the Spotify app it leaves the player here alone']].map(([opt, name]) => async () => {
+          const { page, close } = await open(opt)
+          await until(page, () => window.fake.st.listed && document.querySelectorAll('.list .row').length > 8)
+          await sleep(1200)
+          await page.evaluate(() => { window.fake.sdk.length = 0; window.fake.calls.length = 0 })
+          await set(page, 25)
+          is(name, await page.evaluate(() => [window.fake.calls.filter((c) => c.path === '/me/player/volume').length, window.fake.sdk.filter((x) => x === 'volume').length, localStorage.getItem('player-volume')]), [1, 0, null])
+          await close()
+        }),
+      ].map((f) => f()))
+    },
   }
 }

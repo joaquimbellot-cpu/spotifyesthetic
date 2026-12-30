@@ -187,6 +187,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // a moment behind, and would make the slider jump back.
   const volAtRef = useRef(0)
   const volTimer = useRef(0)
+  const volLaterRef = useRef(null) // one chosen while the player here wasn't connected
   const seekAtRef = useRef(0) // when you last moved to another place in the song
   const volumeFrom = (dev, o) => (Date.now() - volAtRef.current < 4000 ? o.volume : dev?.volume_percent ?? o.volume)
   const outputRef = useRef(output)
@@ -391,6 +392,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
         misses = 0
         setDevice(device_id)
         setConnection('ready')
+        if (volLaterRef.current !== null) player.setVolume(volLaterRef.current / 100).catch(() => {})
+        volLaterRef.current = null
       })
       player.addListener('not_ready', () => {
         // Spotify lost this player: connect again, and carry on if it was playing.
@@ -842,10 +845,18 @@ export function usePlayer(output, { fallbackContext } = {}) {
       volAtRef.current = Date.now()
       setS((o) => ({ ...o, volume: pct }))
       clearTimeout(volTimer.current)
-      if (local) {
+      // It is meant for the player here unless another device has the music, also
+      // with no song loaded yet, when Spotify has no player to pass it on to.
+      const dev = sRef.current.device?.id
+      const here = local || (output === 'app' && !inAppFailed && (!dev || dev === deviceRef.current || pastIdsRef.current.has(dev)))
+      if (here) {
         try { localStorage.setItem(VOLUME, String(pct)) } catch { /* ignore */ }
-        playerRef.current.setVolume(pct / 100).catch(() => {})
-      } else {
+        // Still connecting, it may not take this yet: give it again once it has.
+        if (!deviceRef.current) volLaterRef.current = pct
+        playerRef.current?.setVolume(pct / 100).catch(() => {})
+      }
+      // Without a song here Spotify is asked too, as for any other device.
+      if (!local) {
         volTimer.current = setTimeout(() => onActive((id) => sp.setVolume(pct, id), { quiet: true }).catch((e) => setSdkError(friendly(e))), 200)
       }
     },
