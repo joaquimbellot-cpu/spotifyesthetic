@@ -35,26 +35,29 @@ export default ({ open, sleep, is, until, ready }) => ({
   async heart() {
     const { page, errors, close } = await open()
     await ready(page)
-    // t1 and t3 are saved. `slow` holds one kind of request back: how long, and
-    // the status it ends with (a PUT that ends well still saves the song).
+    // t1 and t3 are saved. `slow` holds one kind of request back: how long
+    // (null: until `letGo`), and the status it ends with (a PUT that ends well still saves the song).
     await page.evaluate(() => {
       window.slow = {}
+      window.held = []
       window.fake.respond = (u, m) => {
         const key = u.pathname === '/v1/me/library/contains' ? 'ask' : u.pathname === '/v1/me/library' ? m : null, how = window.slow[key]
         if (!how) return
         const [ms, status = 200] = how, uri = u.searchParams.get('uris'), id = uri.split(':').pop()
         const then = JSON.stringify([window.fake.st.saved.has(id)]) // the answer is as of when it was asked
         if (status === 429) delete window.slow[key]
-        return new Promise((r) => setTimeout(() => {
+        return new Promise((r) => { const end = () => {
           window.done++
           if (key === 'PUT' && status === 200) window.fake.st.saved.add(id)
           r(new Response(key === 'ask' ? then : '{}', { status, headers: status === 429 ? { 'Retry-After': '1' } : {} }))
-        }, ms))
+        }; if (ms === null) window.held.push(end); else setTimeout(end, ms) })
       }
     })
     const slow = (x) => page.evaluate((x) => { window.slow = x; window.done = 0 }, x)
     // Until `n` requests held back are answered, and the app has had a moment with it.
     const answered = async (n) => { await until(page, (n) => window.done >= n, n); await sleep(300) }
+    const held = (n) => until(page, (n) => window.held.length >= n, n)
+    const letGo = (n) => page.evaluate((n) => { for (const end of window.held.splice(0, n)) end() }, n)
     const writes = () => page.evaluate(() => window.fake.calls.filter((c) => c.path === '/me/library').length)
     const press = () => page.getByLabel('Like').click()
     const heart = () => page.evaluate(() => [document.querySelector('.like').classList.contains('on'), window.fake.st.saved.has(window.fake.cur().split(':').pop())])
@@ -70,8 +73,9 @@ export default ({ open, sleep, is, until, ready }) => ({
     await slow({ ask: [700] })
     await go(1, 'Copper Sky'); await press(); await answered(1)
     is('a late answer does not undo a press', await heart(), [true, true])
-    await slow({ ask: [500], PUT: [900, 500] })
-    await go(1, 'Slow Elevator'); await press(); await answered(2)
+    await slow({ ask: [null], PUT: [null, 500] })
+    await go(1, 'Slow Elevator'); await held(1); await press(); await held(2)
+    await letGo(1); await answered(1); await letGo(1); await answered(2)
     is('nor does a press that fails lose what the answer said', await heart(), [true, true])
     await slow({ PUT: [100, 429] })
     await go(1, 'Glass Garden'); await sleep(200)
@@ -83,7 +87,15 @@ export default ({ open, sleep, is, until, ready }) => ({
     await slow({ PUT: [800] })
     await press(); await go(1, 'Radio Silence'); await go(-1, 'Glass Garden'); await answered(1)
     is('back on a song whose like is still on its way, the heart is on', await heart(), [true, true])
+    // The first answer, from before the press, comes in on the second visit.
+    await slow({ ask: [null] })
+    await go(1, 'Radio Silence'); await held(1); await press()
+    await until(page, () => window.fake.st.saved.has(window.fake.cur().split(':').pop()))
+    await go(1, 'Soft Collision'); await go(-1, 'Radio Silence'); await held(3)
+    await letGo(1); await answered(1); await letGo(2); await answered(3)
+    is('an answer from an earlier visit to the song does not count', await heart(), [true, true])
     await slow({})
+    await go(-1, 'Glass Garden'); await sleep(200)
     await page.evaluate(() => { window.fake.offline = true })
     await press(); await sleep(300)
     is('a press without a network puts the heart back', await heart(), [true, true])
@@ -95,8 +107,9 @@ export default ({ open, sleep, is, until, ready }) => ({
   async screenCrash() {
     const { page, close } = await open()
     await ready(page)
-    // (it is the song and its lyrics that a translator breaks)
-    await until(page, () => document.querySelector('.card:not(.empty)') && document.querySelector('.lyrics .next')?.innerText.length > 3); await sleep(500)
+    // (it is the song and its lyrics that a translator breaks, and the lyrics'
+    // style tag has to be there first: its text is what React trips over)
+    await until(page, () => document.querySelector('.card:not(.empty)') && document.querySelector('.lyrics .next')?.innerText.length > 3 && document.querySelector('.vt small')); await sleep(500)
     await page.evaluate(() => {
       // As with the real player, disconnecting stops the sound.
       const P = window.fake.Player.prototype, off = P.disconnect
@@ -201,11 +214,21 @@ export default ({ open, sleep, is, until, ready }) => ({
     await sleep(500)
     is('no note about the in-app player when the Spotify app is the output', await page.locator('.toast').count(), 0)
     await close()
-    const app = await open({ settings: { output: 'app' } })
+    const app = await open({ settings: { output: 'app' }, paused: true })
     await ready(app.page)
-    await app.page.evaluate(() => window.fake.fire('initialization_error', { message: 'no Widevine' }))
+    // (with no song in the in-app player, as where it can't play)
+    await app.page.evaluate(() => { window.fake.st.active = false; window.fake.emit(); window.fake.fire('initialization_error', { message: 'no Widevine' }) })
     await until(app.page, () => document.querySelector('.toast')?.textContent.includes("Music can't play inside the app here"))
     is('the note stays when the app is the output, with a way out', await app.page.locator('.toast button.link').count(), 1)
+    // Play pressed with no device to play on: that note takes the first one's place.
+    await app.page.clock.install()
+    await app.page.evaluate(() => { window.fake.respond = (u) => (u.pathname === '/v1/me/player/devices' ? new Response('{"devices":[]}') : undefined) })
+    await app.page.keyboard.press(' ')
+    await app.page.clock.runFor(1000)
+    const later = () => document.querySelector('.toast')?.textContent.includes('Open the Spotify app')
+    is('play with no device to play on says so', await until(app.page, later, null, 4000))
+    await app.page.clock.fastForward(10000); await sleep(150)
+    is('and that note stays too, with the way out', [await app.page.evaluate(later), await app.page.locator('.toast button.link').count()], [true, 1])
     await app.close()
   },
   // The saved login has run out and the login server is slow: the window isn't left empty.
