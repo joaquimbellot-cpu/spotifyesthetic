@@ -1,5 +1,5 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
-export default ({ open, sleep, is, until, ready }) => {
+export default ({ open, sleep, is, until, ready, few }) => {
   // A song plays here and the in-app player drops out, as when the network goes
   // for a moment: its state is gone and Spotify no longer lists it. In the page,
   // `drop()` makes that happen, `player` is the in-app player, `plays` counts the
@@ -62,6 +62,36 @@ export default ({ open, sleep, is, until, ready }) => {
     })
     await h.page.evaluate(fail)
     return { ...h, pick: (n) => h.page.locator('.songs .song').nth(n).dispatchEvent('click'), now: () => h.page.evaluate(() => [window.fake.st.context, window.fake.cur(), window.fake.st.paused, window.puts]) }
+  }
+
+  // The app opens while Spotify's player can't be loaded yet. `connect()` lets it,
+  // `sent` are the requests that start music, as [what, song or place in the list],
+  // and `now()` is [song, paused, sent]. With `nothing` Spotify has no song to carry on with.
+  const connecting = async ({ nothing, ...opt }) => {
+    const h = await open({ sdkDown: true, playing: !nothing, ...opt })
+    await until(h.page, () => document.querySelectorAll('.list .row').length > 8)
+    await h.page.evaluate((nothing) => {
+      window.sent = []
+      window.fake.respond = (u, method, init) => {
+        const body = init.body ? JSON.parse(init.body) : {}
+        if (u.pathname === '/v1/me/player/play') window.sent.push(['play', body.offset?.uri?.split(':')[2] || body.context_uri || null])
+        if (u.pathname !== '/v1/me/player' || !body.play) return null
+        window.sent.push(['carry on'])
+        return nothing && !window.fake.st.uris.length ? new Response('{"error":{"status":404,"message":"Device not found"}}', { status: 404 }) : null
+      }
+    }, nothing)
+    return {
+      ...h,
+      click: (n) => h.page.locator('.list .row').nth(n).dispatchEvent('click'),
+      press: (name) => h.page.locator(`[aria-label="${name}"]`).first().dispatchEvent('click'),
+      connect: async () => {
+        h.setSdkDown(false)
+        await h.page.evaluate(() => window.dispatchEvent(new Event('online')))
+        await until(h.page, () => window.fake.st.listed)
+        await sleep(2000)
+      },
+      now: () => h.page.evaluate(() => [window.fake.cur()?.split(':')[2] ?? null, window.fake.st.paused, window.sent]),
+    }
   }
 
   // Spotify's player script, asked for in the order of `answers`: 'hang' leaves the
@@ -334,6 +364,105 @@ export default ({ open, sleep, is, until, ready }) => {
           await close()
         },
       ].map((f) => f()))
+    },
+    // What you pressed last is what plays, however long the first press takes.
+    async lastPressWins() {
+      // Spotify's answer to the first song asked for only comes with `window.answered()`.
+      const first = (status, message) => `window.answer = () => (window.asked === 1 ? new Promise((r) => { window.answered = () => r(new Response('{"error":{"status":${status},"message":"${message}"}}', { status: ${status} })) }) : null)`
+      await few(4, [
+        async () => {
+          const { page, click, connect, now, close } = await connecting({ nothing: true })
+          await click(2); await sleep(250); await click(4); await sleep(250); await click(7)
+          await connect()
+          is('of the songs clicked while the player connects only the last one is played', await now(), ['t7', false, [['play', 't7']]])
+          is('and that needs no message', await page.locator('.toast').count(), 0)
+          await close()
+        },
+        async () => {
+          const { click, press, connect, now, close } = await connecting({ nothing: true })
+          await click(5); await sleep(150); await press('Play'); await sleep(150); await press('Play')
+          await connect()
+          is('play pressed while a clicked song waits for the player leaves that song alone', await now(), ['t5', false, [['play', 't5']]])
+          await close()
+        },
+        async () => {
+          const { click, press, connect, now, close } = await connecting({ paused: true })
+          await press('Play'); await sleep(250); await click(5)
+          await connect()
+          is('a song clicked after play is the one that plays', await now(), ['t5', false, [['play', 't5']]])
+          await close()
+        },
+        async () => {
+          const { press, connect, now, close } = await connecting({ nothing: true })
+          for (let i = 0; i < 3; i++) { await press('Play'); await sleep(150) }
+          await connect()
+          is('play pressed three times while the player connects starts the music once', await now(), ['t0', false, [['carry on'], ['play', 'spotify:playlist:p0']]])
+          await close()
+        },
+        async () => {
+          const { click, press, connect, now, close } = await connecting({ remote: { id: 'phone', name: 'Phone', type: 'Smartphone' } })
+          await click(5)
+          await press('Pause')
+          await connect()
+          is('pause pressed while a clicked song waits for the player keeps it quiet', await now(), ['t0', true, []])
+          await close()
+        },
+        async () => {
+          const { page, connect, now, close } = await connecting({ nothing: true })
+          await page.keyboard.press('l')
+          await page.getByLabel('Open Gym').click()
+          await page.locator('.songs .song').nth(4).waitFor()
+          await page.locator('.dbtns .chip', { hasText: 'Shuffle' }).dispatchEvent('click')
+          await sleep(250)
+          await page.locator('.songs .song').nth(4).dispatchEvent('click')
+          await connect()
+          is('a song clicked after Shuffle plays without that playlist or its shuffling', [...await now(), await page.evaluate(() => window.fake.st.shuffle)], ['t25', false, [['play', 't25']], false])
+          await close()
+        },
+        async () => {
+          const { page, click, now, close } = await asking({}, first(404, 'Device not found'))
+          await click(2)
+          await until(page, () => window.answered)
+          await click(7)
+          await until(page, () => window.fake.cur() === 'spotify:track:t7')
+          await page.evaluate(() => window.answered())
+          await sleep(1500)
+          is('a song that has to be asked for again does not replace one clicked since', [...await now(), await page.evaluate(() => window.asked)], ['spotify:track:t7', false, 0, 2])
+          await close()
+        },
+        async () => {
+          const { page, click, now, close } = await asking({ paused: true }, first(404, 'Device not found'))
+          await click(5)
+          await until(page, () => window.answered)
+          await page.locator('[aria-label="Play"]').first().dispatchEvent('click')
+          await page.evaluate(() => window.answered())
+          await sleep(1500)
+          is('but play pressed meanwhile does not lose it', (await now()).slice(0, 2), ['spotify:track:t5', false])
+          await close()
+        },
+        async () => {
+          const { page, click, now, close } = await asking({}, first(500, 'Bad luck'))
+          await click(2)
+          await until(page, () => window.answered)
+          await click(7)
+          await until(page, () => window.fake.cur() === 'spotify:track:t7')
+          await page.evaluate(() => window.answered())
+          await sleep(500)
+          is('and there is no message about a song you no longer want', [...await now(), await page.locator('.toast').count()], ['spotify:track:t7', false, 0, 0])
+          await close()
+        },
+        async () => {
+          const { page, pick, now, close } = await searching(() => { window.fail = (u, body) => (body && window.puts.length === 1 ? new Promise((r) => { window.answered = () => r(window.say(403)) }) : null) })
+          await pick(0)
+          await until(page, () => window.answered)
+          await pick(1)
+          await until(page, () => window.fake.cur() === 'spotify:track:t14')
+          await page.evaluate(() => window.answered())
+          await sleep(500)
+          is('a song whose album Spotify refuses does not replace one picked since', (await now()).slice(1), ['spotify:track:t14', false, ['spotify:album:al2', 'spotify:album:al14']])
+          await close()
+        },
+      ])
     },
     // A stall the song got over is done with: the next one is not counted on top of it.
     async stallsFarApart() {

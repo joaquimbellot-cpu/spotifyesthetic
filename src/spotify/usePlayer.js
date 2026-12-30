@@ -158,7 +158,11 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // music once Spotify says yes or music is heard: until then, and after a no,
   // the watchdog would start the song that was paused here before.
   const askedRef = useRef(null)
-  const pickRef = useRef(null) // the last "play this", answered or not
+  // The last press that starts music, answered or not (null: pause was pressed since).
+  // Getting it to Spotify can take a while, above all while the player connects, so
+  // before every request it looks whether it is still the last one.
+  const pickRef = useRef(null)
+  const isLast = (press) => pickRef.current === press
   // Set when the in-app player reconnects in the middle of playing: once it's
   // back, carry on playing instead of waiting, paused, for a press of Play. It
   // stays set until that worked, through failed requests and further drops:
@@ -620,12 +624,12 @@ export function usePlayer(output, { fallbackContext } = {}) {
   }, [local, s.paused, s.track, s.position, s.at])
 
   // Which device should "play this" commands go to?
-  const target = useCallback(async () => {
+  const target = useCallback(async (press) => {
     if (output === 'app' && !inAppFailed) {
       // Just opened: give the in-app player a moment to connect rather than
       // failing with "no device found".
       const id = deviceRef.current && usableRef.current === deviceRef.current ? deviceRef.current : await waitForDevice()
-      if (id) return id
+      if (id || !isLast(press)) return id
     }
     const cur = sRef.current.device?.id
     const devices = await sp.getDevices()
@@ -644,20 +648,26 @@ export function usePlayer(output, { fallbackContext } = {}) {
 
   // Sends a command to the target device. If Spotify says it doesn't know the
   // device, make it the active one and try again; if that fails too, reconnect
-  // the in-app player and try once more.
-  const send = useCallback(async (fn) => {
-    let id = await target()
+  // the in-app player and try once more. Stops quietly once something else was
+  // pressed after `press`, so that never comes on top of it.
+  const send = useCallback(async (press, fn) => {
+    let id = await target(press)
+    if (!isLast(press)) return
     try { return await fn(id) } catch (e) {
       if (!isDeviceMissing(e)) throw e
     }
+    if (!isLast(press)) return
     await sp.transfer(id, false).catch(() => {})
     await sleep(800)
+    if (!isLast(press)) return
     try { return await fn(id) } catch (e) {
       if (!isDeviceMissing(e) || id !== deviceRef.current) throw e
     }
+    if (!isLast(press)) return
     reconnectRef.current({ resume: false })
     await sleep(1000)
     id = await waitForDevice(15000)
+    if (!isLast(press)) return
     if (!id) throw new Error('Could not reach Spotify. Check your internet connection and try again.')
     return fn(id)
   }, [target, waitForDevice])
@@ -681,8 +691,9 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const wake = () => playerRef.current?.activateElement?.()
 
   // Plays a context (album, playlist…), or a list of songs if that fails.
-  // `wanted` (with a list): still what you want to hear?
-  const startPlaying = (body, fallbackUris, wanted) => send(async (id) => {
+  const startPlaying = (press, body, fallbackUris) => send(press, async (id) => {
+    // Not once something else was picked, or pause pressed.
+    const wanted = () => isLast(press) && askedRef.current !== false
     const whole = () => sp.play({ deviceId: id, ...body })
     try { return await whole() } catch (e) {
       if (isDeviceMissing(e) || !fallbackUris?.length) throw e
@@ -692,25 +703,25 @@ export function usePlayer(output, { fallbackContext } = {}) {
         await sleep(1000)
         if (!wanted()) return
         try { return await whole() } catch (again) { if (isDeviceMissing(again)) throw again }
-        if (!wanted()) return
       }
+      if (!wanted()) return
       return sp.play({ deviceId: id, uris: fallbackUris, offsetUri: fallbackUris.includes(body.offsetUri) ? body.offsetUri : undefined })
     }
   })
 
-  // "Play this": `what` was chosen, `fn` asks Spotify for it.
+  // "Play this": `what` was chosen, `fn` asks Spotify for it. Gives this press back.
   const playNew = async (what, fn) => {
     const mine = askedRef.current = pickRef.current = {}
     wake(); playAtRef.current = Date.now(); setChosen(what)
-    // Not once something else was picked, or pause pressed.
-    const wanted = () => pickRef.current === mine && askedRef.current !== false
-    try { await fn(wanted) } catch (e) {
+    try { await fn(mine) } catch (e) {
+      if (!isLast(mine)) return mine
       // (Nor should a reconnect meanwhile play the old song.)
       if (askedRef.current === mine) { askedRef.current = null; if (!wantPlayRef.current) resumeRef.current = false }
       throw e
     }
     // Not if it has played and was paused again since.
     if (askedRef.current === mine) { askedRef.current = null; wantPlay() }
+    return mine
   }
 
   // How far into the song it is, by what is heard here or else by the last report.
@@ -722,31 +733,36 @@ export function usePlayer(output, { fallbackContext } = {}) {
   }
 
   const controls = {
-    playContext: (contextUri, offsetUri) => run(() => playNew({ context: contextUri, uri: offsetUri }, () => startPlaying({ contextUri, offsetUri }))),
-    playUris: (uris, offsetUri) => run(() => playNew({ context: null, uri: offsetUri }, () => send((id) => sp.play({ deviceId: id, uris, offsetUri })))),
+    playContext: (contextUri, offsetUri) => run(() => playNew({ context: contextUri, uri: offsetUri }, (press) => startPlaying(press, { contextUri, offsetUri }))),
+    playUris: (uris, offsetUri) => run(() => playNew({ context: null, uri: offsetUri }, (press) => send(press, (id) => sp.play({ deviceId: id, uris, offsetUri })))),
     // One song: play it from its album, so the music carries on after it
     // (on its own it would play once and stop).
-    playTrack: (uri, albumUri) => run(() => playNew({ context: albumUri || null, uri }, async (wanted) => {
+    playTrack: (uri, albumUri) => run(() => playNew({ context: albumUri || null, uri }, async (press) => {
       const ctx = albumUri || await sp.getTrack(uri.split(':')[2]).then((t) => t?.album?.uri).catch(() => null)
-      if (ctx) await startPlaying({ contextUri: ctx, offsetUri: uri }, [uri], wanted)
-      else await send((id) => sp.play({ deviceId: id, uris: [uri] }))
+      if (ctx) await startPlaying(press, { contextUri: ctx, offsetUri: uri }, [uri])
+      else await send(press, (id) => sp.play({ deviceId: id, uris: [uri] }))
     })),
     shuffleContext: (contextUri, total = 0) => run(async () => {
-      await playNew({ context: contextUri }, () => send((id) => sp.play({ deviceId: id, contextUri, offsetPosition: total > 1 ? Math.floor(Math.random() * total) : undefined })))
-      await sp.setShuffle(true).catch(() => {})
+      const press = await playNew({ context: contextUri }, (press) => send(press, (id) => sp.play({ deviceId: id, contextUri, offsetPosition: total > 1 ? Math.floor(Math.random() * total) : undefined })))
+      if (isLast(press)) await sp.setShuffle(true).catch(() => {})
     }),
     toggle: () => run(async () => {
       const pl = playerRef.current
       const cur = sRef.current
       if (!cur.paused) {
         wantPlayRef.current = askedRef.current = resumeRef.current = false
+        pickRef.current = null
         setS((o) => ({ ...o, paused: true, position: placeOf(o), at: Date.now() }))
         if (local) return pl.pause()
         return onActive((id) => sp.pause(id), { quiet: true })
       }
-      wake(); wantPlay()
+      wake()
+      // A song you just picked is on its way: that is what will play.
+      if (!local && askedRef.current) return
+      wantPlay()
       if (local) return pl.resume()
-      await send(async (id) => {
+      const press = pickRef.current = {}
+      await send(press, async (id) => {
         if (cur.device?.id === id) return sp.play({ deviceId: id })
         // Nothing playing here yet: carry on with what Spotify last played...
         try { return await sp.transfer(id, true) } catch (e) {
@@ -755,9 +771,9 @@ export function usePlayer(output, { fallbackContext } = {}) {
           // (Liked Songs has no address of its own: it gives its songs)
           const from = typeof fallbackRef.current === 'function' ? { uris: await fallbackRef.current() } : { contextUri: fallbackRef.current }
           if (from.uris?.length === 0) throw e
-          return sp.play({ deviceId: id, ...from })
+          if (isLast(press)) return sp.play({ deviceId: id, ...from })
         }
-      })
+      }).catch((e) => { if (isLast(press)) throw e })
     }),
     next: () => run(() => { wantPlay(); return local ? playerRef.current.nextTrack() : onActive((id) => sp.next(id)) }),
     prev: () => run(() => (local ? playerRef.current.previousTrack() : onActive((id) => sp.previous(id)))),
