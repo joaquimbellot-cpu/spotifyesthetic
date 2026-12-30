@@ -561,4 +561,19 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     // (A PNG's width and height are at bytes 16 and 20.)
     is('desktop app: the window icon is 256 by 256', [png.readUInt32BE(16), png.readUInt32BE(20)], [256, 256])
   },
+  // GNOME Shell keeps every cover the top-bar popup has shown, at the file's size.
+  desktopMiniCover: async () => {
+    const got = []
+    for (const scale of [1, 2]) {
+      const { page, close } = await open({ scale })
+      await page.addInitScript(() => {
+        window.desktop = { topbar: { publish: (s) => { window.published = s.track?.image || window.published }, serve: () => () => {} } }
+      })
+      await page.reload()
+      await page.waitForFunction(() => window.published)
+      got.push(await page.evaluate(() => window.published.split('-').pop()))
+      await close()
+    }
+    is('desktop app: the mini player gets a 300 px cover, also on a 2x screen', got, ['300', '300'])
+  },
 })

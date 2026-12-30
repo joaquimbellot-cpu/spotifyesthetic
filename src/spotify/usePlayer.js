@@ -54,6 +54,10 @@ export const toTrack = (t) => t && {
   // squares in the player bars.
   cover: pickImage(t.album?.images, 300),
   small: pickImage(t.album?.images, 40),
+  // For the 72 px square of the mini players outside the window. GNOME keeps
+  // every one it has shown until logout, so this stays at 300 px on 2x screens
+  // too. (Asking for 100 also gets that one when no sizes are given.)
+  mini: pickImage(t.album?.images, 100),
   duration: t.duration_ms,
 }
 
