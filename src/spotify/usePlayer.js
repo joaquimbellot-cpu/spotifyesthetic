@@ -597,13 +597,16 @@ export function usePlayer(output, { fallbackContext } = {}) {
     if (st && !sound.alive()) setSdkActive(false)
     if (!p) { setS((o) => ({ ...o, device: null, paused: true })); return }
     const track = toTrack(p.item)
+    // A podcast or an advert comes without a song: the one from before isn't playing any more.
+    const notSong = !track && (p.currently_playing_type === 'episode' || p.currently_playing_type === 'ad')
     const where = far.heard({ key: track?.uri, playing: p.is_playing, pos: p.progress_ms ?? 0, asked, came, stamp: p.timestamp })
     if (!where) { again(400); return }
     if (where.unsure) again(700)
     setS((o) => withModes(o, {
       ...o,
       // Keep the same object while the song is the same, so nothing reloads.
-      track: !track || track.uri === o.track?.uri ? o.track : track,
+      track: notSong ? null : !track || track.uri === o.track?.uri ? o.track : track,
+      notSong,
       paused: !p.is_playing,
       position: where.position,
       at: where.at,

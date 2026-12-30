@@ -156,6 +156,58 @@ export default ({ open, sleep, is, until, ready, few }) => {
   }
 
   return {
+    // A podcast or an advert on another device comes without a song. The one before it
+    // must not stay on as if it were still playing.
+    async podcastElsewhere() {
+      const { page, close } = await open({ index: 1, position: 30000, remote: { id: 'phone', name: 'Phone', type: 'Smartphone' } })
+      await page.addInitScript(() => { window.desktop = { topbar: { publish: (s) => { window.mini = s }, serve: () => () => {} } } })
+      await page.reload()
+      await ready(page)
+      const card = () => page.locator('.card b').innerText()
+      const heart = () => page.locator('[aria-label="Like"]').evaluate((b) => [b.classList.contains('on'), b.disabled])
+      const asked = (path) => page.evaluate((path) => window.fake.calls.filter((c) => c.path === path).map((c) => c.q), path)
+      await until(page, () => document.querySelector('[aria-label="Like"].on') && document.querySelector('.lyrics .cur .w') && window.mini?.track)
+      await page.evaluate(() => {
+        const f = window.fake
+        f.respond = (u, method) => (window.other && method === 'GET' && u.pathname === '/v1/me/player'
+          ? new Response(JSON.stringify({ is_playing: !f.st.paused, item: null, progress_ms: 900000, device: { ...f.st.remote, is_active: true }, context: null, ...window.other }))
+          : null)
+        window.answer = (other) => { window.other = other; document.dispatchEvent(new Event('visibilitychange')) }
+      })
+      const answer = async (other) => { await page.evaluate((other) => window.answer(other), other); await sleep(400) }
+
+      await answer({ currently_playing_type: 'track' })
+      await answer({})
+      is('an answer that only lacks the song keeps it', await card(), 'Night Swim')
+
+      await answer({ currently_playing_type: 'episode' })
+      is('a podcast on another device takes the song before it off the screen', [await card(), await page.locator('.bar .mid b').innerText()], ['Nothing playing', 'Not playing'])
+      is('with its lyrics, heart and time', [await page.locator('.lyrics p').count(), await heart(), await page.locator('.bar .prog span').allInnerTexts()], [0, [false, true], ['0:00', '0:00']])
+      is('and off the mini player', await page.evaluate(() => window.mini.track), null)
+      await page.locator('.bar [aria-label="Seek"]').evaluate((el) => { el.value = 500; el.dispatchEvent(new Event('change')) })
+      const fifth = page.locator('.list .rowwrap').nth(5).locator('.add')
+      await fifth.dispatchEvent('click')
+      await sleep(300)
+      is('a song can still be lined up behind it', [await fifth.innerText(), await page.locator('.upnote').count(), (await asked('/me/player/queue')).filter((q) => q.includes('uri=')).length], ['✓', 0, 1])
+      await page.keyboard.press('f')
+      is('Focus does not show the old song either', await page.locator('.fmeta b').innerText(), 'Nothing playing')
+      await page.keyboard.press('k')
+      await sleep(200)
+      is('nor does the lyrics screen', [await page.locator('.lysong').count(), await page.locator('.lystage .line').count(), await heart()], [0, 0, [false, true]])
+      await page.locator('[aria-label="Pause"]').dispatchEvent('click')
+      await until(page, () => window.fake.st.paused, null, 2000)
+      is('pause still goes to the other device, and no seek was sent', [await asked('/me/player/pause'), await asked('/me/player/seek')], [['?device_id=phone'], []])
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('f')
+
+      await page.evaluate(() => { window.fake.st.paused = false })
+      await answer(null)
+      await until(page, () => document.querySelector('[aria-label="Like"].on'), null, 3000)
+      is('the song is back when music plays again', [await card(), await heart(), await until(page, () => document.querySelector('.lyrics .cur .w'), null, 3000)], ['Night Swim', [true, false], true])
+      await answer({ currently_playing_type: 'ad' })
+      is('an advert is treated like a podcast', await card(), 'Nothing playing')
+      await close()
+    },
     async stalledPlayerScript() {
       await Promise.all([
         async () => {

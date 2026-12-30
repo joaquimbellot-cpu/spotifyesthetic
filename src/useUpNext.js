@@ -139,7 +139,7 @@ export function useUpNext(p, shown) {
       return
     }
     if (!t?.uri || old) return
-    if (!pl.track || !pl.device) {
+    if (!(pl.track || pl.notSong) || !pl.device) { // a song can wait behind a podcast too
       say({ bad: true, text: 'Nothing is playing yet.', act: 'Play it now', run: () => { setNote(null); pRef.current.playTrack(t.uri, t.album?.uri) } })
       return
     }
