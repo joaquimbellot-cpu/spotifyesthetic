@@ -29,8 +29,9 @@ export function Buttons({ p, modes, className = '' }) {
   )
 }
 
-export function Progress({ p }) {
-  useTick(250)
+// `hidden`: nobody can see the bar, so it isn't moved along. It catches up as soon as it shows again.
+export function Progress({ p, hidden }) {
+  useTick(hidden ? null : 250)
   const d = p.track?.duration || 1
   // While you drag, only the slider moves; the music jumps once, where you let go.
   const [drag, setDrag] = useState(null)

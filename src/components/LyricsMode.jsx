@@ -162,7 +162,7 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
 
       <div className="lybar lyui">
         <div className="ctl"><Shuffle p={p} /></div>
-        <Progress p={p} />
+        <Progress p={p} hidden={idle} />
         <div className="ctl">
           <Repeat p={p} />
           <button className={`like${liked ? ' on' : ''}`} onClick={toggleLike} aria-label="Like" disabled={!t}><Icon name="heart" /></button>

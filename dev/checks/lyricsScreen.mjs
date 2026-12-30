@@ -300,4 +300,33 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors as words sink in Tunnel', errors, [])
     await close()
   },
+  // The seek bar is not moved along while it has faded away, and is right again as
+  // soon as the mouse brings it back.
+  async lyricsSeekBarAsleep() {
+    const { page, errors, close } = await open({ position: 10000, songMs: 60000, settings: { mode: 'lyr', video: false } })
+    await page.waitForSelector('#lyr.idle .lybar .prog input')
+    await sleep(500)
+    // (how often the bar is redrawn in two and a half seconds: ten times when it is in sight)
+    const drawn = () => page.evaluate(async () => {
+      let n = 0
+      const see = new MutationObserver((l) => { n += l.length })
+      see.observe(document.querySelector('.lybar .prog input'), { attributeFilter: ['style'] })
+      await new Promise((r) => setTimeout(r, 2500))
+      see.disconnect()
+      return n
+    })
+    is('the faded seek bar is left alone', await drawn(), (n) => n < 3)
+    await page.mouse.move(600, 400)
+    // How far the bar and its clock are from the song, in seconds.
+    const off = await page.evaluate(async () => {
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r)))
+      const [m, s] = document.querySelector('.lybar .prog span').textContent.split(':')
+      const at = window.fake.position() / 1000
+      return [document.querySelector('.lybar .prog input').value * 0.06 - at, m * 60 + +s - at].map(Math.abs)
+    })
+    is('the mouse brings it back at the right place', off, (x) => x[0] < 1 && x[1] < 1.5)
+    is('and it moves along again', await drawn(), (n) => n > 6)
+    is('no errors with the seek bar', errors, [])
+    await close()
+  },
 })

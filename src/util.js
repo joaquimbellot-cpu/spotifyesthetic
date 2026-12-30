@@ -5,10 +5,11 @@ export const fmt = (ms) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-// Re-renders the calling component on every animation frame (or every `ms`).
+// Re-renders the calling component on every animation frame (or every `ms`; never for `null`).
 export function useTick(ms = 0) {
   const [, set] = useState(0)
   useEffect(() => {
+    if (ms === null) return
     let id
     if (ms) { id = setInterval(() => set((n) => n + 1), ms); return () => clearInterval(id) }
     const loop = () => { set((n) => n + 1); id = requestAnimationFrame(loop) }
