@@ -7,6 +7,19 @@ const { app, components, BrowserWindow } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
+// Waits for React to draw (the page, its fonts, then two frames so the screenshot has it),
+// and gives up after 3 s so that a page which never draws is checked as it is.
+const DRAWN = `new Promise((done) => {
+  const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const look = async () => {
+    if (!document.querySelector('#root')?.children.length) return setTimeout(look, 50)
+    await frames(); await document.fonts.ready; await frames()
+    done()
+  }
+  setTimeout(done, 3000)
+  look()
+})`
+
 const PAGE_CHECKS = `(async () => {
   const r = { title: document.title, hasRoot: !!document.querySelector('#root')?.children.length, desktop: window.desktop ? { isApp: window.desktop.isApp, platform: window.desktop.platform } : null }
   r.text = (document.body?.innerText || '').slice(0, 300)
@@ -60,7 +73,7 @@ exports.run = async function smoke(win, origin, outDir) {
     // Is the local web server answering?
     const res = await fetch(origin + '/')
     report.server = res.status
-    await new Promise((r) => setTimeout(r, 3000)) // let React draw
+    await win.webContents.executeJavaScript(DRAWN)
     Object.assign(report, await win.webContents.executeJavaScript(PAGE_CHECKS))
     try {
       const img = await win.webContents.capturePage()
