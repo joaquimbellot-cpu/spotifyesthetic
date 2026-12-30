@@ -13,7 +13,7 @@
   "main": "electron/main.cjs",
   "scripts": {
     "postinstall": "node node_modules/electron/install.js",
-    "web": "npm --prefix .. install && npm --prefix .. run build && node scripts/copy-dist.cjs",
+    "web": "cd .. && npm install && npm run build && node desktop/scripts/copy-dist.cjs",
     "start": "npm run web && electron .",
     "dist:linux": "npm run web && electron-builder --linux --publish never",
     "dist:win": "npm run web && electron-builder --win --publish never",
@@ -69,6 +69,9 @@
       "category": "public.app-category.music",
       "icon": "build/icon.png",
       "identity": "-"
+    },
+    "dmg": {
+      "writeUpdateInfo": false
     }
   },
   "desktopName": "aesthetic-player.desktop"
