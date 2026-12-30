@@ -66,4 +66,38 @@ export default ({ open, sleep, is, until, ready }) => ({
     await page.unrouteAll({ behavior: 'ignoreErrors' })
     await close()
   },
+  // A timer left running while the app was closed, or the computer asleep: it
+  // doesn't start the music by itself.
+  async staleTimer() {
+    const { page, errors, close } = await open({ paused: true })
+    // Opens the app again with a running timer whose phase ends `ms` from now.
+    const load = async (p, phase, ms) => {
+      await ready(p)
+      await p.evaluate(([phase, ms]) => localStorage.setItem('focus-timer', JSON.stringify({ preset: 0, phase, running: true, endAt: Date.now() + ms, left: 300000, done: 1, pauseOnBreak: true })), [phase, ms])
+      await p.reload(); await ready(p)
+    }
+    const timer = () => page.evaluate(() => { const t = JSON.parse(localStorage.getItem('focus-timer')); return [t.phase, t.running, t.done] })
+    const music = (p) => p.evaluate(() => [window.fake.st.paused, window.fake.sdk.includes('resume'), window.fake.calls.filter((c) => c.method === 'PUT' && c.path.startsWith('/me/player')).length])
+    const quiet = [true, false, 0]
+    await load(page, 'short', -3600e3); await sleep(2000)
+    is('a break that ran out an hour ago starts no music', await music(page), quiet)
+    is('and the timer is stopped', await timer(), ['focus', false, 1])
+    await load(page, 'focus', -14 * 3600e3); await sleep(1500)
+    is('a focus session left from yesterday is not counted or carried on', await timer(), ['focus', false, 1])
+    await load(page, 'short', -1000); await sleep(2000)
+    is('a break that ended during a reload moves on to focus', await timer(), ['focus', true, 1])
+    is('without starting the music', await music(page), quiet)
+    await load(page, 'short', 4000)
+    is('a break that ends while the app is open starts it again', await until(page, () => !window.fake.st.paused, null, 7000))
+    // The computer sleeps through a break.
+    await load(page, 'short', 60000)
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 3600e3 }); await sleep(1500)
+    is('nor does waking up long after a break', [...(await music(page)), ...(await timer())], [...quiet, 'focus', false, 1])
+    is('no errors with an old timer', errors, [])
+    await close()
+    const far = await open({ remote: { id: 'phone', name: 'Phone', type: 'Smartphone' }, latency: 1500 })
+    await load(far.page, 'short', -3600e3); await sleep(3000)
+    is('music on your phone stays on your phone', await far.page.evaluate(() => [window.fake.st.remote?.id, window.fake.calls.filter((c) => c.method === 'PUT').length]), ['phone', 0])
+    await far.close()
+  },
 })
