@@ -245,4 +245,64 @@ export default ({ open, sleep, is, until }) => ({
     is('a working player is kept', [await video(), await page.evaluate(() => window.ytMade)], [true, 5])
     await close()
   },
+
+  // A seek that has to fill the buffer resumes late: the video must still catch up, not be moved for ever.
+  async videoSync() {
+    // A player with its own clock. A seek takes ytRefill ms (only the first one with ytOnce), and lands ytShort seconds short.
+    const start = async () => {
+      const { page, close } = await open({ songMs: 600000 })
+      await page.addInitScript(() => {
+        localStorage.setItem('own-youtube-key', 'k')
+        window.ytRefill = window.ytShort = 0
+        window.fake.respond = (u) => u.hostname === 'www.googleapis.com' && new Response(JSON.stringify({ items: [{ id: { videoId: u.searchParams.get('q') }, snippet: { title: '', channelTitle: '' } }] }))
+        window.YT = { Player: class {
+          constructor(el, o) { window.ytPlayer = this; this.events = o.events; this.state = -1; this.seeks = []; setTimeout(() => o.events.onReady({ target: this })) }
+          mute() {} destroy() {} playVideo() {} pauseVideo() {} getPlayerState() { return this.state }
+          getCurrentTime() { return this.from + (this.state === 1 ? (performance.now() - this.at) / 1000 : 0) }
+          run(from) { this.from = from; this.at = performance.now(); this.state = 1; this.events.onStateChange({ data: 1 }) }
+          loadVideoById(v) { setTimeout(() => this.run(v.startSeconds)) }
+          seekTo(t) {
+            this.seeks.push(t - window.fake.position() / 1000)
+            this.from = t - window.ytShort; this.state = 3
+            if (window.ytRefill) setTimeout(() => this.run(this.from), window.ytRefill)
+            else this.run(this.from)
+            if (window.ytOnce) window.ytRefill = 0
+          }
+        } }
+      })
+      await page.reload()
+      await until(page, () => window.ytPlayer?.state === 1 && document.querySelector('.ytbg.on'))
+      // Puts the video 3 s behind, and gives the number of seeks in the time after.
+      const behind = async (ms, refill, short = 0, once = false) => {
+        await page.evaluate(([refill, short, once]) => { Object.assign(window, { ytRefill: refill, ytShort: short, ytOnce: once }); window.ytPlayer.seeks = []; window.ytPlayer.from -= 3 }, [refill, short, once])
+        await sleep(ms)
+        return page.evaluate(() => window.ytPlayer.seeks.length)
+      }
+      // The slider is moved: gives how far from the song each seek then aimed.
+      const move = async () => {
+        await page.evaluate(() => { window.ytShort = 0; window.ytPlayer.seeks = []; window.fake.setPos(window.fake.position() + 60000); window.fake.emit() })
+        await sleep(1500)
+        return page.evaluate(() => window.ytPlayer.seeks)
+      }
+      const lag = () => page.evaluate(() => Math.abs(window.fake.position() / 1000 - window.ytPlayer.getCurrentTime()))
+      return { close, behind, move, lag }
+    }
+    const slow = async () => {
+      const { close, behind, move, lag } = await start()
+      is('a video that falls behind is moved once', await behind(1600, 0), 1)
+      is('a short refill needs no second try', await behind(2200, 600), 1)
+      is('after a slow refill it aims ahead and catches up', [await behind(5500, 1500), await lag() < 1.2], [2, true])
+      await move()
+      // Only the first seek is slow: the next place is buffered already, so aiming ahead overshoots.
+      is('a video that lands ahead of the song is put back at once', [await behind(4500, 1500, 0, true), await lag() < 1.2], [3, true])
+      await close()
+    }
+    const stuck = async () => {
+      const { close, behind, move } = await start()
+      is('a video that cannot catch up is left alone for longer each time', await behind(3500, 0, 8), 2)
+      is('moving to another place in the song is still followed at once, without aiming ahead', (await move()).map((d) => Math.abs(d) < 0.5), [true])
+      await close()
+    }
+    await Promise.all([slow(), stuck()])
+  },
 })

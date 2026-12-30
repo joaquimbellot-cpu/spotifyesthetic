@@ -20,6 +20,12 @@ const SEARCH_WAIT = 600
 // difference is small; "sharp" keeps the full-size player.
 const LIGHT_W = 854
 const LIGHT_H = 480
+// A seek that has to fill the buffer resumes that much behind the song, so the
+// next try aims that far ahead (at most this much). If it still isn't in step,
+// each further try waits twice as long, at most this long (but one that aimed
+// too far is put back at once). Both in seconds.
+const MAX_LEAD = 5
+const MAX_WAIT = 30
 // YouTube player error codes for a video that can't be played at all: 2 bad id,
 // 100 removed or private, 101 and 150 embedding not allowed.
 const PERMANENT_ERRORS = [2, 100, 101, 150]
@@ -46,6 +52,7 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
   offset.current = offsetSec
   const timers = useRef({})
   const made = useRef(0) // when the player's frame was made
+  const chase = useRef(null) // the seeks that haven't brought the video in step yet
   const [tries, setTries] = useState(0) // players thrown away because they never got ready
 
   const later = (name, ms, fn) => { clearTimeout(timers.current[name]); timers.current[name] = setTimeout(fn, ms) }
@@ -71,6 +78,7 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
       return
     }
     loaded.current = w.id
+    chase.current = null
     v.loadVideoById({ videoId: w.id, startSeconds: songTime() })
     v.mute()
     giveUp(w)
@@ -186,8 +194,21 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
       const state = v.getPlayerState()
       if (state === -1 || state === 3 || state === 5) return // still loading
       const dur = v.getDuration?.() || 0
-      const target = dur ? songTime() % dur : songTime()
-      if (Math.abs((v.getCurrentTime?.() || 0) - target) > 1.2) v.seekTo(target, true)
+      const wrap = (t) => dur ? t % dur : t
+      const target = wrap(songTime())
+      const late = target - (v.getCurrentTime?.() || 0)
+      const off = Math.abs(late) > 1.2
+      const now = Date.now() / 1000
+      const clock = target - now // stays put while the song just plays on
+      // Start afresh once in step, while paused, and when the song has jumped.
+      if (!off || p.paused || Math.abs(clock - chase.current?.clock) > 1.2) chase.current = null
+      const c = chase.current
+      const overshot = late < 0 && c?.lead > 0
+      if (off && (!c || c.seeks < 2 || overshot || now - c.at >= Math.min(2 ** c.seeks, MAX_WAIT))) {
+        const lead = c ? Math.max(0, Math.min(c.lead + late, MAX_LEAD)) : 0
+        v.seekTo(wrap(songTime() + lead), true)
+        if (!p.paused) chase.current = { seeks: (c?.seeks || 0) + 1, lead, at: now, clock }
+      }
       const playing = state === 1
       if (p.paused && playing) v.pauseVideo()
       if (!p.paused && !playing) v.playVideo()
