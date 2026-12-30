@@ -49,7 +49,14 @@ function useFit(ref, dep) {
   }, [dep, look])
 }
 function onResize(box, run) {
-  const ro = new ResizeObserver(run)
+  // The observer also reports once as it starts, and there is nothing new to measure then.
+  let width = box.clientWidth, height = box.clientHeight
+  const ro = new ResizeObserver(() => {
+    if (box.clientWidth === width && box.clientHeight === height) return
+    width = box.clientWidth
+    height = box.clientHeight
+    run()
+  })
   ro.observe(box)
   document.fonts?.addEventListener('loadingdone', run)
   return () => { ro.disconnect(); document.fonts?.removeEventListener('loadingdone', run) }
@@ -373,20 +380,19 @@ const StarLine = memo(function StarLine({ line, i, k, out }) {
     const run = () => {
       // No word wider than its part of the sky.
       el.style.setProperty('--fit', 1)
-      const wide = Math.max(...[...el.querySelectorAll('.wd span')].map((w) => w.offsetWidth))
+      const words = [...el.querySelectorAll('.wd span')]
+      const wide = Math.max(...words.map((w) => w.offsetWidth))
       const fit = Math.min(1, (el.clientWidth / cols) * 0.93 / (wide || 1))
       el.style.setProperty('--fit', fit.toFixed(3))
       const em = parseFloat(getComputedStyle(el).fontSize), gap = em * 0.34
-      const words = el.querySelectorAll('.wd span')
+      // Everything is read before the first line is changed: a read after that lays the page out again.
+      const width = el.clientWidth, height = el.clientHeight, halves = words.map((w) => w.offsetWidth / 2 + em * 0.2)
       for (const ln of el.querySelectorAll('.ln')) {
         const a = at[ln.dataset.a], b = at[ln.dataset.b]
-        const dx = ((b.x - a.x) / 100) * el.clientWidth, dy = ((b.y - a.y) / 100) * el.clientHeight, long = Math.hypot(dx, dy)
+        const dx = ((b.x - a.x) / 100) * width, dy = ((b.y - a.y) / 100) * height, long = Math.hypot(dx, dy)
         // A word hangs below its star. A line that leaves or arrives there stops short of it.
-        const past = (word) => {
-          const half = word.offsetWidth / 2 + em * 0.2
-          return Math.abs(dx / dy) * em * 0.4 < half ? Math.min((em * 1.75) / (Math.abs(dy) / long), half / (Math.abs(dx) / long || 1e-6)) : 0
-        }
-        const from = Math.max(gap, dy > 0 ? past(words[ln.dataset.a]) : 0), to = Math.max(gap, dy < 0 ? past(words[ln.dataset.b]) : 0)
+        const past = (half) => (Math.abs(dx / dy) * em * 0.4 < half ? Math.min((em * 1.75) / (Math.abs(dy) / long), half / (Math.abs(dx) / long || 1e-6)) : 0)
+        const from = Math.max(gap, dy > 0 ? past(halves[ln.dataset.a]) : 0), to = Math.max(gap, dy < 0 ? past(halves[ln.dataset.b]) : 0)
         ln.style.width = `${Math.max(0, long - from - to).toFixed(1)}px`
         ln.style.setProperty('--g', `${from.toFixed(1)}px`)
         ln.style.setProperty('--turn', `${Math.atan2(dy, dx).toFixed(4)}rad`)

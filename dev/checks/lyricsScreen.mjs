@@ -27,6 +27,30 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
       await close()
     }
   },
+  // A new line of Constellation reads all its sizes first and then draws the
+  // lines between its stars, and it is measured again only when its box changes.
+  async constellationLinesMeasuredOnce() {
+    const lines = ['We walk along the river and we never look back', 'The table and the chair by the window tonight', 'Nothing on the wall']
+    const { page, ctx, errors, close } = await open({ lines, paused: true, position: 1100, settings: { mode: 'lyr', lyStyle: 'stars', video: false, lyBg: 'colour' } })
+    await page.waitForSelector('#lyr .ls .wd.on', { state: 'attached' })
+    const cdp = await ctx.newCDPSession(page)
+    await cdp.send('Performance.enable')
+    const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'LayoutCount').value
+    const joins = () => page.evaluate(() => [...document.querySelectorAll('.ls .sky:not(.out) .ln')].map((l) => l.getAttribute('style')).join())
+    await sleep(1500)
+    const before = await layouts()
+    await page.evaluate(() => { window.fake.setPos(4500); window.fake.emit() })
+    await sleep(900) // the old line has gone by then
+    is('a new line with many joined stars is laid out only a few times', await layouts() - before, (n) => n <= 4)
+    const wide = await joins()
+    await page.setViewportSize({ width: 800, height: 700 })
+    await until(page, (was) => [...document.querySelectorAll('.ls .sky .ln')].map((l) => l.getAttribute('style')).join() !== was, wide)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await until(page, (was) => [...document.querySelectorAll('.ls .sky .ln')].map((l) => l.getAttribute('style')).join() === was, wide)
+    is('its lines follow the window to a new size and back', await joins(), wide)
+    is('no errors in the sky', errors, [])
+    await close()
+  },
   // Only the line being sung is in a layer of its own, so a word's colour fade
   // repaints that line and not the whole wall of lyrics.
   async wallCurrentLineLayer() {
