@@ -329,4 +329,63 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors with the seek bar', errors, [])
     await close()
   },
+  // The focus ring glides when it jumps and only then: a glide on every tick never
+  // ends, and the glowing ring is painted again on every frame.
+  async focusRingAtRest() {
+    const { page, errors, close } = await open({ settings: { mode: 'foc' } })
+    // Ten minutes of the 25 are left, so that there is something to jump from.
+    const some = async () => {
+      await page.evaluate(() => localStorage.setItem('focus-timer', JSON.stringify({ preset: 0, phase: 'focus', running: false, left: 600000, done: 0 })))
+      await page.reload()
+      await page.waitForSelector('.ring .prog')
+      await page.evaluate(() => {
+        window.glides = []
+        for (const type of ['transitionrun', 'transitionend', 'transitioncancel']) {
+          document.querySelector('.ring .prog').addEventListener(type, (e) => { if (e.propertyName === 'stroke-dashoffset') window.glides.push(type === 'transitionend' ? e.elapsedTime : type.slice(10)) })
+        }
+        const title = Object.getOwnPropertyDescriptor(Document.prototype, 'title')
+        window.titled = 0
+        Object.defineProperty(document, 'title', { configurable: true, get: () => title.get.call(document), set: (v) => { window.titled++; title.set.call(document, v) } })
+      })
+    }
+    // What the ring did in the next while: its glides, and how far it moved each time.
+    const watch = (ms) => page.evaluate(async (time) => {
+      const ring = document.querySelector('.ring .prog'), at = () => +ring.getAttribute('stroke-dashoffset'), steps = []
+      let was = at()
+      const seen = new MutationObserver(() => { steps.push(Math.abs(at() - was)); was = at() })
+      seen.observe(ring, { attributeFilter: ['stroke-dashoffset'] })
+      await new Promise((r) => setTimeout(r, time))
+      seen.disconnect()
+      return { glides: window.glides.splice(0), moves: steps.length, usual: steps.sort((a, b) => a - b)[steps.length >> 1] || 0 }
+    }, ms)
+    const click = (name) => page.getByRole('button', { name, exact: true }).click()
+    const whole = ['run', 0.3]
+
+    await some()
+    await sleep(300)
+    await page.evaluate(() => { window.titled = 0 })
+    await sleep(700)
+    is('a timer that is stopped is left alone', await page.evaluate(() => window.titled), 0)
+    await page.keyboard.press('t')
+    const going = await watch(1500)
+    is('a running timer moves its ring without gliding', [going.glides, going.moves > 2], [[], true])
+    await click('Skip to next phase')
+    is('skipping glides the whole way to the break', (await watch(900)).glides, whole)
+    const rest = await watch(1500)
+    is('a short break moves its ring in steps too small to see', [rest.glides, rest.moves > 8, rest.usual < 0.35], [[], true, true])
+    await some()
+    await click('Reset timer')
+    is('reset glides the whole way back', (await watch(900)).glides, whole)
+    await some()
+    await page.keyboard.press('t')
+    await sleep(500)
+    await click('50 / 10')
+    is('choosing another length glides the whole way', (await watch(900)).glides, whole)
+    await some()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await click('Reset timer')
+    is('with reduced motion the ring does not glide', (await watch(600)).glides, [])
+    is('no errors on the focus ring', errors, [])
+    await close()
+  },
 })

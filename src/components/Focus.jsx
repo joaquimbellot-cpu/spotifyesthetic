@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Queue } from './Queue.jsx'
 import { Buttons, ConnBadge, Line } from './Controls.jsx'
 import { PRESETS } from '../focusTimer.js'
@@ -11,10 +11,18 @@ const mmss = (ms) => {
 const LABEL = { focus: 'Focus', short: 'Short break', long: 'Long break' }
 
 function Ring({ timer }) {
-  useTick(250)
+  const R = 140, C = 2 * Math.PI * R
+  // Often enough that the ring moves at most 0.2 of a unit at a time: short breaks tick faster.
+  useTick(timer.running ? Math.min(250, Math.round((timer.total * 0.2) / C)) : null)
   const left = timer.remaining()
   const frac = timer.total ? left / timer.total : 0
-  const R = 140, C = 2 * Math.PI * R
+  // Only a jump (reset, skip, another length) glides. A glide on every tick never ends, and
+  // the glowing ring is then painted again on every frame. The ring holds still while one
+  // runs, as a new value would restart it.
+  const off = C * (1 - frac), ring = useRef({ off, until: 0 }), now = Date.now()
+  if (Math.abs(off - ring.current.off) > 2) ring.current = { off, until: now + 400 }
+  else if (now >= ring.current.until) ring.current.off = off
+  const glide = now < ring.current.until
   useEffect(() => {
     document.title = timer.running ? `${mmss(left)} · ${LABEL[timer.phase]}` : 'Aesthetic Player'
   })
@@ -23,7 +31,7 @@ function Ring({ timer }) {
     <div className={`ring ${timer.phase}${timer.running ? ' run' : ''}`}>
       <svg viewBox="0 0 320 320" aria-hidden="true">
         <circle cx="160" cy="160" r={R} className="track" />
-        <circle cx="160" cy="160" r={R} className="prog" strokeDasharray={C} strokeDashoffset={C * (1 - frac)} />
+        <circle cx="160" cy="160" r={R} className={glide ? 'prog glide' : 'prog'} strokeDasharray={C} strokeDashoffset={ring.current.off} />
       </svg>
       <div className="rin">
         <span className="phase">{LABEL[timer.phase]}</span>
