@@ -101,4 +101,21 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
       await close()
     }))
   },
+
+  // A big cover closed during a song without a picture stays closed.
+  async coverlessbig() {
+    const { page, errors, close } = await open({ coverless: [1, 3], settings: { bigArt: true } })
+    await ready(page)
+    const skip = async (name) => { await page.keyboard.press('ArrowRight'); await until(page, (n) => document.querySelector('.card b')?.textContent === n, name); await sleep(900) }
+    const big = () => page.evaluate(() => [document.querySelectorAll('.bigart').length, document.querySelector('#aes').classList.contains('big')])
+    await skip('Night Swim')
+    await skip('Copper Sky')
+    is('the cover is big again after a song without one', await big(), [1, true])
+    await skip('Slow Elevator')
+    await page.keyboard.press('Escape'); await sleep(200)
+    await skip('Glass Garden')
+    is('closed during a song without a cover, it stays closed', await big(), [0, false])
+    is('no errors with songs without a cover', errors, [])
+    await close()
+  },
 })

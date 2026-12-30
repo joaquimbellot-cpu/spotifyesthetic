@@ -12,7 +12,7 @@
     uri: `spotify:track:t${i}`, id: `t${i}`, type: 'track', duration_ms: SONG_MS,
     name: i < NAMES.length ? NAMES[i] : `${NAMES[i % NAMES.length]} ${Math.floor(i / NAMES.length) + 1}`,
     artists: [{ id: `a${i % 5}`, uri: `spotify:artist:a${i % 5}`, name: ARTISTS[i % 5] }],
-    album: { id: `al${i % 40}`, name: `${NAMES[(i * 5) % 12]} LP`, uri: `spotify:album:al${i % 40}`, images: img(i % 40), artists: [{ name: ARTISTS[i % 5] }] },
+    album: { id: `al${i % 40}`, name: `${NAMES[(i * 5) % 12]} LP`, uri: `spotify:album:al${i % 40}`, images: opt.coverless?.includes(i) ? [] : img(i % 40), artists: [{ name: ARTISTS[i % 5] }] },
     // Spotify sends the list of countries with every song (~185 of them).
     available_markets: Array.from({ length: 185 }, (_, k) => String.fromCharCode(65 + (k % 26)) + String.fromCharCode(65 + (k >> 3))),
   })

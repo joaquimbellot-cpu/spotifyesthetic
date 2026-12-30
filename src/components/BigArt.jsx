@@ -13,7 +13,9 @@ export function BigArt({ src, open, card }) {
   const was = useRef({ open, src })
   const first = useRef(true)
 
-  useEffect(() => { if (open) setThere(true) }, [open])
+  // Without a picture there is nothing to shrink back, so it is gone at once. A
+  // layout effect, so that the next cover is there before anything is painted.
+  useLayoutEffect(() => { if (open) setThere(true); else if (!src) setThere(false) }, [open, src])
   useEffect(() => {
     if (was.current.src !== src) { setLast(was.current.src); was.current.src = src }
     const id = setTimeout(() => setLast(null), 900)
