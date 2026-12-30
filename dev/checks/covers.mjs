@@ -302,9 +302,12 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
         // (the last song, so the only requests are for the missing one, none for a song after it)
         await h.page.evaluate(() => { window.fake.st.uris.length = 2 })
         h.gone = true; h.asked = {}; await skip(h.page); await sleep(5000)
-        const first = Object.values(h.asked)
+        // Only the new song's: the first screen may still be loading its own. The background and the
+        // accent both read the small one, which is one request or two, depending on the moment.
+        const tries = () => Object.entries(h.asked).filter(([name]) => name.startsWith('30-')).map(([name, n]) => [name, n, name.endsWith(' read') ? 12 : 6])
+        const first = tries()
         await sleep(1500)
-        is('a cover that is not there is asked for a few times and then left alone', [first, Object.values(h.asked)], ([a, b]) => a.length > 0 && a.every((n) => n > 1 && n <= 8) && a.join() === b.join())
+        is('a cover that is not there is asked for a few times and then left alone', [first, tries()], ([a, b]) => a.length > 0 && a.every(([, n, most]) => n > 1 && n <= most) && a.join() === b.join())
         await h.close()
       })(),
     ])
