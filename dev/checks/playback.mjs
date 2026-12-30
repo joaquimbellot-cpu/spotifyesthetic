@@ -41,6 +41,28 @@ export default ({ open, sleep, is, until, ready }) => {
     return { ...h, click: (n) => h.page.locator('.list .row').nth(n).dispatchEvent('click'), now: () => h.page.evaluate(() => [window.fake.cur(), window.fake.st.paused, window.fake.sdk.filter((x) => x === 'resume').length]) }
   }
   const playing = (page, ms) => until(page, () => !window.fake.st.paused && document.querySelector('[aria-label="Pause"]'), null, ms)
+  // A playlist plays and the search shows "Copper Sky". `window.fail(u, body)` says
+  // what goes wrong with a request (nothing: Spotify does it), `window.puts`
+  // keeps what each request to play asked for.
+  const searching = async (fail) => {
+    const h = await open({ position: 60000 })
+    await ready(h.page)
+    await until(h.page, () => document.querySelector('[aria-label="Pause"]'))
+    await h.page.keyboard.press('l')
+    await h.page.fill('#libq', 'copper sky')
+    await h.page.locator('.songs .song').first().waitFor()
+    await h.page.evaluate(() => {
+      window.puts = []
+      window.say = (status) => new Response(`{"error":{"status":${status},"message":"Spotify said ${status}"}}`, { status })
+      window.fake.respond = (u, method, init) => {
+        const body = u.pathname === '/v1/me/player/play' ? JSON.parse(init.body) : null
+        if (body) window.puts.push(body.context_uri || body.uris.join())
+        return window.fail?.(u, body) ?? null
+      }
+    })
+    await h.page.evaluate(fail)
+    return { ...h, pick: (n) => h.page.locator('.songs .song').nth(n).dispatchEvent('click'), now: () => h.page.evaluate(() => [window.fake.st.context, window.fake.cur(), window.fake.st.paused, window.puts]) }
+  }
 
   return {
     async playsOnAfterDrop() {
@@ -166,6 +188,49 @@ export default ({ open, sleep, is, until, ready }) => {
           await until(page, () => window.fake.st.listed)
           await sleep(4000)
           is('nor when the player drops out meanwhile', (await now()).slice(0, 2), ['spotify:track:t0', true])
+          await close()
+        },
+      ].map((f) => f()))
+    },
+    // One request that fails must not leave a song playing on its own, after which the music stops.
+    async oneFailedRequest() {
+      const al = 'spotify:album:al2', song = 'spotify:track:t2'
+      await Promise.all([
+        ...[
+          ['one server error still plays the song in its album', () => { window.fail = (u, body) => (body && window.puts.length === 1 ? window.say(503) : null) }, [al, al]],
+          ['so does one request that gets no answer', () => { window.fail = (u, body) => { if (body && window.puts.length === 1) throw new TypeError('Failed to fetch') } }, [al, al]],
+        ].map(([name, fail, puts]) => async () => {
+          const { page, pick, now, close } = await searching(fail)
+          await pick(0)
+          await until(page, (uri) => window.fake.cur() === uri, song, 5000)
+          await sleep(300)
+          is(name, await now(), [al, song, false, puts])
+          await close()
+        }),
+        ...[[503, 'an album that keeps failing still plays the song', [al, al, song]], ...[400, 403, 404].map((n) => [n, `an album Spotify refuses plays the song straight away (${n})`, [al, song]])].map(([status, name, puts]) => async () => {
+          const { page, pick, now, close } = await searching(`window.fail = (u, body) => (body?.context_uri ? window.say(${status}) : null)`)
+          await pick(0)
+          await until(page, (uri) => window.fake.cur() === uri, song, 5000)
+          await sleep(300)
+          is(name, await now(), [null, song, false, puts])
+          await close()
+        }),
+        async () => {
+          const { page, pick, now, close } = await searching(() => { window.fail = (u, body) => (body && window.puts.length === 1 ? window.say(503) : null) })
+          await pick(0)
+          await until(page, () => window.puts.length)
+          await page.locator('[aria-label="Pause"]').first().dispatchEvent('click')
+          await sleep(2000)
+          is('pause pressed before the second try keeps it paused', await now(), ['spotify:playlist:p0', 'spotify:track:t0', true, [al]])
+          await close()
+        },
+        async () => {
+          const { page, pick, now, close } = await searching(() => { window.fail = (u, body) => (body && window.puts.length === 1 ? window.say(503) : null) })
+          await pick(0)
+          await until(page, () => window.puts.length)
+          await pick(1)
+          await sleep(2000)
+          is('a song picked before the second try is the one that plays', await now(), ['spotify:album:al14', 'spotify:track:t14', false, [al, 'spotify:album:al14']])
           await close()
         },
       ].map((f) => f()))
