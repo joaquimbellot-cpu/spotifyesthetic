@@ -2,7 +2,8 @@
 // and the features that are easy to break. Developers only.
 //   npm run build && node dev/check.mjs [name…]
 import { readdirSync } from 'node:fs'
-import { closing, open, over, sleep } from './harness.mjs'
+import { availableParallelism } from 'node:os'
+import { closing, open as launch, over, sleep } from './harness.mjs'
 import { arrange } from '../src/upnext.js'
 import { pickLyrics, readLyricsfile, wordLines } from '../src/lyrics.js'
 import { TOUCH, buildSong, placeAt, splitLines } from '../src/sung.js'
@@ -26,8 +27,25 @@ const until = (page, fn, arg, timeout = 12000) => page.waitForFunction(fn, arg, 
 // For a wait that the next steps need: if it never comes true, the group fails.
 const must = async (page, fn, arg, timeout) => { if (!(await until(page, fn, arg, timeout))) throw new Error(`waited in vain for ${fn}`) }
 const ready = (page, timeout) => must(page, () => window.fake.st.listed && document.querySelector('.list .row'), null, timeout)
-// Runs jobs a few at a time: every one of them opens a browser.
+// Runs jobs a few at a time.
 const few = async (n, jobs) => { const list = [...jobs]; await Promise.all(Array.from({ length: n }, async () => { while (list.length) await list.shift()() })) }
+// Only this many browsers at once, however many jobs and groups want one: more than
+// the processor can take makes the checks about timing fail. Never less than 2: a
+// group may hold one while it opens another.
+const BROWSERS = Math.max(2, availableParallelism() - 1)
+let free = BROWSERS
+const waiting = []
+const giveBack = () => { const next = waiting.shift(); if (next) next(); else free++ }
+const open = async (options) => {
+  if (free) free--
+  else await new Promise((r) => waiting.push(r))
+  try {
+    const app = await launch(options), close = app.close
+    let closed
+    app.close = () => (closed ??= close().finally(giveBack))
+    return app
+  } catch (e) { giveBack(); throw e }
+}
 const drag = async (page, box, from, to) => {
   await page.mouse.move(box.x + from, box.y + 11); await page.mouse.down()
   for (let i = 1; i <= 25; i++) { await page.mouse.move(box.x + from + ((to - from) * i) / 25, box.y + 11); await sleep(15) }
@@ -760,7 +778,7 @@ const CHECKS = {
     await page.mouse.move(300, 300); await page.getByRole('button', { name: 'Full screen' }).click()
     const full = () => page.evaluate(() => Boolean(document.fullscreenElement))
     is('the button makes it full screen', await until(page, () => document.fullscreenElement))
-    await page.keyboard.press('k'); await sleep(400)
+    await page.keyboard.press('k'); await until(page, () => !document.fullscreenElement && document.querySelector('#aes'))
     is('leaving the lyrics leaves full screen', [await full(), await page.locator('#aes').count()], [false, 1])
     is('no errors with keys and mouse', errors, [])
     await close()
@@ -1009,6 +1027,7 @@ const CHECKS = {
     const chat = async () => {
       const { page, errors, close } = await open({ lines, paused: true, position: 1150, settings: { mode: 'lyr', lyStyle: 'chat', video: false } })
       await page.waitForSelector('#lyr .bub')
+      await page.evaluate(() => document.fonts.ready) // (a font that comes in later changes the bubble's width)
       const n = () => page.evaluate(() => [document.querySelectorAll('.lystage .stick').length, document.querySelectorAll('.lystage .bits i').length])
       is('Messages: nothing happens before the word', await n(), [0, 0])
       // A message arrives whole and keeps its size while its words light up.

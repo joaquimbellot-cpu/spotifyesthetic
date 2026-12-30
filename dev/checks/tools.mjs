@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { mkdtemp, rmdir } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { availableParallelism, tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as harness from '../harness.mjs'
@@ -37,6 +37,24 @@ export default ({ is, open, ready, sleep }) => ({
     const said = await ready(page, 500).then(() => '', (e) => e.message)
     is('a page without the song list fails the group', said.includes('.list .row'))
     await close()
+  },
+  'check.mjs: browsers at once': async () => {
+    const limit = Math.max(2, availableParallelism() - 1)
+    const run = async () => {
+      // A place comes back after an app that fails to open and after a group that fails, and once after two closes.
+      for (let i = 0; i < limit; i++) await open({ width: 'wide' }).catch(() => {})
+      for (let i = 0; i < limit; i++) await harness.closing(async () => { await open({ playing: false }); throw new Error('a check that fails') }).catch(() => {})
+      const twice = await open({ playing: false }); await twice.close(); await twice.close()
+      let now = 0, most = 0
+      await Promise.all(Array.from({ length: 6 }, async () => {
+        const { close } = await open({ playing: false })
+        most = Math.max(most, ++now); await sleep(1500); now--
+        await close()
+      }))
+      return most
+    }
+    const most = await Promise.race([run(), sleep(120000).then(() => 'stuck')])
+    is('six browsers wanted at once are only opened a few at a time', most, (n) => n <= limit)
   },
   'harness: no build': async () => {
     const none = await alone(`await open({ dist: '/nonexistent-dist' }).catch((e) => console.log(e.message))`)
