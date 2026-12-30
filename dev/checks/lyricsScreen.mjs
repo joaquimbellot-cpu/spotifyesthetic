@@ -116,4 +116,54 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
       await close()
     }))
   },
+  // The graphics process dies (a driver reset, waking from sleep): every canvas comes
+  // back empty. The pictures that are only painted once per song are painted again.
+  async lyricsPaintedAgain() {
+    const painted = async (name, settings, { minimized, slowCover } = {}) => {
+      const { page, browser, errors, close } = await open({ paused: true, position: 4000, settings: { video: false, ...settings } })
+      await page.waitForSelector('canvas', { state: 'attached' })
+      await sleep(1500) // (the cover is in and any fade is over)
+      // (the next song's cover never arrives: the one on the screen stays)
+      if (slowCover) {
+        await page.route('https://i.scdn.co/**', () => {})
+        const before = await page.locator('.lysong').textContent()
+        await page.evaluate(() => window.fake.skip(1))
+        await until(page, (x) => document.querySelector('.lysong').textContent !== x, before)
+        await sleep(300)
+      }
+      await page.evaluate(() => {
+        const read = () => [...document.querySelectorAll('canvas')].map((c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data)
+        const was = read()
+        window.filled = was.map((d) => d.some((v, i) => i % 4 === 3 && v > 0))
+        // How far the canvas that changed most is from what it showed.
+        window.off = () => Math.max(...read().map((d, n) => d.reduce((s, v, i) => s + Math.abs(v - was[n][i]), 0) / d.length))
+        window.lost = 0
+        document.addEventListener('contextlost', () => window.lost++, true)
+      })
+      if (minimized) {
+        await page.evaluate(() => {
+          const later = window.setTimeout.bind(window)
+          window.setTimeout = (f, ms, ...a) => later(f, ms === 15000 ? 100 : ms, ...a)
+          window.see = (v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')) }
+          window.see('hidden')
+        })
+        await until(page, () => document.querySelector('.view').hidden)
+      }
+      await (await browser.newBrowserCDPSession()).send('Browser.crashGpuProcess')
+      const gone = await until(page, () => window.lost > 0, null, 5000)
+      if (minimized) await page.evaluate(() => window.see('visible'))
+      await until(page, () => window.off() < 1, null, 3000)
+      const got = await page.evaluate(() => [window.filled.length, window.filled.every(Boolean), window.off() < 1])
+      is(`${name}: painted again after the graphics process died`, [gone, ...got], [true, settings.lyStyle === 'neon' ? 4 : 1, true, true])
+      is(`${name}: no errors after that`, errors, [])
+      await close()
+    }
+    await Promise.all([
+      painted('the Aesthetic background', { mode: 'aes' }),
+      painted('the Neon edge light', { mode: 'lyr', lyStyle: 'neon' }),
+      painted('the blurred cover behind the lyrics', { mode: 'lyr', lyStyle: 'sing' }),
+      painted('the cover, while the next one is still loading', { mode: 'lyr', lyStyle: 'sing' }, { slowCover: true }),
+      painted('the Aesthetic background, minimised at the time', { mode: 'aes' }, { minimized: true }),
+    ])
+  },
 })

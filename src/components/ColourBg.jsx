@@ -8,6 +8,13 @@ const FADE = 900
 export function ColourBg({ src, tint, onTone }) {
   const ref = useRef(null)
   const shown = useRef(null)
+  // A restarted graphics process (a driver reset, waking from sleep) hands the canvas back empty.
+  useEffect(() => {
+    const cv = ref.current
+    const again = () => shown.current && cv.getContext('2d').putImageData(new ImageData(shown.current, W, H), 0, 0)
+    cv.addEventListener('contextrestored', again)
+    return () => cv.removeEventListener('contextrestored', again)
+  }, [])
   useEffect(() => {
     let live = true, raf = 0
     const cx = ref.current.getContext('2d')
