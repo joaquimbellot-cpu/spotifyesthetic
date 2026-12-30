@@ -1,6 +1,7 @@
 // Checks the built app against the pretend Spotify: things that broke before,
 // and the features that are easy to break. Developers only.
 //   npm run build && node dev/check.mjs [name…]
+import { readdirSync } from 'node:fs'
 import { open, sleep } from './harness.mjs'
 import { arrange } from '../src/upnext.js'
 import { pickLyrics, readLyricsfile, wordLines } from '../src/lyrics.js'
@@ -1236,6 +1237,17 @@ const CHECKS = {
     for (let i = 0; i < file.length; i++) for (const s of [file.slice(0, i), file.slice(0, i) + '\t[{' + file.slice(i)]) { try { wordLines(readLyricsfile(s)) } catch { broke++ } }
     is('word file: damaged files never crash it', broke, 0)
   },
+}
+
+// More groups live in dev/checks/, one file per part of the app. Each file gives a
+// function that takes the tools above and returns its groups, written like the ones here.
+const tools = { open, sleep, is, until, ready, apiCalls, few, drag, litOff }
+const dir = new URL('checks/', import.meta.url)
+for (const file of readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort()) {
+  for (const [name, group] of Object.entries((await import(new URL(file, dir))).default(tools))) {
+    if (CHECKS[name]) throw new Error(`two groups of checks are called ${name}`)
+    CHECKS[name] = group
+  }
 }
 
 const only = process.argv.slice(2)
