@@ -22,8 +22,15 @@ const LOUD = new Set(('love hate fire burn burning heart broken break fight scre
   'amor fuego corazon loco loca nunca siempre bailar baila grita vida muerte libre amour feu coeur jamais toujours danse folle fou liberte ' +
   'liebe herz feuer immer amore cuore fuoco sempre fogo coracao').split(' '))
 
-// Sung to fill a gap. These never stand out, however long they are held.
-export const FILLER = /^(?:(?:ye+a*h*|yea+|o+h*|a+h*|u+h*|e+[hy]*|a+y*|he+y*|ho+|wh?o+a*h*|wo+|mm+|hm+|huh|na+h*|la+|da+|du+|do+h*|ba+|ya+h*|yo+|ooh|ouais|hein|oye|gonna|wanna|gotta)+)$/
+// Sung to fill a gap. These never stand out, however long they are held. Read bit by
+// bit (oh·oh·yeah), because one search for all of them at once took half a minute for
+// a shout of 18 a's that ends in something else.
+const FILL = /^(?:ye+a*h*|yea+|o+h*|a+h*|u+h*|e+[hy]*|a+y*|he+y*|ho+|wh?o+a*h*|wo+|mm+|hm+|huh|na+h*|la+|da+|du+|do+h*|ba+|ya+h*|yo+|ooh|ouais|hein|oye|gonna|wanna|gotta)$/
+export function isFiller(word) {
+  const s = word.replace(/(.)\1{2,}/gu, '$1$1'), from = [true] // a held letter counts as two
+  for (let a = 0; a < s.length; a++) if (from[a]) for (let b = a + 1; b <= Math.min(s.length, a + 8); b++) if (FILL.test(s.slice(a, b))) from[b] = true
+  return s !== '' && from[s.length] === true
+}
 
 // Fewer hits are easier to look at, and each of them counts for more: this long
 // (ms) between two of them, and longer before the same word hits again.
@@ -89,7 +96,7 @@ export function strengths(song, lang = 'en', pairs = []) {
     const aside = asides(line.words)
     line.words.forEach((w, k) => {
       const b = bare(w.text), last = k === count - 1
-      if (!b || aside[k] || FILLER.test(b)) return
+      if (!b || aside[k] || isFiller(b)) return
       const held = line.timed ? w.d / say(w) : 1 // how much longer than it takes to say
       const t = at[i][k], next = at[i][k + 1] ?? at[sung[n + 1]]?.[0] ?? Infinity
       const still = after(n, k), least = last ? stop : breath, waits = still >= least && (last || line.timed)

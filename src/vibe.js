@@ -142,22 +142,23 @@ const GKEY = 'artist-genres'
 const readG = () => { try { return JSON.parse(localStorage.getItem(GKEY) || '{}') } catch { return {} } }
 const genreMem = new Map()
 
+// null: it couldn't be reached.
 async function spotifyGenres(id) {
   try {
     const a = await api(`/artists/${id}`)
     return Array.isArray(a?.genres) ? a.genres : []
-  } catch { return [] }
+  } catch (e) { return e.status >= 400 && e.status < 500 && e.status !== 429 ? [] : null }
 }
 
 async function musicbrainzGenres(name) {
   try {
     const q = new URLSearchParams({ query: `artist:"${name.replace(/"/g, '')}"`, fmt: 'json', limit: '1' })
     const res = await fetch(`https://musicbrainz.org/ws/2/artist/?${q}`, { headers: { Accept: 'application/json' } })
-    if (!res.ok) return []
+    if (!res.ok) return null
     const a = (await res.json())?.artists?.[0]
     if (!a || a.score < 90 || a.name.toLowerCase() !== name.toLowerCase()) return []
     return (a.tags || []).filter((t) => t.count > 0).sort((x, y) => y.count - x.count).slice(0, 8).map((t) => t.name)
-  } catch { return [] }
+  } catch { return null }
 }
 
 export async function getGenres(track) {
@@ -168,8 +169,10 @@ export async function getGenres(track) {
   const stored = readG()[key]
   if (stored) { genreMem.set(key, stored); return stored }
   const job = (async () => {
-    let g = id ? await spotifyGenres(id) : []
-    if (!g.length && track.artist) g = await musicbrainzGenres(track.artist)
+    const a = id ? await spotifyGenres(id) : []
+    const b = !a?.length && track.artist ? await musicbrainzGenres(track.artist) : []
+    const g = a?.length ? a : b || []
+    if (!g.length && !(a && b)) genreMem.delete(key) // ask again the next time
     // Only remember real answers, so an offline moment is retried next time.
     if (g.length) try {
       const all = readG()

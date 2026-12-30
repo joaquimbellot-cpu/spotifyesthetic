@@ -8,7 +8,7 @@ import { Night } from './Night.jsx'
 import { VideoBg } from './VideoBg.jsx'
 import { AUTO, FONTS, lookFor, styleOf } from '../lyricStyles.js'
 import { buildSong, useSung } from '../sung.js'
-import { useLyrics, useVibe } from '../useLyrics.js'
+import { FAILED, useLyrics, useVibe } from '../useLyrics.js'
 import { getPick, readArt, VIBES } from '../vibe.js'
 import { hasYoutubeKey } from '../youtube.js'
 
@@ -83,7 +83,7 @@ function Spoken({ song, now, wake }) {
 // changes how the words are shown.
 export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, toAes, liked, toggleLike, windowShown }) {
   const t = p.track
-  const { ly, nudge, changeNudge } = useLyrics(p)
+  const { ly, nudge, changeNudge } = useLyrics(p, set.lyStyle === 'auto')
   const pRef = useRef(p)
   pRef.current = p
   const offset = nudge - set.lyricsDelay * 1000
@@ -125,7 +125,7 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
   const video = look.bg === 'video' && hasYoutubeKey() && windowShown
   let note = null
   if (!t) note = 'Nothing is playing. Press L to pick music.'
-  else if (ly && !song.length) note = ly.plain ? null : 'No lyrics found for this song'
+  else if (ly && !song.length) note = ly.plain ? null : ly.failed ? FAILED : 'No lyrics found for this song'
 
   return (
     <main id="lyr" className={`${idle ? 'idle' : waking ? 'waking' : ''}${panel ? ' withpanel' : ''}`} aria-label="Lyrics" onPointerDownCapture={onPress}>

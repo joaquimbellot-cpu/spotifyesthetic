@@ -6,6 +6,7 @@
 // the whole line comes in when it starts, the way Spotify shows its lyrics. (On 143
 // songs guessed words were half a second off or more 43% of the time.)
 import { useEffect, useState } from 'react'
+import { useWindowShown } from './util.js'
 import { isRtl, letters, sings, sungWords } from './words.js'
 
 // Just before it is sung. In a study of lyrics people stopped feeling them as in
@@ -112,11 +113,15 @@ const BACK = 400
 // { i, k, prev, prevK }: the line being sung, its words so far, and the line
 // that was on screen before it. Re-renders only when that changes. It asks where
 // the song is each time and sleeps until the next word is due, so pausing,
-// seeking and Spotify correcting its position need no special care.
+// seeking and Spotify correcting its position need no special care. While the
+// window is minimized or hidden it rests, and starts afresh when that is over.
+const NOWHERE = { song: null, i: -1, k: 0, prev: -1, prevK: 0 }
 export function useSung(song, now, wake, { early = false, lead = TOUCH } = {}) {
-  const [s, set] = useState({ song: null, i: -1, k: 0, prev: -1, prevK: 0 })
+  const [s, set] = useState(NOWHERE)
+  const shown = useWindowShown()
   useEffect(() => {
     if (!song?.length) return
+    if (!shown) { set(NOWHERE); return }
     let id
     const tick = () => {
       const t = now() + lead
@@ -136,7 +141,7 @@ export function useSung(song, now, wake, { early = false, lead = TOUCH } = {}) {
     }
     tick()
     return () => clearTimeout(id)
-  }, [song, now, wake, early, lead])
+  }, [song, now, wake, early, lead, shown])
   // Until the first look at a new song, the last song's place in it means nothing.
-  return s.song === song ? s : { song, i: -1, k: 0, prev: -1, prevK: 0 }
+  return s.song === song ? s : NOWHERE
 }

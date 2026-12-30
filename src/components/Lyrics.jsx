@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { RISE } from '../lyricStyles.js'
 import { TOUCH, buildSong, useSung } from '../sung.js'
 import { VIBES, getPick, setPick, vibeColors } from '../vibe.js'
-import { useLyrics, useVibe } from '../useLyrics.js'
+import { FAILED, useLyrics, useVibe } from '../useLyrics.js'
 import { inOrder } from './inOrder.jsx'
 
 const NO_LINES = []
@@ -73,7 +73,7 @@ function VibeTag({ uri, auto, pick, onPick, nudge, onNudge, vibes }) {
 
 // Big synced lyrics. They only re-render when a word is sung, so they stay light.
 export function Lyrics({ p, edit, offsetMs = 0, vibeOn = true }) {
-  const { ly, nudge, changeNudge } = useLyrics(p)
+  const { ly, nudge, changeNudge } = useLyrics(p, vibeOn)
   const [pick, setPickState] = useState(null)
   const pRef = useRef(p)
   pRef.current = p
@@ -113,7 +113,7 @@ export function Lyrics({ p, edit, offsetMs = 0, vibeOn = true }) {
   if (!p.track) return <section className="lyrics" />
   if (!ly) return <section className={cls} style={vstyle}>{tag}<p className="next">Finding lyrics…</p></section>
   if (!lines.length) {
-    return <section className={cls} style={vstyle}>{tag}<p className="next">{ly.plain ? 'Only unsynced lyrics found for this song' : 'No lyrics found for this song'}</p></section>
+    return <section className={cls} style={vstyle}>{tag}<p className="next">{ly.plain ? 'Only unsynced lyrics found for this song' : ly.failed ? FAILED : 'No lyrics found for this song'}</p></section>
   }
 
   return (

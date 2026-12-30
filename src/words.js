@@ -2,7 +2,7 @@
 
 const SINGS = /[\p{L}\p{N}]/u
 // Writing without spaces between the words.
-const PACKED = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u
+export const PACKED = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u
 // Small endings belong to the word before them (君を, not 君 を; 思い出, not
 // 思 い 出), and no word starts with a half-size letter.
 const ENDING = /^(?:[\p{sc=Hiragana}了着的吗呢吧]|から|まで|より|だけ|など|たい|ない|です|ます|って|では|には|とは|とも|ても|でも|なら|ので|のに|よう|てる|てた|った)$/u
