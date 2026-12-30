@@ -153,8 +153,9 @@ function Player({ onLogout }) {
     delete h.saved
     let live = true // skipping quickly: an answer about an earlier song doesn't count
     Promise.resolve(h.sending).then(() => isSaved(uri)).then((v) => {
+      if (!live) return
       h.saved ??= v // a press that got through since then knows better
-      if (live && !h.sending) setLiked(h.saved) // and one still on its way has the last word
+      if (!h.sending) setLiked(h.saved) // and one still on its way has the last word
     }).catch(() => {})
     return () => { live = false }
   }, [p.track?.uri])
