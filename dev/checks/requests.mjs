@@ -388,5 +388,54 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
       is('a song added to a playlist elsewhere does not turn the others into lined up ones', [await page.locator('.upn h3', { hasText: 'Lined up' }).count(), await page.locator('.upn .row b').count()], [0, 8])
       await close()
     },
+
+    // More than 50 playlists come in pages. The ones after the first are asked for
+    // together, and the bar still shows every playlist in Spotify's order.
+    async playlistPages() {
+      // `answer` stands in for Spotify's answers about the playlists, from the start.
+      // `sent(offset, total)` is such an answer: one page of them.
+      const start = async (n, answer) => {
+        const o = await open({ playlists: Array(n).fill(12) })
+        await o.page.addInitScript(`const sent = (offset, total = window.fake.playlists.length) => new Response(JSON.stringify({ items: window.fake.playlists.slice(offset, offset + 50), total, next: offset + 50 < window.fake.playlists.length ? 'more' : null }))
+          window.fake.respond = (u) => (u.pathname === '/v1/me/playlists' ? (${answer})(+u.searchParams.get('offset')) : null)`)
+        await o.page.reload()
+        return o
+      }
+      const asked = (page) => apiCalls(page, 'GET', '/me/playlists')
+      const whole = async (page) => {
+        await until(page, () => document.querySelectorAll('.pls button').length === window.fake.playlists.length + 1, null, 8000)
+        return page.evaluate(() => {
+          const names = [...document.querySelectorAll('.pls button')].map((b) => b.textContent)
+          return names.join('|') === ['Liked Songs', ...window.fake.playlists.map((p) => p.name)].join('|')
+        })
+      }
+      await few(3, [
+        async () => {
+          const { page, close } = await start(230, `(offset) => offset ? new Promise((go) => (window.held ||= []).push(() => go(sent(offset)))) : null`)
+          await until(page, () => window.held?.length === 3)
+          await sleep(300)
+          is('the later pages of your playlists are asked for together, three at a time', await asked(page), 4)
+          // (the last one asked is answered first)
+          for (let i = 0; i < 4; i++) {
+            await page.evaluate(() => window.held.pop()?.())
+            await sleep(150)
+          }
+          is('the bar shows all of them in Spotify’s order', await whole(page))
+          is('with one request for each page', await asked(page), 5)
+          await close()
+        },
+        async () => {
+          const { page, close } = await start(130, `(offset) => offset === 50 && !window.failed ? (window.failed = true, new Response('{}', { status: 500 })) : null`)
+          is('a page that fails is asked for again, and none goes missing', await whole(page))
+          await close()
+        },
+        async () => {
+          // (the first answer counts only 50, as if the others were made just after it)
+          const { page, close } = await start(120, `(offset) => offset ? null : sent(0, 50)`)
+          is('playlists made while they were loading are shown too', await whole(page))
+          await close()
+        },
+      ])
+    },
   }
 }

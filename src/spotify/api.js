@@ -71,14 +71,12 @@ export async function api(path, { method = 'GET', query, body, sent, patience = 
 export const getMe = () => api('/me')
 
 export async function getMyPlaylists() {
-  const out = []
-  let offset = 0
-  for (;;) {
-    const page = await api('/me/playlists', { query: { limit: 50, offset } })
-    out.push(...page.items.filter(Boolean))
-    if (!page.next) break
-    offset += 50
-  }
+  const get = (offset) => api('/me/playlists', { query: { limit: 50, offset } })
+  const pages = [await get(0)]
+  await threeAtATime(Math.ceil((pages[0].total || 0) / 50), async (i) => { pages[i] = await get(i * 50) })
+  // (one made while these were on their way can push another onto a page of its own)
+  while (pages.at(-1).next) pages.push(await get(pages.length * 50))
+  const out = pages.flatMap((page) => page.items.filter(Boolean))
   // Songs remembered from before a playlist changed would give Up next the old order.
   for (const p of out) if (lists.get(p.id)?.version !== p.snapshot_id) lists.delete(p.id)
   return out
@@ -90,6 +88,16 @@ const slim = (t) => ({
   artists: (t.artists || []).map((a) => ({ id: a.id, name: a.name })),
   album: t.album && { uri: t.album.uri, name: t.album.name, images: t.album.images },
 })
+
+// Runs `job` for the pages after the first of a list of `count`, a few at a time,
+// for as long as `wanted` says so. True when it got through all of them.
+async function threeAtATime(count, job, wanted = () => true) {
+  let next = 1
+  await Promise.all(Array.from({ length: 3 }, async () => {
+    while (next < count && wanted()) await job(next++)
+  }))
+  return next >= count
+}
 
 // Every song of a long list, up to `max`. The first 50 are handed to `onPart`
 // as soon as they arrive; the other pages are then fetched a few at a time,
@@ -105,12 +113,9 @@ async function allSongs(path, pick, { max = 1000, onPart, known, wanted = () => 
   if (!first?.next) return pages[0]
   onPart?.(pages[0])
   const count = Math.ceil(Math.min(first.total ?? max, max) / LIMIT)
-  let next = 1
-  await Promise.all(Array.from({ length: 3 }, async () => {
-    while (next < count && wanted()) { const i = next++; pages[i] = songs(await get(i * LIMIT)) }
-  }))
+  const all = await threeAtATime(count, async (i) => { pages[i] = songs(await get(i * LIMIT)) }, wanted)
   // (an error, so that part of a list is never remembered as the whole of it)
-  if (next < count) throw new Error('Left before the list had loaded')
+  if (!all) throw new Error('Left before the list had loaded')
   return pages.flat()
 }
 
