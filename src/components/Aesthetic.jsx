@@ -42,6 +42,8 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
   const big = Boolean(set.bigArt && !mv && t?.image)
   const ringAt = Math.max(0, RINGS.findIndex(([k]) => k === set.ring))
   const setBig = (bigArt) => { onLeave(); setSet((s) => ({ ...s, bigArt })) }
+  // On the words of the big cover a click makes it small again too, as everywhere on the picture.
+  const onWords = (e) => { if (e.target.closest('.lyrics') && !e.target.closest('button,.vibetag.open')) setBig(false) }
 
   // The next song's pictures are fetched while this one plays, so they're there
   // as soon as it starts. (Not right away: while you're skipping, it isn't the
@@ -79,9 +81,9 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
       <ColourBg src={t?.thumb || t?.image} tint={set.clock} onTone={onTone} />
       {useVideo && <VideoBg p={p} offsetSec={set.videoOffset} onStatus={onVideoStatus} sharp={set.videoSharp} />}
       {mv && <div className="mvshade" />}
-      <BigArt src={t?.image} open={big} card={cardRef} />
+      <BigArt src={t?.image} open={big} card={cardRef} light={tone?.light} />
       {set.glow && !big && <div className={`glow${tone?.many ? ' many' : ''}${mv ? '' : ' calm'}`} style={glow} />}
-      <main id="aes" className={`${mv ? 'mvon' : ''}${set.songs ? '' : ' nosongs'}${set.lyrics ? '' : ' nolyrics'}${big ? ' big' : ''}`} aria-label="Aesthetic mode" style={tone?.own ? undefined : glow}>
+      <main id="aes" className={`${mv ? 'mvon' : ''}${set.songs ? '' : ' nosongs'}${set.lyrics ? '' : ' nolyrics'}${big ? ' big' : ''}`} aria-label="Aesthetic mode" style={tone?.own ? undefined : glow} onClick={big ? onWords : undefined}>
         <div className="top">
           <Clock colour={set.clockSong ? tone?.clock : undefined} />
           {/* The buttons show for a moment, also after hiding the songs, then only with the mouse at the top. */}

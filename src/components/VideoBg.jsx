@@ -157,6 +157,8 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
     if (Date.now() - made.current > START_TIMEOUT) remake()
     if (!t) { report.current?.('none'); return }
     report.current?.('searching')
+    // However it goes, the video layout never waits longer than this for one.
+    later('start', START_TIMEOUT, () => report.current?.('none'))
     const prev = last.current
     last.current = { uri: t.uri, at: Date.now() }
     const skipping = prev && prev.uri !== t.uri && Date.now() - prev.at < SKIPPING

@@ -25,7 +25,7 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 /* the ring of light: a thin bright line right at the edge that falls softly into the
    screen, above everything but the windows that open. It stands still, so it costs nothing. */
 .ringlight{--line:#fff3dc;--fall:#ffd9a3;position:fixed;inset:0;z-index:5;pointer-events:none;box-shadow:inset 0 0 3px 2px var(--line),inset 0 0 12px 2px color-mix(in srgb,var(--fall) 75%,transparent),inset 0 0 46px 2px color-mix(in srgb,var(--fall) 38%,transparent);animation:ringon 1.2s ease-out;transition:box-shadow .8s}
-.ringlight.song{--line:color-mix(in srgb,var(--acc) 45%,#fff);--fall:var(--acc)}
+.ringlight.song{border-radius:0;--line:color-mix(in srgb,var(--acc) 45%,#fff);--fall:var(--acc)}
 @keyframes ringon{from{opacity:0}}
 
 /* aesthetic layout */
@@ -310,7 +310,9 @@ body.libopen #aes [data-near],body.libopen .curwrap{animation-play-state:paused}
 .bigart .soft img:last-child{transform:translateX(calc(100% - 1px)) scaleX(-1)}
 .bigart .sharp{-webkit-mask:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
 @keyframes artin{from{opacity:0}}
-.bigart .shade{position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);background:linear-gradient(transparent 38%,rgba(0,0,0,.26) 58%,rgba(0,0,0,.66) 82%,rgba(0,0,0,.8))}
+.bigart .shade{position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);background:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.66) max(18%,117px),rgba(0,0,0,.26) max(42%,272px),transparent max(62%,402px))}
+/* more of it behind the words on a light cover (--light: 0 to 1). The words are a number of pixels from the bottom, so this is too. */
+.bigart .shade::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(to top,transparent,rgba(0,0,0,.12) 130px,rgba(0,0,0,.3) 206px,rgba(0,0,0,.47) 290px,rgba(0,0,0,.24) 370px,transparent 460px);opacity:var(--light,0);transition:opacity .8s}
 #aes.big{grid-template-rows:auto minmax(0,1fr) 68px} /* the bar is over the picture; its row stays, so the card keeps its place */
 #aes.big .card{visibility:hidden}
 #aes.big .stage{z-index:0;perspective:none}
@@ -334,6 +336,8 @@ body.libopen #aes [data-near],body.libopen .curwrap{animation-play-state:paused}
 #aes.big :is(.like.on,.ctl .mode.on){color:oklch(from var(--acc) max(l,.82) c h)}
 #aes.big .lyrics{position:fixed;left:50%;bottom:calc(50% - var(--ph)/2 + 206px);width:calc(var(--pw)*.76);transform:translateX(-50%);text-align:center}
 #aes.big .lyrics :is(.prev,.next){display:none}
+#aes.big .lyrics{cursor:zoom-out}
+#aes.big .vibetag.open{cursor:auto}
 #aes.big .lyrics .curwrap{margin:0;align-items:end}
 #aes.big .lyrics .cur.ghost{opacity:.42;animation:none}
 #aes.big .lyrics .cur{font-size:calc(clamp(20px,2.3vw,36px)*var(--ly-fs,1));text-shadow:0 2px 18px rgba(0,0,0,.65)}
@@ -402,7 +406,7 @@ body.libopen #aes [data-near],body.libopen .curwrap{animation-play-state:paused}
 .vtnudge{display:flex;align-items:center;gap:6px;width:100%}
 .vtnudge .by{min-width:84px;text-align:center}
 .vtnudge span{font-size:12px;font-weight:700;color:#cfd4df;font-variant-numeric:tabular-nums}
-.mvon .vibetag,.mvon .vtnudge{justify-content:center}
+.mvon .vibetag,.mvon .vtnudge,#aes.big :is(.vibetag,.vtpick,.vtnudge){justify-content:center}
 @media(prefers-reduced-motion:reduce){.w,.edit .w,.cur.out,.lyrics .prev,.lyrics .next{animation:none}.cur.out{display:none}.card{transition:none}}
 @media(prefers-reduced-motion:reduce){.lyrics.vb .w,.lyrics.vb .cur.out,.v-chill .curwrap,.v-dreamy .curwrap,.cur.ghost{animation:none}}
 

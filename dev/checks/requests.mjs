@@ -77,6 +77,18 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
       ])
     },
 
+    // Spotify keeps refusing one kind of request: what plays on the phone still has to get through.
+    async oneRefused() {
+      const { page, close } = await open({ remote: PHONE })
+      await ready(page); await sleep(1500)
+      await limit(page, { after: '3', path: '/me/library/contains' })
+      for (const n of ['first', 'second', 'third']) {
+        await page.evaluate(() => window.fake.skip(1))
+        is(`while only the heart is refused, the ${n} new song on the phone still shows`, await until(page, () => document.querySelector('.card b')?.textContent === window.fake.track(+window.fake.cur().split(':t').pop()).name, null, 12000))
+      }
+      await close()
+    },
+
     // Several buttons pressed while Spotify is too busy: they have to arrive in the
     // order they were pressed, or the music ends up doing what you asked first.
     async busyOrder() {
@@ -384,6 +396,26 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
 
     // Connect Spotify pressed twice opens two login pages (the desktop app opens a
     // browser tab for each press). Finishing the first one must still log you in.
+    // The login is being renewed when you log out: the answer must not bring it back.
+    async logoutWhileRenewing() {
+      const { page, close } = await open()
+      await ready(page)
+      await page.evaluate(() => {
+        const real = window.fetch
+        window.fetch = async (u, o) => { if (String(u).includes('accounts.spotify.com')) { window.renewing = true; await sleep(2500) } return real(u, o) }
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+        localStorage.setItem('sp-token', JSON.stringify({ ...JSON.parse(localStorage.getItem('sp-token')), expires_at: 1 }))
+      })
+      await until(page, () => window.renewing)
+      await page.getByRole('button', { name: 'Style', exact: true }).click()
+      await page.getByRole('button', { name: 'Log out' }).click()
+      const left = () => page.evaluate(() => [document.body.innerText.includes('Connect Spotify'), localStorage.getItem('sp-token')])
+      await sleep(200)
+      is('logging out works while the login is being renewed', await left(), [true, null])
+      await sleep(3500)
+      is('and the late answer does not log you in again', await left(), [true, null])
+      await close()
+    },
     async loginTwice() {
       const { page, close, url } = await open({ loggedIn: false })
       const asked = []

@@ -445,11 +445,11 @@ export function usePlayer(output, { fallbackContext } = {}) {
       player.addListener('authentication_error', async ({ message }) => {
         // Usually a token that expired while the computer slept: get a new one and retry.
         clearTimeout(watchdog)
-        const resume = wasPlayingHere()
+        const resume = wasPlayingHere(), since = Date.now()
         if (authRetries++ < 3) {
           await getToken({ force: true }).catch(() => {})
           const n = authRetries
-          reconnect({ resume, delay: 1000 * n })
+          reconnect({ resume: resume && pauseAtRef.current < since, delay: 1000 * n }) // (not if pause was pressed meanwhile)
           authRetries = n
         } else {
           setDevice(null)
@@ -515,6 +515,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       const overrun = !st.paused && d && st.position > d + 2500
       if (!st.paused && !overrun) {
         stuck.since = 0
+        stuck.end = d && st.position > d - 4000 // (once it's over, a song on its own is back at its start)
         // 15 s further into the song: it got over the last stall, so the next one
         // starts at the first step again. (A repeated song never changes its uri.)
         if (st.loading || st.position < stuck.from) stuck.from = st.position
@@ -529,7 +530,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
       stuck.since = 0
       const next = st.track_window?.next_tracks?.length > 0
       const atEnd = d && st.position >= d - 3000
-      if (st.paused && atEnd && !next) { wantPlayRef.current = false; return } // the end of the list
+      const over = atEnd || (stuck.end && st.position < 1500 && !st.repeat_mode)
+      if (st.paused && over && !next) { wantPlayRef.current = stuck.end = false; return } // the end of the list
       if (st.paused && st.position < 1500 && !st.track_window?.previous_tracks?.length && lastPlayingUri && lastPlayingUri !== uri) {
         // Went back to the first song: the album or playlist finished.
         wantPlayRef.current = false
@@ -751,16 +753,25 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // the in-app player and try once more. Stops quietly once something else was
   // pressed after `press`, so that never comes on top of it.
   const send = useCallback(async (press, fn) => {
+    const go = async () => {
+      const r = await sendTo(id, fn)
+      // Pause was pressed while this was on its way: so it isn't to play after all.
+      if (pickRef.current === null && pauseAtRef.current) {
+        pauseAtRef.current = Date.now()
+        await sp.pause(id).catch(() => {})
+      }
+      return r
+    }
     let id = await target(press)
     if (!isLast(press)) return
-    try { return await sendTo(id, fn) } catch (e) {
+    try { return await go() } catch (e) {
       if (!isDeviceMissing(e)) throw e
     }
     if (!isLast(press)) return
     await sp.transfer(id, false).catch(() => {})
     await sleep(800)
     if (!isLast(press)) return
-    try { return await sendTo(id, fn) } catch (e) {
+    try { return await go() } catch (e) {
       if (!isDeviceMissing(e) || id !== deviceRef.current) throw e
     }
     if (!isLast(press)) return
@@ -769,7 +780,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
     id = await waitForDevice(15000)
     if (!isLast(press)) return
     if (!id) throw new Error('Could not reach Spotify. Check your internet connection and try again.')
-    return sendTo(id, fn)
+    return go()
   }, [target, waitForDevice])
 
   // Commands for whatever is playing right now, wherever it is (pause, next,

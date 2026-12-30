@@ -179,5 +179,5 @@ export function backdrop(dots, tint) {
   }
   const top = (Math.floor(H * 0.12) * W + W / 2) * 4 // where the clock is
   const much = own ? clamp(strong * 1.3, 0.09, 0.2) : 0.16
-  return { data, own, many: tones.length > 1, glow: vivid(tones[0].h, much), clock: legible(tones[0].h, much, data.slice(top, top + 3)) }
+  return { data, own, light, many: tones.length > 1, glow: vivid(tones[0].h, much), clock: legible(tones[0].h, much, data.slice(top, top + 3)) }
 }

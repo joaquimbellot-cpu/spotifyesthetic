@@ -411,6 +411,28 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     await close()
   },
 
+  // One of the last songs plays, so the whole list is drawn at once: it must stay whole after that.
+  async sideSongsStayPut() {
+    const { page, close } = await open({ playlists: [12, 300, 200, 90], index: 70, context: 'spotify:playlist:p3', songMs: 900000, settings: { mode: 'foc', playlist: 'p3', video: false } })
+    await ready(page); await page.mouse.move(900, 700)
+    const list = () => page.evaluate(() => { const l = document.querySelector('.list'); return [l.querySelectorAll('.rowwrap').length, Math.round(l.scrollTop)] })
+    await until(page, () => document.querySelectorAll('.list .rowwrap').length === 90 && document.querySelector('.list').scrollTop > 500); await sleep(500)
+    const before = await list()
+    await page.evaluate(() => { window.fake.st.queue.push('spotify:track:t2000'); window.fake.skip(1) })
+    await until(page, () => window.fake.cur() === 'spotify:track:t2000'); await sleep(1500)
+    is('the list stays where it is when a song from elsewhere plays after one of the last', await list(), before)
+    const pick = async (name, n) => { await page.getByRole('button', { name }).click(); await until(page, (n) => document.querySelectorAll('.list .rowwrap').length === n, n); await sleep(300) }
+    const names = await page.evaluate(() => [...document.querySelectorAll('.pls button b, .pls button')].map((b) => b.innerText.trim()).filter(Boolean))
+    is('there are playlists to pick from', names.length, (n) => n >= 3)
+    await pick(names.find((n) => n.startsWith('Morning coffee')), 300)
+    await pick(names.find((n) => n.startsWith('Late night drive')), 12)
+    await pick(names.find((n) => n.startsWith('Morning coffee')), 300)
+    await page.evaluate(() => { document.querySelector('.list').scrollTop = 9000 }); await sleep(200)
+    await pick(names.find((n) => n.startsWith('Late night drive')), 12); await pick(names.find((n) => n.startsWith('Morning coffee')), 300)
+    is('another list, without the playing song, starts at its top', (await list())[1], 0)
+    await close()
+  },
+
   // A long list in the Library only lays out the songs near the screen, and looks as long as it is.
   async librarySongBlocks() {
     const { page, errors, close } = await open({ playlists: [12, 210], playing: false, settings: { mode: 'foc' } })

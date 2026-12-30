@@ -130,6 +130,9 @@ async function refresh(sent) {
   if (theirs()) return theirs()
   try {
     const t = await tokenRequest({ grant_type: 'refresh_token', refresh_token: sent })
+    // (nor may a late answer undo a logout, or take the place of a newer login)
+    if (!isLoggedIn()) return null
+    if (theirs()) return theirs()
     return saveToken({ refresh_token: sent, ...t }).access_token
   } catch (e) {
     if (e.status !== 400 && e.status !== 401) throw e

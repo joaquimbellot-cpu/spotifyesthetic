@@ -119,6 +119,8 @@ export function useFloat(ref, { on, small, leaving, current, songs, rows, shows 
       else return
       list.scrollTo({ top: to, behavior: smooth && Math.abs(to - list.scrollTop) < h * 2 && !still() ? 'smooth' : 'instant' })
     }
+    // Another list without the playing song starts at its top.
+    if (before.shows !== shows && !mid) list.scrollTop = 0
     if (small || !same) show(on && before.shows === shows)
 
     // Which songs stay when the list is small: that one and a few around it,

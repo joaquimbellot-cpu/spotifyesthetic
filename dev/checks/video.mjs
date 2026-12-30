@@ -108,6 +108,34 @@ export default ({ open, sleep, is, until }) => ({
     is('a video that cannot be embedded is hidden', gone.shown, false)
   },
 
+  // The next song's video never comes: the album card has to come back.
+  async videoNever() {
+    const start = async (how) => {
+      const { page, close } = await open()
+      await page.addInitScript(() => {
+        localStorage.setItem('own-youtube-key', 'k')
+        window.fake.respond = (u) => u.hostname === 'www.googleapis.com' && (window.ytSilent ? new Promise(() => {})
+          : new Response(JSON.stringify({ items: [{ id: { videoId: u.searchParams.get('q') }, snippet: { title: '', channelTitle: '' } }] })))
+        window.YT = { Player: class { constructor(el, o) { this.events = o.events; this.state = -1; setTimeout(() => o.events.onReady({ target: this })) }
+          mute() {} seekTo() {} pauseVideo() {} playVideo() {} destroy() {} getPlayerState() { return this.state } getCurrentTime() { return 0 } getDuration() { return 200 }
+          loadVideoById() { this.state = window.ytStuck ? 3 : 1; if (!window.ytStuck) setTimeout(() => this.events.onStateChange({ data: 1, target: this })) } } }
+      })
+      await page.reload()
+      await until(page, () => document.querySelector('.ytbg.on'))
+      await how(page); await sleep(500)
+      const gone = await page.evaluate(() => getComputedStyle(document.querySelector('.stage')).display)
+      const back = await until(page, () => getComputedStyle(document.querySelector('.stage')).display !== 'none', null, 10000)
+      await close()
+      return [gone, back]
+    }
+    const [stuck, silent] = await Promise.all([
+      start(async (page) => { await page.evaluate(() => { window.ytStuck = true; window.fake.skip(1) }); await sleep(1500); await page.evaluate(() => window.fake.skip(1)); await sleep(150); await page.evaluate(() => window.fake.skip(-1)) }),
+      start((page) => page.evaluate(() => { window.ytSilent = true; window.fake.skip(1) })),
+    ])
+    is('a video that never starts gives the card back, also after next and previous', stuck, ['none', true])
+    is('and so does a search that is never answered', silent, ['none', true])
+  },
+
   // A video that has faded out must not go on decoding: the next song may have none.
   async videoRest() {
     const { page, close } = await open()

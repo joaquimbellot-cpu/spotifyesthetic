@@ -118,6 +118,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A build that is run again later must not put its files on a release that was made anew meanwhile.
+          now=$(gh api "repos/$GITHUB_REPOSITORY/commits/${{ github.event.release.tag_name }}" --jq .sha)
+          if [ "$now" != "$GITHUB_SHA" ]; then
+            echo "::warning title=Release::${{ github.event.release.tag_name }} now stands for another commit, so these files were not attached"
+            exit 0
+          fi
           shopt -s nullglob
           gh release upload "${{ github.event.release.tag_name }}" desktop/release/*.AppImage desktop/release/*.deb desktop/release/*.exe desktop/release/*.dmg --clobber
 

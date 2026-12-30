@@ -30,7 +30,8 @@ export function useTopbar(p) {
     const stop = b.serve(async (kind, payload) => {
       const pl = pRef.current
       if (kind === 'search') {
-        const r = await api('/search', { query: { q: payload, type: 'track', limit: 8 } })
+        // (the mini player gives up after 8 s)
+        const r = await api('/search', { query: { q: payload, type: 'track', limit: 8 }, patience: 7 })
         return {
           tracks: (r?.tracks?.items || []).filter(Boolean).map((t) => ({
             uri: t.uri,

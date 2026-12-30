@@ -211,7 +211,7 @@ function Results({ res, searching, playSong, playCtx, open, current, up }) {
 
 function Detail({ view, p, me, playCtx, addRecent, up }) {
   const { kind, item } = view
-  const [tracks, setTracks] = useState(null)
+  const [tracks, setTracks] = useState(() => (kind === 'liked' ? knownSongs('liked') : null))
   const [blocked, setBlocked] = useState(false)
   const [filter, setFilter] = useState('')
   const pRef = useRef(p)

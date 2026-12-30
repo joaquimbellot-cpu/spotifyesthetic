@@ -32,7 +32,8 @@ function useRows(tracks, current, list) {
   const total = tracks?.length || 0
   const rows = Math.min(total, Math.max(FIRST, at + 30, put.n))
   useEffect(() => {
-    if (rows >= total) return
+    // All of it is there: it stays, also when an earlier song starts to play.
+    if (rows >= total) { setPut((o) => (o.list === list && o.n >= rows ? o : { list, n: rows })); return }
     let id // the next piece only after this one has been painted
     const frame = requestAnimationFrame(() => { id = setTimeout(() => setPut({ list, n: rows + MORE })) })
     return () => { cancelAnimationFrame(frame); clearTimeout(id) }

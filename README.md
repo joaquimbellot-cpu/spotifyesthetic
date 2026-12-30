@@ -71,7 +71,7 @@ More than 5 people? A friend can make their own free developer app (step 2 under
 
 ### Making new installers
 
-Installers are built automatically by GitHub. To publish a new version, go to the repository on GitHub → **Releases → Draft a new release**, type a version like `v1.0.1` as the tag, and click **Publish release**. After about 10 minutes the installers appear on that release.
+Installers are built automatically by GitHub. To publish a new version, first set its number in `desktop/package.json` (like `"version": "1.0.1"`) and push that to main: the release's tag has to be the same number, or nothing is built. Then go to the repository on GitHub → **Releases → Draft a new release**, type a version like `v1.0.1` as the tag, and click **Publish release**. After about 10 minutes the installers appear on that release.
 
 To sign the Windows and Mac versions for in-app sound, create a free account at https://castlabs.com/evs (Widevine "EVS" signing), then in the repository on GitHub go to **Settings → Secrets and variables → Actions** and add two secrets: `EVS_ACCOUNT_NAME` and `EVS_PASSWD`. New releases are then signed automatically.
 

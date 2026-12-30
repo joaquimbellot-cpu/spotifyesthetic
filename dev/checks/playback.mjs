@@ -790,6 +790,59 @@ export default ({ open, sleep, is, until, ready, few }) => {
       ].map((f) => f()))
     },
     // Music you do want is still helped along when it stalls.
+    // A list with only one song ends with that song back at its start, like one that stalls.
+    async loneSongEnds() {
+      const { page, close } = await open({ playlists: [1, 12], songMs: 20000, position: 13000 })
+      await ready(page); await playing(page)
+      is('the only song of a list ends', await until(page, () => window.fake.st.paused, null, 15000))
+      await sleep(9000)
+      is('and does not start again by itself', await page.evaluate(() => [window.fake.st.paused, window.fake.sdk.filter((x) => x === 'resume').length]), [true, 0])
+      await page.locator('[aria-label="Play"]').first().click()
+      is('Play plays it again', await playing(page))
+      await close()
+    },
+
+    // Pause is the last thing pressed: a song picked just before must not start after all.
+    async pauseAfterPicking() {
+      const still = async (page) => page.evaluate(() => [window.fake.st.paused, Boolean(document.querySelector('[aria-label="Play"]'))])
+      await Promise.all([
+        async () => {
+          const { page, click, close } = await asking({}, () => { window.answer = () => (window.asked === 1 ? window.say(429, { 'Retry-After': '2' }) : null) })
+          await click(3); await until(page, () => window.asked === 1); await sleep(300)
+          await page.locator('[aria-label="Pause"]').first().dispatchEvent('click')
+          await until(page, () => window.asked === 2, null, 6000); await sleep(2500)
+          is('a song that Spotify was too busy for does not play once you pressed Pause', await still(page), [true, true])
+          await click(5)
+          is('and the next one you pick does', await until(page, () => window.fake.cur() === 'spotify:track:t5' && !window.fake.st.paused))
+          await sleep(1500)
+          is('and plays on', await page.evaluate(() => window.fake.st.paused), false)
+          await close()
+        },
+        async () => {
+          const { page, click, close } = await asking({}, () => { window.__fakeOptions.latency = (u) => (u.pathname === '/v1/me/player/play' ? 2000 : 40) })
+          await click(3); await sleep(500)
+          await page.locator('[aria-label="Pause"]').first().dispatchEvent('click')
+          await sleep(4500)
+          is('nor one whose request was slow', await still(page), [true, true])
+          await close()
+        },
+        // The login has to be renewed first, which takes a while.
+        async () => {
+          const { page, close } = await open({ position: 60000 })
+          await ready(page); await playing(page); await until(page, () => window.fake.st.listed); await sleep(1500)
+          await page.evaluate(() => {
+            const f = window.fake
+            window.__fakeOptions.latency = (u) => (u.hostname === 'accounts.spotify.com' ? 2500 : 40)
+            f.setPos(f.position()); Object.assign(f.st, { paused: true, active: false, listed: false }); f.fire('player_state_changed', null); f.fire('authentication_error', { message: 'Authentication failed' })
+          })
+          await sleep(500); await page.locator('[aria-label="Pause"]').first().dispatchEvent('click')
+          await sleep(9000)
+          is('nor the old one after the login had to be renewed', await still(page), [true, true])
+          await close()
+        },
+      ].map((f) => f()))
+    },
+
     async stallsAfterPlay() {
       await Promise.all([
         async () => {

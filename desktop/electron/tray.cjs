@@ -19,7 +19,7 @@ let busy = false // typing a search, or just picked a song
 let leaveTimer = null
 let warmTimer = null
 let idleTimer = null
-let wanted = false // to be shown as soon as its page has drawn
+let wanted = '' // to be shown as soon as its page has drawn: asked for by a 'hover' or a 'click'
 let quitting = false
 
 function position() {
@@ -65,20 +65,20 @@ function make() {
 function drop() {
   clearInterval(leaveTimer)
   clearTimeout(idleTimer)
-  wanted = false
+  wanted = ''
   popup?.destroy()
   popup = null
 }
 
-function open() {
+function open(by = 'click') {
   if (!tray || popup?.isVisible()) return
   make()
-  wanted = true
+  if (wanted !== 'click') wanted = by
   if (popup?.drawn) reveal()
 }
 function reveal() {
   if (!wanted || !popup) return
-  wanted = false
+  wanted = ''
   clearTimeout(idleTimer)
   popup.used = true
   position()
@@ -96,7 +96,7 @@ function reveal() {
   }, 150)
 }
 function hide() {
-  wanted = false
+  wanted = ''
   clearInterval(leaveTimer)
   if (!popup?.isVisible()) return
   hiddenAt = Date.now()
@@ -128,11 +128,11 @@ function start({ hub, show, icon, window }) {
   tray.on('mouse-enter', () => {
     stopHover()
     warmTimer = setTimeout(make, 100) // resting on the icon: load it while the delay runs
-    hoverTimer = setTimeout(open, 250)
+    hoverTimer = setTimeout(() => open('hover'), 250)
   })
   tray.on('mouse-leave', () => {
     stopHover()
-    if (popup && !popup.used && !wanted) drop() // the pointer was only passing
+    if (popup && !popup.used && wanted !== 'click') drop() // the pointer was only passing
   })
 
   app.once('before-quit', () => { quitting = true })

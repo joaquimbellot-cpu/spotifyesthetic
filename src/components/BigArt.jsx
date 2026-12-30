@@ -6,7 +6,8 @@ const EASE = 'cubic-bezier(.3,.9,.25,1)'
 // The album cover in a wide window with black around it. The cover itself is whole
 // and sharp in the middle; to the sides it goes on as its own soft mirror image.
 // It grows out of the cover on the card (`card` is its ref) and shrinks back into it.
-export function BigArt({ src, open, card }) {
+// `light`: how light the cover is, from 0 (black) to 1 (white).
+export function BigArt({ src, open, card, light = 0 }) {
   const [there, setThere] = useState(open)
   // The last cover that has loaded (`top`) and, while that one fades in, the one under it.
   const [{ top, below }, setCovers] = useState({})
@@ -67,7 +68,7 @@ export function BigArt({ src, open, card }) {
         {under && <Cover key={under} src={under} />}
         {/* Unseen until it has loaded, then it fades in. One that can't load takes the old one with it. */}
         <Cover key={src} src={src} look={!under ? '' : src === top ? ' in' : ' wait'} onLoad={loaded} onError={() => setCovers({})} />
-        <div className="shade" />
+        <div className="shade" style={{ '--light': Math.min(1, Math.max(0, (light - 0.4) / 0.45)).toFixed(2) }} />
       </div>
     </div>
   )

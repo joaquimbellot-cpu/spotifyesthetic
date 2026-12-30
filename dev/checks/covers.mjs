@@ -142,6 +142,26 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     await close()
   },
 
+  // The words on the big cover: a click on them closes it too, and a light cover gets darker behind them.
+  async bigcoverwords() {
+    const { page, ctx, errors, close } = await open({ settings: { mode: 'aes', bigArt: true, video: false, ring: 'song' }, paused: true, position: 9000 })
+    let fill = '#fff'
+    await ctx.route(/i\.scdn\.co/, (r) => r.fulfill({ contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="${fill}"/></svg>` }))
+    const behind = async (colour) => { fill = colour; await page.reload(); await ready(page); await until(page, () => document.querySelector('.bigart') && document.querySelector('.lyrics .cur')); await sleep(1500); return page.evaluate(() => +getComputedStyle(document.querySelector('.bigart .shade'), '::after').opacity) }
+    is('a dark cover stays as it is', await behind('#223'), 0)
+    is('a white one is darker behind the words', await behind('#fff'), 1)
+    is('the ring of light reaches into the corners', await page.evaluate(() => getComputedStyle(document.querySelector('.ringlight.song')).borderRadius), '0px')
+    const words = await page.locator('.lyrics .cur:not(.ghost):not(.out)').first().boundingBox()
+    await page.mouse.move(words.x + words.width / 2, words.y + words.height / 2)
+    await page.waitForSelector('.lyrics .vt'); await page.locator('.lyrics .vt').click(); await sleep(200)
+    is('the style menu opens without closing the cover', await page.evaluate(() => [Boolean(document.querySelector('.vibetag.open')), Boolean(document.querySelector('.bigart'))]), [true, true])
+    await page.locator('.lyrics .vt').click(); await sleep(200)
+    await page.mouse.click(words.x + words.width / 2, words.y + words.height / 2)
+    is('a click on the words makes the cover small again', await until(page, () => !document.querySelector('.bigart'), null, 3000))
+    is('no errors with the words on the cover', errors, [])
+    await close()
+  },
+
   // With the cover as the background, the last one stays up until the next has loaded and faded in.
   async bigcoverchange() {
     const { page, ctx, errors, close } = await open({ settings: { mode: 'aes', bigArt: true, video: false }, songMs: 60000 })

@@ -197,8 +197,17 @@ export async function getPlaylistTracks(id, { version, onPart, wanted } = {}) {
 }
 
 // With `sent` it's the regular look at what plays: that comes round again by
-// itself, so it never waits while Spotify is busy (the waiting ones would pile up).
-export const getPlayback = (sent) => api('/me/player', { query: { additional_types: 'track' }, sent, patience: sent ? 0 : undefined })
+// itself, so it doesn't wait while Spotify is busy (the waiting ones would pile
+// up). Only one at a time does: while another request keeps being refused, the
+// ones that give up would never get through, and the old song would stay on screen.
+let looking = false
+export async function getPlayback(sent) {
+  const look = (patience) => api('/me/player', { query: { additional_types: 'track' }, sent, patience })
+  if (!sent) return look()
+  if (looking || quietUntil <= seconds()) return look(0)
+  looking = true
+  try { return await look(15) } finally { looking = false }
+}
 export const getDevices = () => api('/me/player/devices', { button: true }).then((d) => d?.devices || [])
 export const transfer = (deviceId, play = false) => api('/me/player', { method: 'PUT', body: { device_ids: [deviceId], play } })
 
