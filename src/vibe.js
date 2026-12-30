@@ -96,20 +96,23 @@ export function lyricSignals(ly) {
 
 // Album art: average brightness and colourfulness, how warm it is, and its
 // main colours (most vivid first). Reads a 24×24 copy of the cover.
+export function artOf(img) {
+  try {
+    const cv = document.createElement('canvas')
+    cv.width = cv.height = 24
+    const cx = cv.getContext('2d', { willReadFrequently: true })
+    cx.drawImage(img, 0, 0, 24, 24)
+    return artStats(cx.getImageData(0, 0, 24, 24).data)
+  } catch { return null }
+}
+
+// One try only: the song's look waits for this.
 export function readArt(url) {
   return new Promise((resolve) => {
     if (!url) return resolve(null)
     const img = new Image()
     img.crossOrigin = 'anonymous'
-    img.onload = () => {
-      try {
-        const cv = document.createElement('canvas')
-        cv.width = cv.height = 24
-        const cx = cv.getContext('2d', { willReadFrequently: true })
-        cx.drawImage(img, 0, 0, 24, 24)
-        resolve(artStats(cx.getImageData(0, 0, 24, 24).data))
-      } catch { resolve(null) }
-    }
+    img.onload = () => resolve(artOf(img))
     img.onerror = () => resolve(null)
     img.src = url
   })

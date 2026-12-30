@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { H, N, W, backdrop } from '../backdrop.js'
+import { loadCover } from '../cover.js'
 
 const FADE = 900
 
@@ -13,6 +14,7 @@ export function ColourBg({ src, tint, onTone }) {
     const cx = ref.current.getContext('2d')
     const show = (dots) => {
       if (!live) return
+      cancelAnimationFrame(raf) // the cover may arrive while the no-colour one is still fading in
       const { data, ...tone } = backdrop(dots, tint)
       onTone(tone)
       // From the last song's colours to this one's, also when that was still on its way.
@@ -28,10 +30,7 @@ export function ColourBg({ src, tint, onTone }) {
       }
       step(start)
     }
-    if (!src) { show(null); return () => { live = false; cancelAnimationFrame(raf) } }
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => {
+    const stop = loadCover(src, (img) => {
       try {
         const cv = document.createElement('canvas')
         cv.width = cv.height = N
@@ -40,10 +39,8 @@ export function ColourBg({ src, tint, onTone }) {
         c.drawImage(img, 0, 0, N, N)
         show(c.getImageData(0, 0, N, N).data)
       } catch { show(null) }
-    }
-    img.onerror = () => show(null)
-    img.src = src
-    return () => { live = false; cancelAnimationFrame(raf) } // a slow cover must not replace the one after it
+    }, () => show(null))
+    return () => { live = false; stop(); cancelAnimationFrame(raf) } // a slow cover must not replace the one after it
   }, [src, tint, onTone])
   return <canvas ref={ref} className="cbg" width={W} height={H} aria-hidden="true" />
 }

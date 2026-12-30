@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { loadCover } from './cover.js'
 
 export const fmt = (ms) => {
   const s = Math.max(0, Math.floor(ms / 1000))
@@ -76,12 +77,8 @@ export function useWindowShown(after = 15000) {
 export function useAccent(url, fallback = '#c6ff3a') {
   const [c, setC] = useState(fallback)
   useEffect(() => {
-    if (!url) return
-    let live = true // a slow cover must not colour the song after it
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => {
-      if (!live) return
+    // Stopped on a new song, so a slow cover can't colour the song after it.
+    return loadCover(url, (img) => {
       try {
         const cv = document.createElement('canvas')
         cv.width = cv.height = 24
@@ -100,9 +97,7 @@ export function useAccent(url, fallback = '#c6ff3a') {
           setC(`rgb(${best.map((x) => Math.round(Math.min(255, x * k))).join(',')})`)
         }
       } catch { setC(fallback) }
-    }
-    img.src = url
-    return () => { live = false }
+    })
   }, [url, fallback])
   return c
 }

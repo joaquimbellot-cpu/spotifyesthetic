@@ -6,10 +6,11 @@ import { LyricStage } from './LyricStage.jsx'
 import { LyricStylePanel } from './LyricStylePanel.jsx'
 import { Night } from './Night.jsx'
 import { VideoBg } from './VideoBg.jsx'
+import { loadCover } from '../cover.js'
 import { AUTO, FONTS, lookFor, styleOf } from '../lyricStyles.js'
 import { buildSong, useSung } from '../sung.js'
 import { useLyrics, useVibe } from '../useLyrics.js'
-import { getPick, readArt, VIBES } from '../vibe.js'
+import { artOf, getPick, VIBES } from '../vibe.js'
 import { hasYoutubeKey } from '../youtube.js'
 
 const NO_LINES = []
@@ -63,11 +64,7 @@ function useFullscreen() {
 
 function useArt(url) {
   const [art, setArt] = useState(null)
-  useEffect(() => {
-    let live = true
-    readArt(url).then((a) => live && setArt(a))
-    return () => { live = false }
-  }, [url])
+  useEffect(() => loadCover(url, (img) => setArt(artOf(img)), () => setArt(null)), [url])
   return art
 }
 

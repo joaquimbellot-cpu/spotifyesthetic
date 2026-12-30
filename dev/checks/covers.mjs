@@ -211,4 +211,78 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors as the video takes over', errors, [])
     await close()
   },
+  // A cover that didn't load is asked for again, so a short network hiccup doesn't stay for the whole album.
+  async lostcovers() {
+    const start = async (settings, init) => {
+      const h = await open({ settings: { video: false, ...settings }, songMs: 600000 })
+      h.down = false
+      h.gone = false
+      h.asked = {}
+      await h.ctx.route(/i\.scdn\.co/, (r) => {
+        // the pictures on the page and the ones that are read are asked for separately
+        const name = `${r.request().url().split('/').pop()}${r.request().headers().origin ? ' read' : ''}`
+        h.asked[name] = (h.asked[name] || 0) + 1
+        return h.down ? r.abort('internetdisconnected') : h.gone ? r.fulfill({ status: 404, body: '' }) : r.fallback()
+      })
+      if (init) { await h.page.addInitScript(init); await h.page.reload() }
+      await ready(h.page)
+      // songs whose covers were not loaded yet
+      await h.page.evaluate(() => { window.fake.st.uris = [0, 30, 31].map((n) => `spotify:track:t${n}`) })
+      return h
+    }
+    const skip = (page) => page.evaluate(() => window.fake.skip(1))
+    await Promise.all([
+      (async () => {
+        const h = await start({ mode: 'aes' })
+        const { page } = h
+        const look = () => page.evaluate(() => {
+          const c = document.querySelector('.cbg')
+          const imgs = ['.card img', '.mid img'].map((x) => document.querySelector(x))
+          return { acc: document.documentElement.style.getPropertyValue('--acc'), middle: c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data.slice(0, 3).join(), shown: imgs.map((i) => i.naturalWidth > 0) }
+        })
+        const back = (old, timeout) => until(page, (old) => {
+          const c = document.querySelector('.cbg')
+          return ['.card img', '.mid img'].every((x) => document.querySelector(x).naturalWidth > 0) &&
+            document.documentElement.style.getPropertyValue('--acc') !== old.acc && c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data.slice(0, 3).join() !== old.middle
+        }, old, timeout)
+        await sleep(1100)
+        h.down = true; await skip(page); await sleep(1200)
+        const out = await look()
+        is('with the network gone the next cover is missing', out.shown, [false, false])
+        h.down = false
+        is('a cover that did not load is asked for again a little later', await back(out, 8000))
+        await sleep(1100)
+        h.down = true; await skip(page); await sleep(3000)
+        const gone = await look()
+        h.down = false; await page.evaluate(() => window.dispatchEvent(new Event('online')))
+        // (the next try by itself would be more than 2 s away)
+        is('and at once when the network is back', await back(gone, 2000))
+        is('no errors with covers that did not load', h.errors, [])
+        await h.close()
+      })(),
+      (async () => {
+        const h = await start({ mode: 'lyr', lyStyle: 'sing' })
+        const { page } = h
+        const look = () => page.evaluate(() => [document.querySelector('canvas.bg').getContext('2d').getImageData(32, 20, 1, 1).data.slice(0, 3).join(), document.querySelector('.ls').getAttribute('style')])
+        await sleep(800)
+        h.down = true; await skip(page); await sleep(1200)
+        const [flat, plain] = await look()
+        h.down = false; await page.evaluate(() => window.dispatchEvent(new Event('online')))
+        is('the lyrics screen gets its background and colours back too', await until(page, ([flat, plain]) => document.querySelector('canvas.bg').getContext('2d').getImageData(32, 20, 1, 1).data.slice(0, 3).join() !== flat && document.querySelector('.ls').getAttribute('style') !== plain, [flat, plain], 4000))
+        await h.close()
+      })(),
+      (async () => {
+        // the waits between tries twenty times shorter, so the check needn't sit them out
+        const h = await start({ mode: 'aes' }, () => {
+          const later = window.setTimeout
+          window.setTimeout = (f, ms, ...a) => later(f, [2000, 4000, 8000, 16000, 30000].includes(ms) ? ms / 20 : ms, ...a)
+        })
+        h.gone = true; h.asked = {}; await skip(h.page); await sleep(5000)
+        const first = Object.values(h.asked)
+        await sleep(1500)
+        is('a cover that is not there is asked for a few times and then left alone', [first, Object.values(h.asked)], ([a, b]) => a.length > 0 && a.every((n) => n > 1 && n <= 8) && a.join() === b.join())
+        await h.close()
+      })(),
+    ])
+  },
 })
