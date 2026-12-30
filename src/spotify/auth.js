@@ -33,9 +33,11 @@ function randomString(len = 64) {
 }
 
 export async function login() {
-  const verifier = randomString(64)
+  // Pressing Connect again keeps the login that is still on its way: its browser tab
+  // may be the one that comes back, and a new state would refuse it.
+  const verifier = sessionStorage.getItem('sp-verifier') || randomString(64)
   const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))
-  const state = randomString(16)
+  const state = sessionStorage.getItem('sp-state') || randomString(16)
   sessionStorage.setItem('sp-verifier', verifier)
   sessionStorage.setItem('sp-state', state)
   const params = new URLSearchParams({

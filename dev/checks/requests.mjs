@@ -243,5 +243,24 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
         },
       ])
     },
+
+    // Connect Spotify pressed twice opens two login pages (the desktop app opens a
+    // browser tab for each press). Finishing the first one must still log you in.
+    async loginTwice() {
+      const { page, close, url } = await open({ loggedIn: false })
+      const asked = []
+      page.on('request', (r) => { if (r.url().startsWith('https://accounts.spotify.com/authorize')) asked.push(new URL(r.url()).searchParams.get('state')) })
+      // (the harness refuses the page change to Spotify, so the app is opened again between the presses)
+      await page.evaluate(() => document.querySelector('.chip.sp').click())
+      await sleep(400)
+      await page.goto(url)
+      await page.locator('.chip.sp').click()
+      await sleep(400)
+      is('pressing Connect twice asks Spotify with the same login state', [asked.length, new Set(asked).size], [2, 1])
+      await page.goto(`${url}/callback?code=GOOD_CODE&state=${asked[0]}`)
+      await sleep(800)
+      is('finishing the first login page still logs you in', [await page.evaluate(() => Boolean(localStorage.getItem('sp-token'))), await page.locator('.login .err').count()], [true, 0])
+      await close()
+    },
   }
 }
