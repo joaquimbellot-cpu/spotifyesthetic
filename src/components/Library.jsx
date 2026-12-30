@@ -9,6 +9,10 @@ const img = (x, px = 150) => pickImage(x?.images?.length ? x.images : x?.album?.
 const names = (t) => (t?.artists || []).map((a) => a.name).join(', ')
 const total = (pl) => pl?.items?.total ?? pl?.tracks?.total ?? 0
 
+// A recent pick keeps one picture and one line of text. Shaped like what Spotify
+// sends, playing or opening it again keeps them instead of saving blanks.
+const fromRecent = (r) => ({ ...r, images: r.image ? [{ url: r.image }] : [], artists: r.kind === 'album' && r.sub ? [{ name: r.sub }] : [] })
+
 // A fair shuffle (Fisher–Yates).
 function mixed(list) {
   const a = list.slice()
@@ -59,6 +63,13 @@ export function Library({ p, playlists, me, recents, addRecent, onClose, up }) {
   const likedItem = { id: 'liked', name: 'Liked Songs', uri: null, images: [] }
 
   const open = (kind, item) => { setView({ kind, item }); setQ('') }
+  // Your own playlist is taken as it is now.
+  const openRecent = (r, play) => {
+    if (r.kind === 'liked') return open('liked', likedItem)
+    const item = playlists.find((x) => x.uri === r.uri) || fromRecent(r)
+    if (play || r.kind === 'artist') playCtx(item, r.kind)
+    else open(r.kind, item)
+  }
 
   return (
     <div className="lib" role="dialog" aria-modal="true" aria-label="Library" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -87,8 +98,7 @@ export function Library({ p, playlists, me, recents, addRecent, onClose, up }) {
                   <div className="tiles row">
                     {recents.map((r) => (
                       <Tile key={r.uri} title={r.name} sub={r.sub} image={r.image} round={r.kind === 'artist'}
-                        onPlay={() => (r.kind === 'liked' ? open('liked', likedItem) : playCtx(r, r.kind))}
-                        onOpen={() => (r.kind === 'liked' ? open('liked', likedItem) : r.kind === 'playlist' ? open('playlist', playlists.find((x) => x.uri === r.uri) || r) : r.kind === 'album' ? open('album', r) : playCtx(r, r.kind))} />
+                        onPlay={() => openRecent(r, true)} onOpen={() => openRecent(r)} />
                     ))}
                   </div>
                 </section>

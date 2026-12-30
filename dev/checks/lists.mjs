@@ -1,3 +1,45 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
 export default ({ open, sleep, is, until, ready, apiCalls }) => ({
+  async jumpBackIn() {
+    const { page, errors, close } = await open()
+    await ready(page)
+    await page.keyboard.press('l')
+    const kept = async (uri) => { await sleep(150); return page.evaluate((u) => { const r = JSON.parse(localStorage.getItem('recent-picks')).list.find((x) => x.uri === u); return [r.image, r.sub] }, uri) }
+    const section = (name) => page.locator('.lib section', { has: page.getByRole('heading', { name, exact: true }) })
+    const again = (name) => section('Jump back in').getByLabel(`Play ${name}`, { exact: true }).click()
+    // Play something found by searching, then the same thing from Jump back in.
+    const twice = async (term, heading) => {
+      await page.fill('#libq', term)
+      const tile = section(heading).locator('.tile').first()
+      const name = await tile.locator('b').innerText()
+      await tile.locator('.tileplay').click()
+      await sleep(150)
+      const uri = await page.evaluate(() => JSON.parse(localStorage.getItem('recent-picks')).list[0].uri)
+      const first = await kept(uri)
+      await page.fill('#libq', ''); await again(name)
+      return { name, uri, first, second: await kept(uri) }
+    }
+    const al = await twice('neon orchard', 'Albums')
+    is('an album played again keeps its cover and artist', al.second, al.first)
+    const ar = await twice('mina', 'Artists')
+    is('an artist played again keeps its picture', ar.second, ar.first)
+    const pl = await twice('morning', 'Playlists')
+    is('a playlist played again keeps its cover', pl.second, pl.first)
+    is('and all of them had a cover to begin with', [al, ar, pl].every((x) => x.first[0] && x.first[1]))
+
+    await section('Jump back in').getByLabel(`Open ${al.name}`, { exact: true }).first().click()
+    is('an album opened from there shows its cover', await page.locator('.dhead img').count(), 1)
+    is('and its artist', (await page.locator('.dhead .sub').last().innerText()).startsWith(al.first[1]))
+    await page.locator('.detail .add').first().click()
+    is('a song added from it has a cover', await until(page, () => document.querySelector('.upnote img'), null, 3000))
+    await page.locator('.detail .chip', { hasText: 'Shuffle' }).click()
+    is('shuffle keeps them too', await kept(al.uri), al.first)
+
+    // Entries already emptied by the old fault come right when your own playlist is played.
+    await page.evaluate((u) => { const o = JSON.parse(localStorage.getItem('recent-picks')); for (const r of o.list) if (r.uri === u) r.image = ''; localStorage.setItem('recent-picks', JSON.stringify(o)) }, pl.uri)
+    await page.reload(); await ready(page); await page.keyboard.press('l'); await again(pl.name)
+    is('an emptied playlist gets its cover back', await kept(pl.uri), pl.first)
+    is('no errors', errors, [])
+    await close()
+  },
 })
