@@ -23,7 +23,8 @@ const Songs = memo(function Songs({ tracks, rows, current, onPlay, compact, wait
 
 // A long list goes on the screen a piece at a time: all of it at once held up
 // every change of screen. The first piece always reaches well past the playing
-// song. `list` says which list it is: another one starts small again.
+// song. `list` says which list it is: another one starts small again. What has been
+// put there stays, also when an earlier song plays next: you may be looking at it.
 const FIRST = 60, MORE = 200
 function useRows(tracks, current, list) {
   const at = useMemo(() => (tracks ? tracks.findIndex((t) => t.uri === current) : -1), [tracks, current])
@@ -31,12 +32,13 @@ function useRows(tracks, current, list) {
   if (put.list !== list) setPut({ list, n: 0 })
   const total = tracks?.length || 0
   const rows = Math.min(total, Math.max(FIRST, at + 30, put.n))
+  const more = rows < total || rows > Math.max(FIRST, put.n)
   useEffect(() => {
-    if (rows >= total) return
+    if (!more) return
     let id // the next piece only after this one has been painted
     const frame = requestAnimationFrame(() => { id = setTimeout(() => setPut({ list, n: rows + MORE })) })
     return () => { cancelAnimationFrame(frame); clearTimeout(id) }
-  }, [rows, total, list])
+  }, [more, rows, total, list])
   return rows
 }
 
