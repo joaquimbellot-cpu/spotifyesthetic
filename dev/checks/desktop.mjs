@@ -216,7 +216,116 @@ function loadTray() {
   }
 }
 
+// The GNOME button (extension.js) with stand-ins for GNOME's parts, for its search
+// box. Its timers run when `wait` is called; searches end when `answer` is called.
+function loadExtension() {
+  const file = fileURLToPath(new URL('../../desktop/topbar-extension/extension.js', import.meta.url))
+  const src = readFileSync(file, 'utf8').replace(/^import .*$/gm, '').replace('export default class', 'class')
+  const timers = new Map(), searches = [], played = []
+  let nextTimer = 1
+  const GLib = { get_user_config_dir: () => '', build_filenamev: () => '', timeout_add: (_p, _ms, fn) => { timers.set(nextTimer, fn); return nextTimer++ }, source_remove: (id) => timers.delete(id) }
+  class Widget {
+    constructor(props) { Object.assign(this, props, { kids: [], clutter_text: {} }) }
+    add_child(c) { this.kids.push(c) }
+    destroy_all_children() { this.kids = [] }
+    connect() {}
+  }
+  const St = { BoxLayout: Widget, Bin: Widget, Button: Widget, Label: Widget }
+  const Button = new Function('GObject', 'GLib', 'St', 'Clutter', 'Pango', 'PanelMenu', 'Extension', 'PACKAGE_VERSION', `${src}\nreturn TopbarPlayer`)(
+    { registerClass: (c) => c }, GLib, St, { ActorAlign: {} }, { EllipsizeMode: {} }, { Button: class {} }, class {}, '46')
+  // Only the search side of the button is used, so its popup is never built.
+  const b = Object.create(Button.prototype)
+  const box = { text: '', get_text: () => box.text, set_text: (t) => { if (t !== box.text) { box.text = t; b._onSearchChanged() } } }
+  Object.assign(b, {
+    _entry: box, _timers: new Set(), _searchSeq: 0, _render() {}, _results: new Widget(), _cmd: (type, { uri }) => played.push(uri),
+    _link: { request: (_m, url) => new Promise((done) => searches.push({ q: decodeURIComponent(url.split('q=')[1]), done })) },
+  })
+  return {
+    played, searches,
+    type: (t) => box.set_text(t),
+    enter: () => b._playFirst(),
+    listed: () => b._results.kids.map((row) => row.accessible_name),
+    wait: () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn() } },
+    answer: async (q) => { for (const s of searches) if (s.q === q) s.done({ ok: true, tracks: [{ uri: `first ${q}`, name: q, artists: 'x' }] }); await new Promise((r) => setTimeout(r)) },
+  }
+}
+
+// The Windows tray popup (tray-popup.html) with a stand-in for its bridge. Its
+// searches end when `answer` is called.
+async function loadPopup(open) {
+  const env = await open()
+  const { page } = env
+  await page.addInitScript(() => {
+    if (location.host !== 'tray.test') return
+    window.searches = []
+    window.played = []
+    window.mini = {
+      get: async () => ({ running: true, loggedIn: true }), command: async (c) => { window.played.push(c.uri); return { ok: true } },
+      setHeight() {}, hide() {}, setBusy() {}, onState() {}, onOpened: (fn) => { window.reopen = fn },
+      search: (q) => new Promise((done) => window.searches.push({ q, done })),
+    }
+  })
+  const body = readFileSync(new URL('../../desktop/electron/tray-popup.html', import.meta.url), 'utf8')
+  await page.route('http://tray.test/', (route) => route.fulfill({ contentType: 'text/html', body }))
+  await page.goto('http://tray.test/')
+  await page.locator('#q').waitFor()
+  return {
+    close: env.close,
+    type: (t) => page.fill('#q', t),
+    enter: () => page.press('#q', 'Enter'),
+    reopen: () => page.evaluate(() => window.reopen()),
+    sent: (q) => page.waitForFunction((q) => window.searches.some((s) => s.q === q), q),
+    searches: () => page.evaluate(() => window.searches.map((s) => s.q)),
+    answer: (q) => page.evaluate((q) => { for (const s of window.searches) if (s.q === q) s.done({ ok: true, tracks: [{ uri: `first ${q}`, name: q, artists: 'x' }] }) }, q),
+    listed: () => page.locator('.r-title').allTextContents(),
+    played: () => page.evaluate(() => window.played),
+  }
+}
+
 export default ({ open, sleep, is, until, ready, apiCalls }) => ({
+  // Enter in a mini player must play what the box says, and an emptied box must
+  // stay empty when a slow search comes back.
+  desktopTraySearch: async () => {
+    const p = await loadPopup(open)
+    await p.type('queen'); await p.sent('queen'); await p.answer('queen')
+    await p.type('queen bohemian'); await p.enter()
+    is('tray search: Enter after typing on does not play the earlier result', await p.played(), [])
+    await p.sent('queen bohemian'); await p.answer('queen bohemian')
+    is('tray search: it plays the first result for the typed text when that arrives', await p.played(), ['first queen bohemian'])
+    await p.type('abba'); await p.sent('abba'); await p.reopen(); await p.answer('abba')
+    is('tray search: a search answered after reopening lists nothing', await p.listed(), [])
+    await p.enter()
+    is('tray search: Enter in the emptied box plays nothing', (await p.played()).length, 1)
+    await p.type('muse'); await p.sent('muse'); await p.type(''); await p.answer('muse')
+    is('tray search: a search answered after clearing the box lists nothing', await p.listed(), [])
+    await p.type('blur'); await p.sent('blur'); await p.enter(); await p.answer('blur')
+    is('tray search: Enter while its search runs sends no second one', (await p.searches()).filter((q) => q === 'blur').length, 1)
+    is('tray search: and plays when it arrives', (await p.played()).slice(1), ['first blur'])
+    await p.type('pulp'); await p.enter(); await p.type('pulp disco'); await p.answer('pulp')
+    is('tray search: typing on after Enter plays nothing', (await p.played()).length, 2)
+    await p.sent('pulp disco'); await p.answer('pulp disco'); await p.enter()
+    is('tray search: Enter on the results for the text plays the first', (await p.played()).slice(2), ['first pulp disco'])
+    await p.close()
+  },
+  desktopTopbarSearch: async () => {
+    const p = loadExtension()
+    p.type('queen'); p.wait(); await p.answer('queen')
+    p.type('queen bohemian'); p.enter()
+    is('top-bar search: Enter after typing on does not play the earlier result', p.played, [])
+    p.wait(); await p.answer('queen bohemian')
+    is('top-bar search: it plays the first result for the typed text when that arrives', p.played, ['first queen bohemian'])
+    p.type('abba'); p.wait(); p.type(''); await p.answer('abba')
+    is('top-bar search: a search answered after the box was emptied lists nothing', p.listed(), [])
+    p.enter()
+    is('top-bar search: Enter in the emptied box plays nothing', p.played.length, 1)
+    p.type('blur'); p.wait(); p.enter(); p.wait(); await p.answer('blur')
+    is('top-bar search: Enter while its search runs sends no second one', p.searches.filter((s) => s.q === 'blur').length, 1)
+    is('top-bar search: and plays when it arrives', p.played.slice(1), ['first blur'])
+    p.type('pulp'); p.enter(); p.type('pulp disco'); await p.answer('pulp')
+    is('top-bar search: typing on after Enter plays nothing', p.played.length, 2)
+    p.wait(); await p.answer('pulp disco'); p.enter()
+    is('top-bar search: Enter on the results for the text plays the first', p.played.slice(2), ['first pulp disco'])
+  },
   // A token header with characters above ASCII has more bytes than the token
   // has characters; that must be refused, not thrown in the main process.
   desktopTopbarToken: async () => {
