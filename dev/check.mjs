@@ -1251,6 +1251,12 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort()) {
 }
 
 const only = process.argv.slice(2)
+// A name that matches no group would otherwise be skipped without a word.
+const unknown = only.filter((k) => !CHECKS[k])
+if (unknown.length) {
+  console.log(`no group of checks is called ${unknown.join(', ')}. The groups are: ${Object.keys(CHECKS).join(', ')}`)
+  process.exit(1)
+}
 await few(3, Object.entries(CHECKS).filter(([k]) => !only.length || only.includes(k)).map(([k, f]) => () => f().catch((e) => is(`${k} ran to the end`, e.message.split('\n')[0], 'yes'))))
 console.log(`${results.filter(Boolean).length} of ${results.length} passed`)
-process.exit(results.every(Boolean) ? 0 : 1)
+process.exit(results.length && results.every(Boolean) ? 0 : 1)
