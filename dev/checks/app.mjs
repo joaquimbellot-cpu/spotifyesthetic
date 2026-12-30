@@ -1,5 +1,65 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
 export default ({ open, sleep, is, until, ready }) => ({
+  // The heart, while Spotify is slow to answer or says no.
+  async heart() {
+    const { page, errors, close } = await open()
+    await ready(page)
+    // t1 and t3 are saved. `slow` holds one kind of request back: how long, and
+    // the status it ends with (a PUT that ends well still saves the song).
+    await page.evaluate(() => {
+      window.slow = {}
+      window.fake.respond = (u, m) => {
+        const key = u.pathname === '/v1/me/library/contains' ? 'ask' : u.pathname === '/v1/me/library' ? m : null, how = window.slow[key]
+        if (!how) return
+        const [ms, status = 200] = how, uri = u.searchParams.get('uris'), id = uri.split(':').pop()
+        const then = JSON.stringify([window.fake.st.saved.has(id)]) // the answer is as of when it was asked
+        if (status === 429) delete window.slow[key]
+        return new Promise((r) => setTimeout(() => {
+          window.done++
+          if (key === 'PUT' && status === 200) window.fake.st.saved.add(id)
+          r(new Response(key === 'ask' ? then : '{}', { status, headers: status === 429 ? { 'Retry-After': '1' } : {} }))
+        }, ms))
+      }
+    })
+    const slow = (x) => page.evaluate((x) => { window.slow = x; window.done = 0 }, x)
+    // Until `n` requests held back are answered, and the app has had a moment with it.
+    const answered = async (n) => { await until(page, (n) => window.done >= n, n); await sleep(300) }
+    const writes = () => page.evaluate(() => window.fake.calls.filter((c) => c.path === '/me/library').length)
+    const press = () => page.getByLabel('Like').click()
+    const heart = () => page.evaluate(() => [document.querySelector('.like').classList.contains('on'), window.fake.st.saved.has(window.fake.cur().split(':').pop())])
+    const note = () => page.evaluate(() => document.querySelector('.upnote')?.textContent.replace('✕', '') || '')
+    const go = async (d, name) => {
+      await page.evaluate((d) => window.fake.skip(d), d)
+      await until(page, (n) => document.querySelector('.mid b').textContent.startsWith(n), name)
+    }
+    await slow({ PUT: [700, 500] })
+    await press(); await go(1, 'Night Swim'); await answered(1)
+    is('a like that fails leaves the next song’s heart alone', await heart(), [true, true])
+    is('and a note says which song was not saved', await note(), "Couldn't add “Paper Lanterns” to Liked Songs.")
+    await slow({ ask: [700] })
+    await go(1, 'Copper Sky'); await press(); await answered(1)
+    is('a late answer does not undo a press', await heart(), [true, true])
+    await slow({ ask: [500], PUT: [900, 500] })
+    await go(1, 'Slow Elevator'); await press(); await answered(2)
+    is('nor does a press that fails lose what the answer said', await heart(), [true, true])
+    await slow({ PUT: [100, 429] })
+    await go(1, 'Glass Garden'); await sleep(200)
+    const before = await writes()
+    await press(); await sleep(60); await press()
+    // (the save, the same again after the wait Spotify asked for, and the removal)
+    await until(page, (n) => window.fake.calls.filter((c) => c.path === '/me/library').length >= n, before + 3); await sleep(300)
+    is('of two quick presses the second is what Spotify keeps', await heart(), [false, false])
+    await slow({ PUT: [800] })
+    await press(); await go(1, 'Radio Silence'); await go(-1, 'Glass Garden'); await answered(1)
+    is('back on a song whose like is still on its way, the heart is on', await heart(), [true, true])
+    await slow({})
+    await page.evaluate(() => { window.fake.offline = true })
+    await press(); await sleep(300)
+    is('a press without a network puts the heart back', await heart(), [true, true])
+    is('and says why', await note(), "Couldn't remove “Glass Garden” from Liked Songs. Check your internet connection.")
+    is('no errors from the heart', errors, [])
+    await close()
+  },
   // Something on screen breaks: only that part is rebuilt, and the music plays on.
   async screenCrash() {
     const { page, close } = await open()

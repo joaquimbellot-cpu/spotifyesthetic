@@ -76,6 +76,9 @@ function Player({ onLogout }) {
   const [rec, setRec] = useStored('recent-picks', { list: [] })
   const addRecent = useCallback((r) => setRec((o) => ({ list: [r, ...o.list.filter((x) => x.uri !== r.uri)].slice(0, 10) })), [setRec])
   const [liked, setLiked] = useState(false)
+  // For each song's heart: `saved` is what Spotify holds, as far as it has said,
+  // and `sending` the presses still on their way to it.
+  const hearts = useRef({})
   const accent = useAccent(p.track?.thumb || p.track?.image)
   const pRef = useRef(p)
   pRef.current = p
@@ -104,9 +107,15 @@ function Player({ onLogout }) {
 
   useEffect(() => {
     setLiked(false)
-    if (!p.track?.uri) return
+    const uri = p.track?.uri
+    if (!uri) return
+    const h = (hearts.current[uri] ||= {})
+    delete h.saved
     let live = true // skipping quickly: an answer about an earlier song doesn't count
-    isSaved(p.track.uri).then((v) => live && setLiked(v)).catch(() => {})
+    Promise.resolve(h.sending).then(() => isSaved(uri)).then((v) => {
+      h.saved ??= v // a press that got through since then knows better
+      if (live && !h.sending) setLiked(h.saved) // and one still on its way has the last word
+    }).catch(() => {})
     return () => { live = false }
   }, [p.track?.uri])
 
@@ -118,11 +127,21 @@ function Player({ onLogout }) {
     return () => clearTimeout(id)
   }, [p.sdkError, p.inAppFailed])
 
-  const toggleLike = useCallback(async () => {
+  const toggleLike = useCallback(() => {
     if (!p.track) return
+    const { uri, name } = p.track
+    const h = (hearts.current[uri] ||= {})
     const was = liked
     setLiked(!was)
-    try { await (was ? unsave(p.track.uri) : save(p.track.uri)); setLikes((n) => n + 1) } catch { setLiked(was) }
+    // One press after the other, so that the last one is what Spotify keeps.
+    const sending = h.sending = Promise.resolve(h.sending).then(() => (was ? unsave : save)(uri)).then(() => {
+      h.saved = !was
+      setLikes((n) => n + 1)
+    }).catch((e) => {
+      if (h.sending !== sending) return // pressed again since: that one counts
+      if (pRef.current.track?.uri === uri) setLiked(h.saved ?? was)
+      up.say({ bad: true, text: `Couldn't ${was ? `remove “${name}” from` : `add “${name}” to`} Liked Songs.${e.status ? '' : ' Check your internet connection.'}` })
+    }).finally(() => { if (h.sending === sending) h.sending = null })
   }, [liked, p.track])
 
   const goMode = useCallback((mode) => setSet((s) => ({ ...s, mode, ...(mode === 'lyr' && s.mode !== 'lyr' ? { lyBack: s.mode } : null) })), [setSet])

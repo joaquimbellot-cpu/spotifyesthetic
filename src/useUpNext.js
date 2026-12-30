@@ -168,5 +168,5 @@ export function useUpNext(p, shown) {
   const waiting = useMemo(() => new Set(lined.map((a) => a.uri)), [lined])
   // Will this song be skipped? (For the name of the next song on the Next button.)
   const isOut = (t) => Boolean(t) && (added.some((a) => a.gone && same(a, t)) || (!waiting.has(t.uri) && removed.some((x) => same(x, t))))
-  return { list: seen, failed, added: lined, waiting, add, remove, isOut, open, setOpen, note, clearNote: () => setNote(null) }
+  return { list: seen, failed, added: lined, waiting, add, remove, isOut, open, setOpen, note, say, clearNote: () => setNote(null) }
 }
