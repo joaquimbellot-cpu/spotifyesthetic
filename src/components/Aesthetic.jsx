@@ -37,9 +37,11 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
   const useVideo = set.video && hasYoutubeKey() && windowShown
   const mv = useVideo && mvOn
   const t = p.track
-  const songsThere = useStays(set.songs)
   // The cover in a wide window with black around it. A music video fills the screen already.
   const big = Boolean(set.bigArt && !mv && t?.image)
+  // The songs at the side: gone completely while the cover is big.
+  const side = set.songs && !big
+  const songsThere = useStays(side)
   const ringAt = Math.max(0, RINGS.findIndex(([k]) => k === set.ring))
   const setBig = (bigArt) => { onLeave(); setSet((s) => ({ ...s, bigArt })) }
   // On the words of the big cover a click makes it small again too, as everywhere on the picture.
@@ -91,7 +93,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
           <div className="tools" key={set.songs}>
             <ConnBadge p={p} output={set.output} />
             <div className="toolbar">
-              {!set.songs && <Tool icon="songs" name="Songs" hint="Bring the songs back (H)" onClick={flipSongs} />}
+              {!set.songs && !big && <Tool icon="songs" name="Songs" hint="Bring the songs back (H)" onClick={flipSongs} />}
               <Tool icon="mic" name="Lyrics" hint="Only the lyrics (K)" onClick={toLyrics} />
               <Tool icon="focus" name="Focus" hint="Focus mode (F)" onClick={toFocus} />
               <Tool icon="tune" name="Style" hint="Style and settings" onClick={openSettings} />
@@ -99,7 +101,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
           </div>
         </div>
         {/* It stays big while there is no song yet, because then you have to pick one. */}
-        {songsThere && <Queue p={p} covers {...queueProps} float={{ shrink: set.songsShrink, hold: !t || editingBar, leaving: !set.songs, onHide: flipSongs }} />}
+        {songsThere && <Queue p={p} covers {...queueProps} float={{ shrink: set.songsShrink, hold: !t || editingBar, leaving: !side, onHide: flipSongs }} />}
         <section className="stage" onPointerMove={big ? undefined : onMove} onPointerLeave={onLeave}>
           {t ? (
             <div className="card" ref={cardRef} role="button" tabIndex={big ? -1 : 0} aria-label="Make the cover big" title="Make the cover big"
