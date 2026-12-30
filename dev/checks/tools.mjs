@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url'
 import * as harness from '../harness.mjs'
 
 // Runs dev/check.mjs with these group names, as a person typing them would.
-const runChecks = (...names) => new Promise((done) => execFile(process.execPath, [fileURLToPath(new URL('../check.mjs', import.meta.url)), ...names], { timeout: 60000 }, (err, stdout) => done({ code: err ? err.code : 0, out: String(stdout) })))
+const runChecks = (...names) => runChecksWith({}, ...names)
+const runChecksWith = (env, ...names) => new Promise((done) => execFile(process.execPath, [fileURLToPath(new URL('../check.mjs', import.meta.url)), ...names], { timeout: 60000, env: { ...process.env, ...env } }, (err, stdout) => done({ code: err ? err.code : 0, out: String(stdout) })))
 
 // Runs a few lines that use the harness in a node of their own: a crash there is
 // seen here, and it only ends by itself when no browser or server is left.
@@ -70,6 +71,22 @@ export default ({ is, open, ready, sleep }) => ({
     is('a mistyped group name is named, with the real ones', [typo.out.includes('clockk'), typo.out.includes('clock')], [true, true])
     is('a mistyped name next to a real one still exits with an error', (await runChecks('clock', 'clockk')).code, 1)
     is('a real group name still passes', (await runChecks('clock')).code, 0)
+  },
+  // (only there for the check after it: it drops one promise, then fails while it holds another)
+  ...(process.env.CHECK_HELD && {
+    'fails while it waits': async () => {
+      Promise.reject(new Error('dropped'))
+      const { page } = await open({ playing: false })
+      const held = page.evaluate(() => new Promise(() => {}))
+      await page.locator('#not-there').click({ timeout: 100 })
+      await held
+    },
+  }),
+  'check.mjs: a group that fails while it waits': async () => {
+    const { code, out } = await runChecksWith({ CHECK_HELD: '1' }, 'fails while it waits', 'clock')
+    const [, passed, all] = out.match(/(\d+) of (\d+) passed/) || []
+    is('a group that fails while it still waits for the page ends with a summary', [code, all - passed, out.includes('✗ fails while it waits ran to the end')], [1, 2, true])
+    is('a failure that no check waits for is reported', out.includes('got "dropped"'))
   },
   'moving playback to this app': async () => {
     const { page, close } = await open({ remote: { id: 'phone', name: 'Phone', type: 'Smartphone' }, position: 30000 })

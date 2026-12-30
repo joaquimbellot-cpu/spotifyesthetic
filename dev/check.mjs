@@ -1282,6 +1282,10 @@ if (unknown.length) {
   console.log(`no group of checks is called ${unknown.join(', ')}. The groups are: ${Object.keys(CHECKS).join(', ')}`)
   process.exit(1)
 }
+// A group can throw while something it has not awaited yet is still going on, and
+// closing its browser then fails that. It must not end the whole run. (is() says
+// nothing for a group that is over.)
+process.on('unhandledRejection', (e) => is('nothing fails while no check waits for it', String(e?.message ?? e).split('\n')[0], ''))
 await few(3, Object.entries(CHECKS).filter(([k]) => !only.length || only.includes(k)).map(([k, f]) => () => closing(f).catch((e) => is(`${k} ran to the end`, e.message.split('\n')[0], 'yes'))))
 console.log(`${results.filter(Boolean).length} of ${results.length} passed`)
 process.exit(results.length && results.every(Boolean) ? 0 : 1)
