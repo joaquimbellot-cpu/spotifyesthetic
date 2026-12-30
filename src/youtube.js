@@ -57,8 +57,8 @@ export async function findVideo(track) {
     if (t.includes(plain(track.name))) n += 3
     if (/official (music )?video/.test(t)) n += 3
     if (ch.includes('vevo') || ch.includes(plain(track.artist))) n += 2
-    // Whole words only: "Alive" is not a live recording.
-    if (/\b(lyrics?|audio|visuali[sz]ers?|live|cover(s|ed)?|reactions?)\b/.test(t)) n -= 4
+    // "Alive" and "Discover" are neither live nor covers, but "Liveversion" and "Lyricvideo" are what they say.
+    if (/lyric|\blive(?!s\b)|\bcover|\b(audio|visuali[sz]ers?|reactions?)\b/.test(t)) n -= 4
     return n
   }
   const best = items.sort((a, b) => score(b) - score(a))[0]

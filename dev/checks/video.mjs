@@ -176,6 +176,8 @@ export default ({ open, sleep, is, until }) => ({
       ['an & in the artist', 'Salt & Smoke', 'Coast & Co', ['other', 'Salt &amp; Smoke (Official Video)', 'Some Fan'], ['right', 'Salt &amp; Smoke (Official Video)', 'Coast &amp; Co']],
       ['"live" inside a word of the name', 'Alive', 'Ivory Drive', ['other', 'Ivory Drive - Other Song (Official Video)'], ['right', 'Ivory Drive - Alive (Official Video)']],
       ['live and lyric videos still lose', 'Low Tide', 'Ivory Drive', ['live', 'Ivory Drive - Low Tide (Official Video) (Live)'], ['lyrics', 'Ivory Drive - Low Tide (Official Lyrics Video)'], ['right', 'Ivory Drive - Low Tide']],
+      ['a lyric video written as one word still loses', 'High Tide', 'Ivory Drive', ['lyrics', 'Ivory Drive - High Tide (Offizielles Lyricvideo)'], ['right', 'Ivory Drive - High Tide (Offizielles Video)']],
+      ['a live version written as one word still loses', 'Open Sea', 'Ivory Drive', ['live', 'Ivory Drive - Open Sea (Liveversion)'], ['right', 'Ivory Drive - Open Sea']],
     ]
     const { page, close } = await open({ tracks: songs.map(([, name, artist]) => ({ name, artists: by(artist) })) })
     await page.addInitScript((songs) => {
