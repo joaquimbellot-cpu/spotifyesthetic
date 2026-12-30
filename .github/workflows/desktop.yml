@@ -15,7 +15,7 @@ on:
   push:
     # Branches only: a release's tag would build everything a second time.
     branches: ['**']
-    paths: ['src/**', 'public/**', 'index.html', 'package.json', 'desktop/**', '.github/workflows/desktop.yml']
+    paths: ['src/**', 'public/**', 'index.html', 'package.json', 'package-lock.json', 'vite.config.js', 'desktop/**', '.github/workflows/desktop.yml']
   release:
     types: [published]
   workflow_dispatch:
