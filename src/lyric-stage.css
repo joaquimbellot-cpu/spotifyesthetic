@@ -72,7 +72,7 @@
 .ls-wall .roll{position:absolute;top:50%;left:0;right:0;transition:transform .6s cubic-bezier(.25,.9,.3,1);font-family:var(--font,Manrope),sans-serif;font-weight:var(--fw,800);font-style:var(--fst,normal);font-size:calc(var(--u) * 5.2);letter-spacing:-.03em;line-height:1.14;text-transform:var(--case,none)}
 .ls-wall .lr{position:relative;overflow-wrap:anywhere;padding:.24em 0;opacity:.24;transform:scale(.94);transform-origin:0 50%;transition:opacity .4s,transform .5s cubic-bezier(.25,.9,.3,1);text-wrap:balance}
 .ls-wall .lr[dir=rtl]{transform-origin:100% 50%}
-.ls-wall .lr.now{opacity:1;transform:none}
+.ls-wall .lr.now{opacity:1;transform:none;will-change:opacity}
 .ls-wall .lr.past{opacity:.13}
 .ls-wall .lr[class*=next]:hover,.ls-wall .lr.past:hover{opacity:.6}
 .ls-wall .wd{display:inline;opacity:1;color:color-mix(in srgb,var(--t) 34%,transparent);transition:color .16s}

@@ -1,5 +1,14 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
 export default ({ open, sleep, is, until, ready, apiCalls }) => ({
+  // Only the line being sung is in a layer of its own, so a word's colour fade
+  // repaints that line and not the whole wall of lyrics.
+  async wallCurrentLineLayer() {
+    const { page, errors, close } = await open({ position: 68200, settings: { mode: 'lyr', lyStyle: 'wall', video: false } })
+    await page.waitForSelector('.lystage .wd.on', { state: 'attached' })
+    is('the Wall line being sung has its own layer', await page.evaluate(() => [getComputedStyle(document.querySelector('.lr.now')).willChange, getComputedStyle(document.querySelector('.lr:not(.now)')).willChange]), ['opacity', 'auto'])
+    is('no errors on the wall', errors, [])
+    await close()
+  },
   // Minimized long enough that the screen stops being drawn, then back further
   // on in the song: everything is where it belongs from the first picture.
   async lyricsBackFromMinimized() {
