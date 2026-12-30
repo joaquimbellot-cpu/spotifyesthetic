@@ -1,4 +1,7 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
+import { readFileSync } from 'node:fs'
+const FAKE = readFileSync(new URL('../fake-spotify.js', import.meta.url), 'utf8')
+
 export default ({ open, sleep, is, until, ready }) => ({
   // Someone the shared Spotify app doesn't list: they can log in, then every request is turned down.
   async notAllowed() {
@@ -202,5 +205,25 @@ export default ({ open, sleep, is, until, ready }) => ({
     await until(app.page, () => document.querySelector('.toast')?.textContent.includes("Music can't play inside the app here"))
     is('the note stays when the app is the output, with a way out', await app.page.locator('.toast button.link').count(), 1)
     await app.close()
+  },
+  // The web page open in two tabs: a change in one keeps what was changed in the other.
+  async twoTabs() {
+    const { page: a, ctx, url, errors, close } = await open({ settings: { mode: 'aes' } })
+    await ready(a)
+    const b = await ctx.newPage()
+    b.on('pageerror', (e) => errors.push(e.message))
+    await b.addInitScript({ content: FAKE })
+    await b.goto(url); await ready(b)
+    const stored = (key, ...names) => a.evaluate(([key, names]) => { const o = JSON.parse(localStorage.getItem(key) || '{}'); return names.map((n) => o[n]) }, [key, names])
+    const press = async (p, k) => { await p.keyboard.press(k); await sleep(200) }
+    await press(a, 'f'); await press(b, 'h')
+    is('hiding the songs in one tab keeps the mode chosen in the other', await stored('player-settings', 'mode', 'songs'), ['foc', false])
+    await press(a, 't'); await press(b, 'f')
+    await b.fill('#focus-task', 'read'); await sleep(200)
+    is('a task typed in one tab keeps the timer started in the other', await stored('focus-timer', 'running', 'task'), [true, 'read'])
+    await b.getByLabel('Skip to next phase').click(); await sleep(200)
+    is('and a timer button leaves one tab’s whole timer, not a mix of both', await stored('focus-timer', 'phase', 'running', 'left', 'task'), ['short', false, 300000, 'read'])
+    is('no errors with two tabs', errors, [])
+    await close()
   },
 })

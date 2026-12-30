@@ -10,6 +10,9 @@ export const PRESETS = [
 
 const INIT = { preset: 0, phase: 'focus', running: false, endAt: 0, left: 25 * 60000, done: 0, task: '', pauseOnBreak: false }
 
+// Where the countdown is: these are saved as one.
+const CLOCK = ['preset', 'phase', 'running', 'endAt', 'left']
+
 // Longer than a hidden tab's timers can be held back (a minute): a phase this far
 // past its end ran out while the computer slept or the app was closed.
 const MISSED = 2 * 60000
@@ -35,7 +38,7 @@ function chime() {
 }
 
 export function useFocusTimer(onPhase) {
-  const [s, setS] = useStored('focus-timer', INIT)
+  const [s, setS] = useStored('focus-timer', INIT, undefined, CLOCK)
 
   const remaining = useCallback(() => (s.running ? Math.max(0, s.endAt - Date.now()) : s.left), [s])
 
