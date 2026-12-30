@@ -30,6 +30,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.event.workflow_run.id }}
         run: |
+          # These two steps in desktop.yml fail the same way on every try: the release itself has to be put right.
+          hopeless() { gh run view "$RUN" --json jobs --jq 'any(.jobs[].steps[]?; .conclusion == "failure" and (.name == "The release tag matches the app version" or .name == "Electron is the version package.json asks for"))'; }
+          until answer=$(hopeless); do sleep 60; done
+          if [ "$answer" = true ]; then
+            echo 'Not re-run: the release has a wrong tag or Electron version. The failed build says what to change.'
+            exit 0
+          fi
           look() { gh run view "$RUN" --json attempt,status,conclusion --jq '"\(.attempt) \(.status) \(.conclusion)"'; }
           for minutes in 10 20 30; do
             sleep "${minutes}m"

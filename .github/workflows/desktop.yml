@@ -44,6 +44,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      # release-retry.yml knows this step and the Electron one below by name: change both files together.
       - name: The release tag matches the app version
         if: github.event_name == 'release'
         shell: bash
