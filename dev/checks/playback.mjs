@@ -119,6 +119,42 @@ export default ({ open, sleep, is, until, ready, few }) => {
     }
   }
 
+  // The app is this computer's player and the Spotify app is open next to it, idle
+  // ('pc'; not with `alone`). `sent` are the requests that start music, as [what, device].
+  const besideSpotify = async ({ alone, ...opt } = {}) => {
+    const h = await open({ position: 5000, ...opt })
+    await ready(h.page)
+    await until(h.page, (name) => document.querySelector(`[aria-label="${name}"]`), opt.paused ? 'Play' : 'Pause')
+    await h.page.evaluate((alone) => {
+      const f = window.fake, state = f.Player.prototype.state, pc = { id: 'pc', name: 'DESKTOP', type: 'Computer' }
+      f.Player.prototype.state = function () { window.player = this; return state.call(this) }
+      f.emit()
+      window.sent = []
+      window.own = ['dev-app'] // what Spotify lists of this app
+      const to = (what, id) => { window.sent.push([what, id]); if (id === 'pc') f.st.remote = pc }
+      f.respond = (u, method, init) => {
+        const at = u.pathname.slice(3), body = init.body ? JSON.parse(init.body) : {}
+        if (at === '/me/player/devices') return new Response(JSON.stringify({ devices: [...window.own.map((id) => ({ id, name: 'Aesthetic Player', type: 'Computer', is_active: !f.st.remote })), ...(alone ? [] : [{ ...pc, is_active: Boolean(f.st.remote) }])] }))
+        if (at === '/me/player/play') to('play', u.searchParams.get('device_id'))
+        if (at === '/me/player' && method === 'PUT') to(body.play ? 'carry on' : 'move', body.device_ids[0])
+        return null
+      }
+    }, alone)
+    const press = (name) => h.page.locator(`[aria-label="${name}"]`).first().dispatchEvent('click')
+    return {
+      ...h, press,
+      click: (n) => h.page.locator('.list .row').nth(n).dispatchEvent('click'),
+      broken: () => h.page.evaluate(() => window.player.fire('playback_error', { message: 'Playback error' })),
+      instead: () => h.page.getByRole('button', { name: 'Play through the Spotify app instead' }).click(),
+      choose: async (name) => {
+        for (const b of ['Style', name, 'Done']) await h.page.getByRole('button', { name: b, exact: true }).click()
+      },
+      sent: async (n = 1) => { await until(h.page, (n) => window.sent.length >= n, n, 4000); return h.page.evaluate(() => window.sent) },
+      woken: () => h.page.evaluate(() => window.fake.sdk.filter((x) => x === 'resume').length),
+      says: (text) => until(h.page, (text) => document.querySelector('.toast')?.innerText.includes(text), text, 4000),
+    }
+  }
+
   return {
     async stalledPlayerScript() {
       await Promise.all([
@@ -549,6 +585,68 @@ export default ({ open, sleep, is, until, ready, few }) => {
           await page.evaluate(() => window.done())
           await sleep(7500)
           is('pause pressed before Spotify has answered keeps it paused', await now(), ['spotify:track:t5', true, 0])
+          await close()
+        },
+      ].map((f) => f()))
+    },
+    // "Play sound on: Spotify app", chosen while this app's own player is the one in use.
+    async throughSpotifyApp() {
+      await Promise.all([
+        async () => {
+          const { page, broken, instead, click, sent, says, close } = await besideSpotify({ paused: true })
+          await broken()
+          is('a player that cannot play here says so', await says('inside the app'))
+          await instead()
+          await broken()
+          await sleep(300)
+          is('after choosing the Spotify app it says so no more', await page.locator('.toast').count(), 0)
+          await click(3)
+          is('through the Spotify app instead: the song you click plays there', await sent(), [['play', 'pc']])
+          await until(page, () => document.querySelector('[aria-label="Pause"]'))
+          await click(5)
+          is('and so does the next one', await sent(2), [['play', 'pc'], ['play', 'pc']])
+          await close()
+        },
+        async () => {
+          const { page, broken, instead, press, sent, woken, close } = await besideSpotify({ paused: true })
+          await broken()
+          await instead()
+          await press('Play')
+          is('Play carries on in the Spotify app', [await sent(), await playing(page, 4000), await woken()], [[['carry on', 'pc']], true, 0])
+          await close()
+        },
+        async () => {
+          const { page, choose, click, press, sent, woken, close } = await besideSpotify()
+          await choose('Spotify app')
+          await click(3)
+          is('music that plays here goes to the Spotify app with the next song you click', await sent(), [['play', 'pc']])
+          await until(page, () => window.fake.st.remote)
+          await sleep(800)
+          await page.evaluate(() => { window.fake.st.remote = null; window.fake.emit(); document.dispatchEvent(new Event('visibilitychange')) })
+          await sleep(500) // (the app looks where the music is)
+          await click(5)
+          is('moved back here from Spotify, it stays here', await sent(2), [['play', 'pc'], ['play', 'dev-app']])
+          await until(page, () => window.fake.cur() === 'spotify:track:t5' && document.querySelector('[aria-label="Pause"]'))
+          await press('Pause')
+          await until(page, () => window.fake.st.paused)
+          await press('Play')
+          is('also after a pause', [await playing(page, 4000), (await sent()).length, await woken()], [true, 2, 1])
+          await close()
+        },
+        async () => {
+          const { page, broken, instead, press, click, sent, woken, says, close } = await besideSpotify({ alone: true, paused: true })
+          await broken()
+          await instead()
+          await press('Play')
+          is('with no Spotify app open it says what to do', await says('Open the Spotify app on your computer'))
+          await press('Next')
+          await sleep(8000)
+          is('and the player here does not start by itself', [await sent(0), await woken()], [[], 0])
+          is('and the message goes away again', await page.locator('.toast').count(), 0)
+          // Connected again since, and Spotify still lists the player from before.
+          await page.evaluate(() => { window.own.push('dev-new'); window.player.fire('ready', { device_id: 'dev-new' }) })
+          await click(3)
+          is('nor does the song go to a player this app had before', [await says('Open the Spotify app on your computer'), await sent(0)], [true, []])
           await close()
         },
       ].map((f) => f()))

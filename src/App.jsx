@@ -112,10 +112,10 @@ function Player({ onLogout }) {
   // Notes like "Lost the connection for a moment" go away by themselves; the
   // one that says the app can't play here stays until you've dealt with it.
   useEffect(() => {
-    if (!p.sdkError || p.inAppFailed) return
+    if (!p.sdkError || (p.inAppFailed && set.output === 'app')) return
     const id = setTimeout(p.clearError, 8000)
     return () => clearTimeout(id)
-  }, [p.sdkError, p.inAppFailed])
+  }, [p.sdkError, p.inAppFailed, set.output])
 
   const toggleLike = useCallback(async () => {
     if (!p.track) return
@@ -200,7 +200,7 @@ function Player({ onLogout }) {
           onSave={(order, hidden) => setSet((s) => ({ ...s, barOrder: order, barHidden: hidden }))} />
       )}
       {showSet && <Settings set={set} setSet={setSet} onClose={() => setShowSet(false)} p={p} me={me} onLogout={onLogout} />}
-      {p.sdkError && (set.output === 'app' || !p.sdkError.startsWith('The in-app')) && (
+      {p.sdkError && (set.output === 'app' || !p.sdkError.startsWith("Music can't play inside the app")) && (
         <div className="toast" role="alert">
           <span>{p.sdkError}</span>
           {set.output === 'app' && p.inAppFailed && (

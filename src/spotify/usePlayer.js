@@ -185,6 +185,16 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const sRef = useRef(s)
   sRef.current = s
   const local = Boolean(deviceId && sdkActive)
+  // You chose the Spotify app, so what you play next doesn't go to the player here,
+  // also while that is still the one in use. Unless you moved the music here yourself
+  // since then (from Spotify on your phone, say) and it does work.
+  const movedHereRef = useRef(false)
+  const notHere = () => output !== 'app' && (inAppFailed || !movedHereRef.current)
+  const letGo = () => { wantPlayRef.current = resumeRef.current = false } // no more help for the player here
+  useEffect(() => {
+    movedHereRef.current = false
+    if (output !== 'app' && inAppFailed) letGo()
+  }, [output, inAppFailed])
   // Where the sound of the in-app player is: more exact than its state (clock.js).
   const clockRef = useRef(null)
   const sound = (clockRef.current ||= soundClock())
@@ -283,6 +293,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       sdkStateRef.current = st
       setSdkActive(Boolean(st))
       if (!st) return
+      if (!prev && outputRef.current !== 'app' && !resumeRef.current) movedHereRef.current = true
       lastLocalAt = Date.now()
       const other = Boolean(prev) && sdkUri(prev) !== sdkUri(st)
       if (st.paused) sound.jump(st.position, false)
@@ -632,7 +643,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
       if (id || !isLast(press)) return id
     }
     const cur = sRef.current.device?.id
-    const devices = await sp.getDevices()
+    let devices = await sp.getDevices()
+    if (notHere()) devices = devices.filter((d) => d.id !== deviceRef.current && !pastIdsRef.current.has(d.id))
     if (cur && devices.some((d) => d.id === cur)) return cur
     const mine = deviceRef.current
     const other = devices.find((d) => d.is_active) || devices.find((d) => d.type === 'Computer' && d.id !== mine) || devices.find((d) => d.id !== mine)
@@ -711,7 +723,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
 
   // "Play this": `what` was chosen, `fn` asks Spotify for it. Gives this press back.
   const playNew = async (what, fn) => {
-    const mine = askedRef.current = pickRef.current = {}
+    const mine = askedRef.current = pickRef.current = {}, away = notHere()
     wake(); playAtRef.current = Date.now(); setChosen(what)
     try { await fn(mine) } catch (e) {
       if (!isLast(mine)) return mine
@@ -719,6 +731,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       if (askedRef.current === mine) { askedRef.current = null; if (!wantPlayRef.current) resumeRef.current = false }
       throw e
     }
+    if (away && isLast(mine)) { askedRef.current = null; letGo() }
     // Not if it has played and was paused again since.
     if (askedRef.current === mine) { askedRef.current = null; wantPlay() }
     return mine
@@ -749,6 +762,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
     toggle: () => run(async () => {
       const pl = playerRef.current
       const cur = sRef.current
+      const here = local && !notHere()
       if (!cur.paused) {
         wantPlayRef.current = askedRef.current = resumeRef.current = false
         pickRef.current = null
@@ -758,9 +772,10 @@ export function usePlayer(output, { fallbackContext } = {}) {
       }
       wake()
       // A song you just picked is on its way: that is what will play.
-      if (!local && askedRef.current) return
-      wantPlay()
-      if (local) return pl.resume()
+      if (!here && askedRef.current) return
+      if (notHere()) letGo()
+      else wantPlay()
+      if (here) return pl.resume()
       const press = pickRef.current = {}
       await send(press, async (id) => {
         if (cur.device?.id === id) return sp.play({ deviceId: id })
@@ -775,7 +790,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
         }
       }).catch((e) => { if (isLast(press)) throw e })
     }),
-    next: () => run(() => { wantPlay(); return local ? playerRef.current.nextTrack() : onActive((id) => sp.next(id)) }),
+    next: () => run(() => { if (!notHere()) wantPlay(); return local ? playerRef.current.nextTrack() : onActive((id) => sp.next(id)) }),
     prev: () => run(() => (local ? playerRef.current.previousTrack() : onActive((id) => sp.previous(id)))),
     seek: (ms) => {
       seekAtRef.current = Date.now()
