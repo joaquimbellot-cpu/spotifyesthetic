@@ -206,4 +206,40 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors', errors, [])
     await close()
   },
+
+  // A press on a playlist that is let go outside the bar must not keep the bar dragging.
+  async playlistBarStuckDrag() {
+    const { page, errors, close } = await open({ playing: false, playlists: Array.from({ length: 40 }, (_, i) => 12 + i) })
+    await ready(page)
+    const bar = page.locator('.pls')
+    const scroll = () => bar.evaluate((el) => el.scrollLeft)
+    const box = await bar.boundingBox()
+    await bar.evaluate((el) => { el.scrollLeft = 200 })
+    const at = await scroll()
+    const y = box.y + 20, x = box.x + 120
+    // Press on a playlist, slide down out of the bar and let go there.
+    await page.mouse.move(x, y); await page.mouse.down()
+    for (let i = 1; i <= 10; i++) { await page.mouse.move(x, y + (120 * i) / 10); await sleep(15) }
+    await page.mouse.up()
+    // Back over the bar with no button held.
+    for (let i = 1; i <= 10; i++) { await page.mouse.move(x - (60 * i) / 10, y); await sleep(15) }
+    is('moving over the bar with no button held does not scroll it', await scroll(), at)
+    is('nor leaves it dragging', await bar.evaluate((el) => el.classList.contains('dragging')), false)
+    const pick = await page.evaluate(() => {
+      const bar = document.querySelector('.pls').getBoundingClientRect()
+      const b = [...document.querySelectorAll('.pls button')].find((x) => { const r = x.getBoundingClientRect(); return r.left >= bar.left + 10 && r.right <= bar.right - 10 && !x.classList.contains('on') })
+      const r = b.getBoundingClientRect()
+      return { name: b.innerText.trim(), x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    })
+    await page.mouse.click(pick.x, pick.y); await sleep(150)
+    is('a click after that picks the playlist', await page.locator('.pls button.on').innerText(), pick.name)
+    // A real drag, with the button held, still scrolls the bar.
+    const before = await scroll()
+    await page.mouse.move(x, y); await page.mouse.down()
+    for (let i = 1; i <= 10; i++) { await page.mouse.move(x - (100 * i) / 10, y); await sleep(15) }
+    await page.mouse.up(); await sleep(50)
+    is('a drag with the button held still scrolls the bar', await scroll() > before + 50, true)
+    is('no errors', errors, [])
+    await close()
+  },
 })

@@ -71,6 +71,12 @@ export function PlaylistBar({ shown, selected, onSelect, onEdit, covers }) {
   const onPointerMove = (e) => {
     const d = drag.current
     if (!d) return
+    // The button was let go outside the bar, so no pointerup came here to end the drag.
+    if (!(e.buttons & 1)) {
+      drag.current = null
+      ref.current.classList.remove('dragging')
+      return
+    }
     const dx = e.clientX - d.x
     if (!d.moved && Math.abs(dx) > 5) {
       d.moved = true
