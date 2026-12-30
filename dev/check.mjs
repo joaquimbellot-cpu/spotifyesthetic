@@ -1232,6 +1232,10 @@ const CHECKS = {
     is('a second line at the same moment doesn’t make the words go faster', doubled.filter((_, k) => k % 2).map((l) => gaps(l).map(Math.round)), buildSong(verse).map((l) => gaps(l).map(Math.round)))
     const fast = (at) => buildSong([{ time: 0, text: 'one two three four five', at, end: 200 }, { time: 3000, text: 'six' }])[0]
     is('words that come impossibly fast are timed like ones without a time', [fast([0, 30, 60, 90, 120]), fast([0, 400, 700, 1100, 1300])].map((l) => [l.timed, l.words.at(-1).t > 1000, gaps(l).every((x) => x > 150)]), [[false, true, true], [true, true, true]])
+    // (Only the first of them is right.)
+    const part = buildSong([{ time: 0, text: 'one two three four five six seven', bits: [0, 400, 430, 460, 490, 520, 2400] }, { time: 3000, text: 'eight' }])[0]
+    is('also when it is only a part of the line', [part.words[1].t, part.words[6].t, gaps(part).slice(1).every((x) => x > 250)], [400, 2400, true])
+    is('and quick words with no time to spare stay', buildSong([{ time: 0, text: 'one two three four five', at: [0, 80, 160, 240, 320] }, { time: 550, text: 'six' }])[0].words.map((w) => w.t), [0, 80, 160, 240, 320])
     is('a line of one word has its moment, but the song no word times', [lrc[3].timed, lrc[3].words[0].t], [false, 12000])
     const text = 'I remember all the beautiful things you said', inTime = (ms) => buildSong([{ time: 0, text }, { time: ms, text }, { time: 2 * ms, text }])[0]
     is('a line with little time is sung faster, and is done before the next one', [1500, 2500].map((ms) => inTime(ms).words.at(-1).t), ([a, b]) => a > 900 && a < 1400 && b > a + 300 && b < 2400)

@@ -169,7 +169,7 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
 
       {panel && (
         <LyricStylePanel set={set} setSet={setSet} close={() => setPanel(false)} art={art} style={style} look={look}
-          vibe={vibe && VIBES[vibe]?.label} timed={song.length ? song.filter((l) => l.timed).length >= song.filter((l) => !l.rest).length * 0.9 : null}
+          vibe={vibe && VIBES[vibe]?.label} timed={song.some((l) => !l.rest) ? song.filter((l) => l.timed).length >= song.filter((l) => !l.rest).length * 0.9 : null}
           nudge={nudge} onNudge={song.length ? changeNudge : null} />
       )}
       <Spoken song={song} now={now} wake={wake} />

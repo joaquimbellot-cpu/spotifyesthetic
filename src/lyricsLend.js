@@ -10,7 +10,6 @@ import { sings, sungWords } from './words.js'
 const FAR = 8000 // ms: the same words this far apart are another time they are sung
 const NEAR = 400 // lines that are off by about as much as those around them
 const AROUND = 3 // how many lines before and after are "around"
-const ENOUGH = 0.95 // of the words have their moment: no need to look any further
 // Less steady than this: sung differently. (Measured on 200 songs: from here on 1 word in
 // 10 is half a second off or more, below it 1 in 3, worse than working it out in sung.js.)
 const STEADY = 0.6
@@ -103,7 +102,6 @@ export const careless = (lines) => uneven(inRow(lines)) > CARELESS
 export function* lend(lines, others) {
   const a = inRow(lines), own = a.map((w) => (w.k || lines[w.l].at || lines[w.l].bits ? w.t : null)), odd = uneven(a)
   let have = own
-  const known = () => have.filter((t) => t !== null).length
   const wanted = a.filter((w) => w.k).length
   if (!wanted) return lines
   const offers = []
@@ -120,10 +118,7 @@ export function* lend(lines, others) {
   // fill what those don't know.
   const better = odd > CARELESS && offers.filter((x) => x.more > 0.8 && x.steady > 0.75 && x.odd !== null && x.odd < odd * 0.6).sort((x, y) => x.odd - y.odd)[0]
   if (better) { have = a.map(() => null); offers.unshift(better, { times: own }) }
-  for (const { times } of offers) {
-    if (known() >= a.length * ENOUGH) break
-    fill(lines, a, have, times)
-  }
+  for (const { times } of offers) fill(lines, a, have, times)
   const out = lines.map((l) => ({ ...l }))
   a.forEach((w, i) => { if (have[i] !== null) (out[w.l].bits ||= [])[w.k] = have[i] - w.by })
   a.forEach((w) => { const { bits } = out[w.l]; if (bits) { delete out[w.l].at; bits[w.k] ??= null } })

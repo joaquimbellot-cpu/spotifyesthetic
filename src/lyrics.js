@@ -1,6 +1,6 @@
 // Synced lyrics from LRCLIB (https://lrclib.net), a free community database.
 // Many songs also have the moment every single word is sung ("word timing").
-import { PACKED, rushed, sungWords } from './words.js'
+import { PACKED, singable, sungWords } from './words.js'
 import { choose, forget, plain } from './lyricsPick.js'
 import { careless, lend } from './lyricsLend.js'
 import { putAway, takeOut } from './lyricsShelf.js'
@@ -98,31 +98,30 @@ export function wordTimes(text, pieces, shown = text.split(/\s+/).filter(Boolean
 
 // The word file as lyrics lines: { time, text, at } where `at` says when each
 // word starts, counted from the start of the line, and `bits` the same for the
-// words of sungWords() where those differ. Neither for a line whose words come
-// impossibly fast. LRCLIB's word file is made separately from the plain synced
-// lyrics (its own lines, its own times), so here it is used whole. (lend() then
-// only borrows the rhythm of the words. It leaves `bits` for every line, with
-// null for the words that nobody knows.) null if it isn't good enough.
+// words of sungWords() where those differ (null in them: not known). LRCLIB's
+// word file is made separately from the plain synced lyrics (its own lines, its
+// own times), so here it is used whole; lend() then only borrows the rhythm of
+// the words, and leaves just `bits`. null if the file isn't good enough.
 const GAP = 5000
 export function wordLines(file) {
   const sung = file?.filter((l) => plain(l.text))
   if (!sung?.length) return null
   const lines = []
   let timed = 0
+  let over = null // when the line before is over
   sung.sort((a, b) => a.start_ms - b.start_ms).forEach((l, i) => {
-    const text = l.text.trim(), next = sung[i + 1]?.start_ms ?? Infinity
-    let at = wordTimes(text, l.words), end = Number.isFinite(l.end_ms) ? l.end_ms : null
+    const text = l.text.trim(), next = (sung[i + 1]?.start_ms ?? Infinity) - l.start_ms
+    const from0 = (times) => times && singable(times.map((x) => Math.max(0, x - l.start_ms)), next)
+    const at = from0(wordTimes(text, l.words)), ws = at && sungWords(text)
     if (at) timed++
-    // (Then the line doesn't end when they do either, but after about as long as it takes.)
-    if (at && rushed(at, next - l.start_ms)) { end = Math.max(end, Math.min(next, l.start_ms + at.length * 300)); at = null }
-    const from0 = (x) => Math.max(0, x - l.start_ms)
-    const ws = at && sungWords(text)
-    const prev = lines.at(-1)
     // Nobody sings for a while: show the ♪ instead of an old line.
-    if (prev?.end && l.start_ms - prev.end > GAP) lines.push({ time: prev.end + 600, text: '' })
-    lines.push({ time: l.start_ms, text, end, at: at && at.map(from0), ...(at && ws.some((w, k) => w.tok !== k) ? { bits: wordTimes(text, l.words, ws.map((w) => w.text))?.map(from0) } : null) })
+    if (over && l.start_ms - over > GAP) lines.push({ time: over + 600, text: '' })
+    let end = over = Number.isFinite(l.end_ms) ? l.end_ms : null
+    // Without a time for the last words the line's end says nothing either.
+    if (at?.at(-1) === null) { const k = at.findLastIndex((x) => x !== null); end = null; over = Math.max(over, l.start_ms + at[k] + (at.length - k) * 300) }
+    lines.push({ time: l.start_ms, text, end, at, ...(at && ws.some((w, k) => w.tok !== k) ? { bits: from0(wordTimes(text, l.words, ws.map((w) => w.text))) } : null) })
   })
-  if (lines.at(-1).end) lines.push({ time: lines.at(-1).end + 600, text: '' })
+  if (over) lines.push({ time: over + 600, text: '' })
   return timed >= sung.length * 0.5 ? lines : null
 }
 

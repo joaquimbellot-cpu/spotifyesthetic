@@ -27,9 +27,10 @@ export default ({ open, sleep, is, until }) => {
       is('and far too big ones are left alone', [
         parseLrc(many('[00:01.00] a\n', 1e5)).length, parseLrc(many('[00:01.00] a\n', 2500)).length, parseLrc(`[00:01.00] ${many('la ', 500)}`).length, parseLrc(`${many('[00:01.00]', 100)} ${many('la ', 300)}`).length, parseLrc(many('[00:01.00] a line of a long song\n', 1000)).length,
         readLyricsfile(many('- text: a\n', 1e5)), readLyricsfile(`lines:\n${many('- text: a\n  start_ms: 1\n', 2500)}`)], [0, 0, 0, 0, 1000, null, null])
-      const loud = (n, word) => ({ id: n, duration: 200, syncedLyrics: Array.from({ length: 50 }, (_, k) => `[00:${10 + k}.00]${many('a ', 450)}${n}`).join('\n'), hasWordSync: word, lyricsfile: word ? `lines:\n${Array.from({ length: 50 }, (_, k) => `- text: "${many('a ', 450)}${n}"\n  start_ms: ${10000 + k * 1000}\n  words:\n${many(`  - text: "a "\n    start_ms: ${10000 + k * 1000}\n`, 450)}  - text: "${n}"\n    start_ms: ${10500 + k * 1000}\n`).join('')}` : null })
-      const huge = [loud(1), loud(2, true)]
-      is('nor two with more words than any song', [huge[1].lyricsfile.length < 2e6, (() => { const a = performance.now(); pickLyrics(huge[0], [huge[1]], 200); return performance.now() - a < 1000 })()], [true, true])
+      const shout = `${many('a ', 260)}b`, loud = (id, duration, word) => ({ id, duration, syncedLyrics: Array.from({ length: 50 }, (_, k) => `[00:${10 + k}.00]${shout}`).join('\n'), hasWordSync: word, lyricsfile: word ? `lines:\n${Array.from({ length: 50 }, (_, k) => `- text: "${shout}"\n  start_ms: ${10000 + k * 1000}\n  words:\n${many(`  - text: "a "\n    start_ms: ${10000 + k * 1000}\n`, 260)}  - text: "b"\n    start_ms: ${10500 + k * 1000}\n`).join('')}` : null })
+      const own = loud(1, 200), huge = loud(2, 230, true), began = performance.now()
+      pickLyrics(own, [huge], 200)
+      is('nor two with more words than any song', [readLyricsfile(huge.lyricsfile)?.length, performance.now() - began < 700], [50, true])
       is('nor does a long shout', [quick(() => isFiller(`${many('a', 40)}rgh`)), quick(() => isFiller(`${many('oh', 60)}s`)), isFiller(`${many('a', 18)}rgh`), isFiller(many('yeah', 9)), isFiller('ohhhhooo'), isFiller('mmmm'), isFiller('money'), isFiller('')], [true, true, false, true, true, true, false, false])
       is('tags inside a line are not sung', parseLrc('[ar: x]\n[00:01.00] <00:01.00> Hello <00:01.50> there<00:02.00>\n[00:05.00][00:09.50]I <3 [x[y] you\n[00:03.00]'), [
         { time: 1000, text: 'Hello there' }, { time: 3000, text: '' }, { time: 5000, text: 'I <3 you' }, { time: 9500, text: 'I <3 you' }])
@@ -63,12 +64,14 @@ export default ({ open, sleep, is, until }) => {
       is('words that come impossibly fast are not used, a careful file’s are', [words(from(entry(2, 200, (k) => 11000 + k * 4000, rattle))).every(none), words(from(entry(2, 200, (k) => 11000 + k * 4000, rattle), entry(3, 201.5, (k) => 12000 + k * 4000, (j) => beat[j])))], [true, right])
       is('also when only one line does', words(from(entry(2, 200, (k) => 11000 + k * 4000, (j, k) => (k === 3 ? rattle(j) : beat[j])))).map(none), right.map((_, k) => k === 3))
       is('a word after the next line has begun would never be seen, so it is not borrowed', words(from(entry(2, 230, (k) => 31000 + k * 4000, (j, k) => (k === 5 && j > 3 ? 4300 + j : beat[j]))))[5].map((x) => x === null), [false, false, false, false, true, true, true])
+      is('nor one after a pause has', words(pickLyrics({ ...own, syncedLyrics: own.syncedLyrics.replace('\n[00:14', '\n[00:12.00]\n[00:14') }, [entry(2, 230, (k) => 31000 + k * 4000, (j) => beat[j] * 1.5)], 200))[0].map((x) => x === null), [false, false, false, true, true])
       const some = from(entry(2, 230, (k) => 31000 + k * 4000, (j) => beat[j], say.map((l, k) => (k === 2 ? 'nobody was home tonight' : l))))
       is('a word that isn’t in it stays open, the ones around it don’t', words(some)[2].map((x) => x === null), (x) => x[1] && x.length === 4)
       // Lines sung again that go all over the place: the more even one is right.
       const verse = Array.from({ length: 12 }, (_, k) => say[k % 3])
       const wild = entry(3, 200, (k) => 10000 + k * 4000, (j, k) => Math.round(beat[j] * [1, 0.4, 1.5, 0.6][Math.floor(k / 3)]), verse), even = entry(4, 230, (k) => 31000 + k * 4000, (j) => beat[j], verse)
       is('careless word times make way for careful ones', words(pickLyrics(wild, [even], 200)).slice(0, 12), verse.map((l) => beat.slice(0, l.split(' ').length)))
+      is('not for ones of another recording', words(pickLyrics(wild, [entry(4, 230, (k) => 31000 + k * 4000 + (k % 4 === 3 ? 2000 : 0), (j) => beat[j], verse)], 200))[4], beat.slice(0, 6).map((x) => Math.round(x * 0.4)))
       is('but only then', [pickLyrics(even, [wild], 230), pickLyrics(wild, [], 200)].map((r) => r.lines.filter((l) => l.text)[4].at || r.lines.filter((l) => l.text)[4].bits), [beat.slice(0, 6), beat.slice(0, 6).map((x) => Math.round(x * 0.4))])
     },
 

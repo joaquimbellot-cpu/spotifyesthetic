@@ -32,13 +32,22 @@ export function syllables(text) {
   return { syl: rest ? Math.max(1, count(rest.replace(/([^aeiouy])e(s|d)?$/, '$1'), VOWELS)) : 0, len: rest.length, wide }
 }
 
-// Word times nobody can sing: under a tenth of a second for each word, with time to
-// spare before the next line (`room`, ms from the start of this one). In some people's
-// files a whole line rattles by like that. Another file of the same song, or working the
-// words out (sung.js), was closer for 9 in 10 of those lines.
-export function rushed(times, room) {
-  const n = times.length - 1, took = times[n] - times[0]
-  return n > 2 && took > 0 && took < n * 100 && room > took * 1.8
+// The moments of a line's words (ms) without those that nobody can sing (null): in some
+// people's files a whole line, or four or more words of it, rattle by in no time, with
+// time to spare before what comes next (`next`: when the next line starts). Compared
+// with other files of the same songs, working those words out (sung.js) is closer for 3
+// lines in 4. Less extreme ones can just as well be right.
+export function singable(times, next) {
+  const out = [...times], n = times.length
+  for (let i = 0; i < n - 3; i++) {
+    for (let j = n - 1; j > i + 2; j--) {
+      const took = times[j] - times[i], least = j - i === n - 1 ? 100 : 70 // ms for a word
+      if (took <= 0 || took >= least * (j - i) || (times[j + 1] ?? next) - times[i] < took * 1.8) continue
+      out.fill(null, i + 1, j + 1)
+      i = j
+    }
+  }
+  return out
 }
 
 let cutter

@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react'
 import { isSmall } from './strong.js'
 import { useWindowShown } from './util.js'
-import { isRtl, rushed, sings, sungWords, syllables } from './words.js'
+import { isRtl, singable, sings, sungWords, syllables } from './words.js'
 
 // Just before it is sung. In a study of lyrics people stopped feeling them as in
 // time at 0.3 s early and 0.2 s late (Lizé Masclef e.a., ISMIR 2021).
@@ -86,14 +86,19 @@ export function buildSong(lines) {
   })
   const pace = paceOf(all)
   return all.map(({ l, text, ws, next, size, at }) => {
-    let none = !at || at.every((x) => x === null)
-    const times = () => spread(size, none ? ws.map(() => null) : at, l.time, none ? null : l.end, next, pace)
-    let t = times()
-    if (!none && rushed(t, next - l.time)) { none = true; t = times() }
-    const words = ws.map((w, k) => ({ text: w.text, glue: w.glue, t: t[k], d: Math.min(1400, Math.max(90, (t[k + 1] ?? (!none && l.end > t[k] ? l.end : t[k] + size[k] * pace)) - t[k])) }))
+    let known = at || ws.map(() => null), end = known.some((x) => x !== null) ? l.end : null
+    let t = spread(size, known, l.time, end, next, pace)
+    // (Words borrowed from lines that are broken off somewhere else can still be too fast.)
+    const ok = singable(t, next)
+    if (at && ok.includes(null)) {
+      known = known.map((x, k) => (ok[k] === null ? null : x))
+      if (ok.at(-1) === null) end = null
+      t = spread(size, known, l.time, end, next, pace)
+    }
+    const words = ws.map((w, k) => ({ text: w.text, glue: w.glue, t: t[k], d: Math.min(1400, Math.max(90, (t[k + 1] ?? (end > t[k] ? end : t[k] + size[k] * pace)) - t[k])) }))
     const show = ws.length && next > l.time ? Math.min(l.time, Math.max(l.time - EARLY, over + 200)) : l.time
     over = words.at(-1)?.t ?? l.time
-    const line = { time: l.time, show, text, words, from, rest: !words.length, timed: !none && new Set(at.filter((x) => x !== null)).size >= ws.length * 0.6, rtl: isRtl(text) }
+    const line = { time: l.time, show, text, words, from, rest: !words.length, timed: ws.length > 0 && new Set(known.filter((x) => x !== null)).size >= ws.length * 0.6, rtl: isRtl(text) }
     from += words.length
     return line
   })
