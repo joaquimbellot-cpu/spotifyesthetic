@@ -17,7 +17,7 @@ import { useTopbar } from './topbar.js'
 import { LYRIC_DEFAULTS } from './lyricStyles.js'
 
 const DEFAULTS = {
-  mode: 'aes', clockSong: true, clock: '#5b9bff', glow: true, lyrics: true, video: true, videoOffset: 0, videoSharp: false,
+  mode: 'aes', clockSong: true, clock: '#5b9bff', glow: true, ring: 'warm', lyrics: true, video: true, videoOffset: 0, videoSharp: false,
   editStyle: false, vibe: true, lyricsDelay: 0, focusClock: true, output: 'app', playlist: null,
   barOrder: null, barHidden: [], songs: true, songsShrink: true, bigArt: false,
   ...LYRIC_DEFAULTS,

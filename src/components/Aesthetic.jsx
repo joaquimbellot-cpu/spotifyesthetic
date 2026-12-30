@@ -103,6 +103,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
           </div>
         </div>
       </main>
+      {set.ring !== 'off' && <div className={`ringlight ${set.ring}`} style={glow} aria-hidden="true" />}
     </>
   )
 }

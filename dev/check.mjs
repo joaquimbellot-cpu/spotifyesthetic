@@ -376,6 +376,29 @@ const CHECKS = {
     await idle.close()
   },
   // Aesthetic mode's background: colour everywhere, also with a black cover.
+  // The ring of light around Aesthetic mode, and its setting.
+  async ring() {
+    const { page, close, errors } = await open({ settings: { video: false } })
+    await ready(page)
+    const ring = page.locator('.ringlight'), pick = async (name) => { await page.evaluate(() => [...document.querySelectorAll('.tool')].at(-1).click()); await page.locator('.dlg').getByRole('button', { name, exact: true }).click(); await page.getByRole('button', { name: 'Done' }).click() }
+    const line = () => ring.evaluate((x) => getComputedStyle(x).boxShadow)
+    is('ring: there from the start, also with older settings', await ring.count(), 1)
+    is('ring: goes around the whole screen and lets clicks through', await ring.evaluate((x) => { const r = x.getBoundingClientRect(); return [r.x, r.y, r.width === innerWidth, r.height === innerHeight, getComputedStyle(x).pointerEvents] }), [0, 0, true, true, 'none'])
+    const white = await line()
+    await pick("Song's colour"); await sleep(1000)
+    is('ring: takes the song’s colour', (await line()) !== white)
+    await pick('Off')
+    is('ring: can be turned off', await ring.count(), 0)
+    await page.reload(); await ready(page)
+    is('ring: and stays off', await ring.count(), 0)
+    await pick('White')
+    is('ring: and back on', await ring.count(), 1)
+    await page.keyboard.press('f'); await sleep(300)
+    is('ring: not in Focus mode', await ring.count(), 0)
+    is('ring: no errors', errors, [])
+    await close()
+  },
+
   async colours() {
     // A cover of one colour, with a mark of another one in the middle.
     const cover = (all, mark) => { const d = new Uint8ClampedArray(N * N * 4); for (let i = 0; i < N * N; i++) d.set([...(mark && Math.hypot((i % N) - N / 2, Math.floor(i / N) - N / 2) < 1.5 ? mark : all), 255], i * 4); return d }
