@@ -272,7 +272,7 @@ const CHECKS = {
     is('scrolled away from the playing song: the list stays where you were', [await place(), (await seen()).length], [at, 7])
     is('and only what you see moves', await page.evaluate(() => document.querySelector('.queue .list').getAnimations({ subtree: true }).filter((a) => a.animationName === 'drift').length), 7)
     // The keyboard.
-    do await page.keyboard.press('Tab'); while (!(await page.evaluate(() => document.activeElement.closest('.queue'))))
+    for (let k = 0; k < 60; k++) { await page.keyboard.press('Tab'); if (await page.evaluate(() => document.activeElement.closest('.queue'))) break }
     is('Tab brings the list back too', await big())
     await page.evaluate(() => document.activeElement.blur())
     // Gone, and back.
