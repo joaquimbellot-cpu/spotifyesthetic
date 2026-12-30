@@ -441,7 +441,7 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     const whole = ['run', 0.3]
 
     await some()
-    await sleep(300)
+    await sleep(2500) // (the song and the lists arrive, each of which draws the screen again)
     await page.evaluate(() => { window.titled = 0 })
     await sleep(700)
     is('a timer that is stopped is left alone', await page.evaluate(() => window.titled), 0)
