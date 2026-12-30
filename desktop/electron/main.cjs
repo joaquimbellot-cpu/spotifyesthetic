@@ -210,7 +210,10 @@ function createWindow() {
   let crashes = []
   win.webContents.on('render-process-gone', (_e, d) => {
     console.error('Player page stopped:', d.reason)
-    if (d.reason === 'clean-exit' || !origin) return
+    if (d.reason === 'clean-exit') return
+    // The page is not playing any more, whether it is loaded again or not.
+    topbar.reset()
+    if (!origin) return
     crashes = crashes.filter((t) => Date.now() - t < 60000).concat(Date.now())
     if (crashes.length <= 3) setTimeout(() => { if (win && !win.isDestroyed()) win.loadURL(origin) }, 800)
   })

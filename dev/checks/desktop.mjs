@@ -328,4 +328,48 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     disk = new Map([['port.json', '{"port":27173}']])
     is('desktop app: a port saved by an older version is still the one used', await run([], [27173], []), [27173, 5173, 27173])
   },
+  // When the player page crashes for good, the top bar and tray must stop showing
+  // its last song as playing. A clean exit is not a crash and keeps the state.
+  desktopCrashClearsTopbar: async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-crash-'))
+    const tfile = fileURLToPath(new URL('../../desktop/electron/topbar.cjs', import.meta.url))
+    let report
+    const env = { XDG_CONFIG_HOME: path.join(home, 'config'), XDG_CACHE_HOME: path.join(home, 'cache') }
+    const topbar = { exports: {} }
+    const topbarFakes = {
+      electron: { app: {}, ipcMain: { on: (channel, fn) => { if (channel === 'topbar:state') report = fn }, handle() {} }, net: {}, Notification: {} },
+      'node:fs': fs, 'node:path': path, 'node:os': os, 'node:crypto': crypto, 'node:child_process': { execFile },
+    }
+    new Function('require', 'module', '__dirname', 'process', 'console', readFileSync(tfile, 'utf8'))(
+      (id) => topbarFakes[id], topbar, path.dirname(tfile), { platform: 'linux', env }, console)
+    const wins = []
+    let crash, loaded
+    const ready = new Promise((r) => { loaded = r })
+    class BrowserWindow {
+      webContents = {
+        getUserAgent: () => '', setUserAgent() {}, setWindowOpenHandler() {}, send() {},
+        on: (event, fn) => { if (event === 'render-process-gone') crash = fn },
+      }
+      constructor() { wins.push(this) }
+      on() {}
+      isDestroyed() { return false }
+      loadURL(url) { if (url.startsWith('http:')) loaded(); return Promise.resolve() }
+    }
+    const electron = {
+      app: { commandLine: { appendSwitch() {} }, requestSingleInstanceLock: () => true, on() {}, quit() {}, getPath: () => '', whenReady: () => Promise.resolve() },
+      BrowserWindow, Menu: { setApplicationMenu() {}, buildFromTemplate() {} }, nativeImage: { createFromPath() {} },
+    }
+    launch(new Map(), [], { electron, './topbar.cjs': topbar.exports })
+    await ready
+    report({ sender: wins[0].webContents }, { loggedIn: true, paused: false, position: 1000, track: { name: 'Song', image: '', duration: 200000 } })
+    const playing = topbar.exports.snapshot()
+    const counts = []
+    for (let i = 0; i < 4; i++) { crash({}, { reason: 'crashed' }); counts.push(topbar.exports.snapshot().loggedIn) }
+    is('desktop app: a song that is playing shows in the top bar', [playing.loggedIn, playing.paused], [true, false])
+    is('desktop app: after the page crashes for good, the top bar shows nothing playing', counts, [false, false, false, false])
+    report({ sender: wins[0].webContents }, { loggedIn: true, paused: true, position: 0, track: { name: 'Song', image: '', duration: 200000 } })
+    crash({}, { reason: 'clean-exit' })
+    is('desktop app: a clean exit of the page keeps the state', topbar.exports.snapshot().loggedIn, true)
+    fs.rmSync(home, { recursive: true, force: true })
+  },
 })
