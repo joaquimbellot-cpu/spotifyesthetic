@@ -268,4 +268,149 @@ export default ({ open, sleep, is, until, ready }) => ({
     is('no errors with two tabs', errors, [])
     await close()
   },
+  // The next start shows the playlists and songs of last time while Spotify is asked.
+  async nextStart() {
+    const { page, errors, close } = await open({ settings: { playlist: 'p1' } })
+    // On the next loads: requests whose path has `hold` in it wait for letGo(), and
+    // `change` runs in the pretend Spotify. Everything the song list shows is noted.
+    await page.addInitScript(() => {
+      const { hold, change } = JSON.parse(sessionStorage.getItem('next') || '{}'), f = window.fetch
+      const go = new Promise((r) => { window.letGo = r })
+      window.fetch = async (...a) => { if (hold && String(a[0]).includes(hold)) await go; return f(...a) }
+      if (change) new Function(change)()
+      window.seen = []
+      new MutationObserver(() => {
+        const l = document.querySelector('.list'), now = l && (l.innerText.includes('Loading') ? 'Loading' : l.querySelectorAll('.row').length)
+        if (now !== null && now !== window.seen.at(-1)) window.seen.push(now)
+      }).observe(document, { childList: true, subtree: true })
+    })
+    const kept = () => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('kept-songs')); return [JSON.parse(localStorage.getItem('kept-playlists'))?.length, s?.id, s?.version, s?.songs.length] })
+    const saved = (...want) => until(page, (w) => { const s = JSON.parse(localStorage.getItem('kept-songs')); return s && w.every(([k, v]) => (k === 'n' ? s.songs.length : s[k]) === v) }, want, 4000)
+    const again = async (next = {}) => { await page.evaluate((x) => sessionStorage.setItem('next', JSON.stringify(x)), next); await page.reload() }
+    const rows = (n) => until(page, (n) => document.querySelectorAll('.list .row').length === n, n, 4000)
+    const asked = () => page.evaluate(() => window.fake.calls.filter((c) => /\/items$|^\/me\/tracks$/.test(c.path)).length)
+    const seen = () => page.evaluate(() => window.seen)
+
+    await ready(page); await saved(['id', 'p1'], ['n', 60])
+    // Looking into another playlist doesn't change which one is open.
+    await page.keyboard.press('l'); await page.getByLabel('Open Gym').click()
+    await until(page, () => document.querySelectorAll('.songs .song').length === 30); await sleep(1300)
+    is('the playlists and the songs of the open one are kept', await kept(), [8, 'p1', 's1', 60])
+
+    await again({ hold: '/me/playlists' })
+    is('the next start shows them before Spotify has answered', [await rows(60), await page.locator('.pls button').count(), await page.locator('.pls button.on').innerText()], [true, 9, 'Morning coffee'])
+    await page.evaluate(() => window.letGo()); await sleep(400)
+    is('without “Loading songs…” or asking for the songs again', [(await seen()).includes('Loading'), await asked()], [false, 0])
+
+    await again({ hold: '/items', change: "Object.assign(window.fake.playlists[1], { snapshot_id: 'new', n: 80, first: 100 })" })
+    await rows(60); await sleep(500)
+    is('a playlist that changed shows the old songs until the new ones are there', await page.locator('.list .row').count(), 60)
+    await page.evaluate(() => window.letGo())
+    is('and then all of the new ones at once', [await rows(80), (await seen()).slice(-2)], [true, [60, 80]])
+    is('which are kept from then on', await saved(['version', 'new'], ['n', 80]))
+
+    await again({ change: "Object.assign(window.fake.playlists[1], { snapshot_id: 'newer' }); window.fake.respond = (u) => (/p1.items/.test(u.pathname) ? new Response('{}', { status: 403 }) : undefined)" })
+    is('songs Spotify no longer shares go away', await until(page, () => document.querySelector('.blocked'), null, 4000))
+    await sleep(200)
+    is('and are not kept', await page.evaluate(() => localStorage.getItem('kept-songs')), null)
+    await again({ change: 'window.fake.playlists.splice(1, 1)' })
+    is('a playlist you deleted makes way for the first one', [await rows(12), await page.locator('.pls button.on').innerText()], [true, 'Late night drive'])
+    await saved(['id', 'p0'])
+
+    const odd = []
+    for (const bad of ['{"id":"p0","version":"s0","songs":[{"uri":"x"}]}', '{"id":"p0","songs":7}', '[', 'null']) {
+      await page.evaluate((bad) => { localStorage.setItem('kept-songs', bad); localStorage.setItem('kept-playlists', bad) }, bad)
+      await again(); odd.push(await rows(12))
+    }
+    is('kept data that makes no sense does no harm', odd, [true, true, true, true])
+    is('no errors at the next start', errors, [])
+    await close()
+  },
+  // The same for Liked Songs, which have no version: their first page tells.
+  async nextStartLiked() {
+    const { page, errors, close } = await open({ liked: 130, settings: { playlist: 'liked' } })
+    await page.addInitScript(() => {
+      const f = window.fetch
+      window.loading = 0
+      window.fetch = async (...a) => { if (sessionStorage.hold && String(a[0]).includes('/me/tracks')) await new Promise((r) => { window.letGo = r }); return f(...a) }
+      new MutationObserver(() => { if (document.querySelector('.list')?.innerText.includes('Loading')) window.loading++ }).observe(document, { childList: true, subtree: true })
+    })
+    const rows = (n) => until(page, (n) => document.querySelectorAll('.list .row').length === n, n, 4000)
+    await ready(page); await rows(130)
+    await until(page, () => localStorage.getItem('kept-songs'), null, 4000)
+    await page.evaluate(() => { sessionStorage.hold = '1' })
+    await page.reload()
+    is('Liked Songs are there before Spotify has answered', [await rows(130), await page.evaluate(() => window.loading)], [true, 0])
+    await page.evaluate(() => { delete sessionStorage.hold; window.letGo() }); await sleep(300)
+    is('and only their first page is asked for', await page.evaluate(() => window.fake.calls.filter((c) => c.path === '/me/tracks').length), 1)
+    // From Aesthetic to Focus and back.
+    await page.evaluate(() => { sessionStorage.hold = '1' })
+    await page.keyboard.press('f'); const focus = await page.locator('#foc .list .row').count()
+    await page.keyboard.press('f'); const back = await page.locator('#aes .list .row').count()
+    is('nor do they load again when you change screens', [focus, back, await page.evaluate(() => window.loading)], [130, 130, 0])
+    await page.keyboard.press('l'); await page.getByLabel('Open Liked Songs').click()
+    is('or open them in the library', await page.locator('.songs .song').count(), 130)
+    is('no errors with kept Liked Songs', errors, [])
+    await close()
+  },
+  // What is kept belongs to one login, and must never get in the way of the login itself.
+  async keptLogin() {
+    const { page, url, errors, close } = await open()
+    const kept = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('kept-')))
+    const wait = () => until(page, () => localStorage.getItem('kept-songs') && localStorage.getItem('kept-playlists'), null, 5000)
+    await page.addInitScript(() => {
+      if (sessionStorage.refuse) window.fake.respond = (u) => (u.hostname === 'accounts.spotify.com' ? new Response('{"error":"invalid_grant"}', { status: 400 }) : undefined)
+    })
+    await ready(page); await wait()
+    await page.getByRole('button', { name: 'Style', exact: true }).click()
+    // Another playlist is still on its way when you log out.
+    await page.evaluate(() => [...document.querySelectorAll('.pls button')].find((b) => b.textContent === 'Gym').click())
+    await page.getByRole('button', { name: 'Log out' }).click()
+    await sleep(1500)
+    is('logging out leaves nothing of your playlists behind', await kept(), [])
+    const token = (expires_at) => page.evaluate((expires_at) => localStorage.setItem('sp-token', JSON.stringify({ access_token: 'x', refresh_token: 'r', expires_at })), expires_at)
+    await token(Date.now() + 3600e3)
+    await page.reload(); await ready(page); await wait()
+    await page.evaluate(() => { sessionStorage.refuse = '1' }); await token(0)
+    await page.reload(); await until(page, () => document.querySelector('.login'))
+    is('nor does a login that Spotify refuses', await kept(), [])
+    // Someone else logs in here, without a logout before.
+    await page.evaluate(() => {
+      delete sessionStorage.refuse
+      sessionStorage.setItem('sp-state', 'x'); sessionStorage.setItem('sp-verifier', 'v')
+      localStorage.setItem('kept-playlists', JSON.stringify([{ id: 'theirs', uri: 'x', name: 'Not yours' }]))
+    })
+    await page.addInitScript(() => new MutationObserver(() => { if (document.querySelector('.pls')?.textContent.includes('Not yours')) window.wrong = true }).observe(document, { childList: true, subtree: true }))
+    await page.goto(`${url}/callback?code=c&state=x`); await ready(page)
+    is('a new login starts without what the last one had', await page.evaluate(() => Boolean(window.wrong)), false)
+    // No room left: the login is still saved, and nothing breaks.
+    await wait()
+    await page.evaluate(() => {
+      for (const k of ['kept-songs', 'kept-playlists']) localStorage.removeItem(k)
+      let s = 'x'.repeat(1 << 22), n = 0
+      while (s.length > 500) { try { localStorage.setItem(`full${n++}`, s) } catch { s = s.slice(s.length >> 1) } }
+    })
+    await token(0)
+    await page.reload(); await ready(page); await sleep(1500)
+    is('with the storage full the login still renews, and nothing is kept', [await page.evaluate(() => JSON.parse(localStorage.getItem('sp-token')).access_token.startsWith('fake-')), await kept()], [true, []])
+    is('no errors around the login', errors.filter((e) => !/Not logged in/.test(e)), [])
+    await close()
+  },
+  // A long list from last time doesn't hold up the song and the player.
+  async nextStartLong() {
+    const { page, errors, close } = await open({ settings: { playlist: 'p2' } })
+    const rows = () => page.locator('.list .row').count()
+    await page.addInitScript(() => {
+      window.most = 0
+      new MutationObserver(() => { if (!window.fake.st.listed && !document.querySelector('.card:not(.empty)')) window.most = Math.max(window.most, document.querySelectorAll('.list .row').length) }).observe(document, { childList: true, subtree: true })
+    })
+    await ready(page); await until(page, () => localStorage.getItem('kept-songs'), null, 8000)
+    await page.reload(); await ready(page)
+    is('only the first songs are drawn before the player is there', await page.evaluate(() => window.most), (n) => n > 10 && n < 60)
+    is('then the whole list follows', await until(page, () => document.querySelectorAll('.list .row').length === 500, null, 4000))
+    await page.keyboard.press('f')
+    is('which is there at once on another screen', await rows(), 500)
+    is('no errors with a long list', errors, [])
+    await close()
+  },
 })

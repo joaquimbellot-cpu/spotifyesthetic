@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getToken, handleCallback, isLoggedIn, logout } from './spotify/auth.js'
-import { getLiked, getMe, getMyPlaylists, isSaved, save, unsave } from './spotify/api.js'
+import { forgetLists, getLiked, getMe, getMyPlaylists, isSaved, recallLists, save, unsave } from './spotify/api.js'
+import { keepPlaylists, keptPlaylists } from './kept.js'
 import { IN_APP_FAILED, usePlayer } from './spotify/usePlayer.js'
 import { songsAround, useAccent, useLoad, useStored, useWindowShown } from './util.js'
 import { Login } from './components/Login.jsx'
@@ -38,12 +39,16 @@ export default function App() {
 
   useEffect(() => {
     handleCallback()
-      .then(async () => {
+      .then(async (fresh) => {
+        const token = getToken().catch(() => {})
+        // What was on screen last time, unless you logged in anew: that may be another account.
+        if (fresh) forgetLists()
+        else recallLists()
         // A refresh that fails only because the network isn't up yet keeps you
         // logged in: the player retries by itself once it is. A login server
         // that says nothing must not leave the window empty either: after a
         // second the player shows, and its requests wait for that same answer.
-        await Promise.race([getToken().catch(() => {}), new Promise((r) => setTimeout(r, 1000))])
+        await Promise.race([token, new Promise((r) => setTimeout(r, 1000))])
         setAuthed(isLoggedIn())
       })
       .catch((e) => setError(e.message))
@@ -51,7 +56,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    const out = () => setAuthed(false)
+    const out = () => { forgetLists(); setAuthed(false) }
     window.addEventListener('sp-logout', out)
     return () => window.removeEventListener('sp-logout', out)
   }, [])
@@ -65,7 +70,7 @@ function Player({ onLogout }) {
   const [set, setSet] = useStored('player-settings', DEFAULTS, TIMING)
   const [me, setMe] = useState(null)
   const [denied, setDenied] = useState(false) // you can log in, but the Spotify app doesn't list you
-  const [playlists, setPlaylists] = useState(NONE)
+  const [playlists, setPlaylists] = useState(() => keptPlaylists() || NONE)
   // What the bar can hold: your Liked Songs and your playlists. Liking a song
   // changes `likes`, which makes an open Liked Songs list look again.
   const [likes, setLikes] = useState(0)
@@ -108,8 +113,9 @@ function Player({ onLogout }) {
     }
   })
   useLoad(async (live) => {
-    const pls = await getMyPlaylists()
+    const all = await getMyPlaylists()
     if (!live()) return
+    const pls = keepPlaylists(all)
     setPlaylists(pls)
     setSet((s) => (s.playlist && (s.playlist === LIKED.id || pls.some((x) => x.id === s.playlist)) ? s : { ...s, playlist: barPlaylists(pls, s.barOrder, s.barHidden)[0]?.id || pls[0]?.id || null }))
   })

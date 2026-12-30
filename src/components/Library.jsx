@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { getAlbumTracks, getLiked, getPlaylistTracks, search } from '../spotify/api.js'
+import { getAlbumTracks, getLiked, getPlaylistTracks, knownSongs, search } from '../spotify/api.js'
 import { Icon } from './Icons.jsx'
 import { AddButton } from './UpNext.jsx'
 import { fmt, pickImage, songsAround } from '../util.js'
@@ -171,10 +171,12 @@ function Detail({ view, p, me, playCtx, addRecent, up }) {
 
   useEffect(() => {
     let live = true
-    setTracks(null); setBlocked(false); setFilter('')
-    const onPart = (t) => live && setTracks(t)
+    // Liked Songs are asked for each time: the ones known already show meanwhile.
+    const old = kind === 'liked' ? knownSongs('liked') : null
+    setTracks(old); setBlocked(false); setFilter('')
+    const onPart = (t) => live && !old?.length && setTracks(t)
     const load = kind === 'liked' ? getLiked({ onPart }) : kind === 'album' ? getAlbumTracks(item.id) : getPlaylistTracks(item.id, { version: item.snapshot_id, onPart })
-    load.then((t) => live && setTracks(t)).catch(() => { if (live) { setTracks([]); setBlocked(true) } })
+    load.then((t) => live && setTracks(t)).catch(() => { if (live && !old?.length) { setTracks([]); setBlocked(true) } })
     return () => { live = false }
   }, [kind, item.id])
 

@@ -1,5 +1,6 @@
 // Small wrapper around the Spotify Web API (2026 endpoint names).
 import { getToken } from './auth.js'
+import { forget, keepSongs, recall } from '../kept.js'
 
 const BASE = 'https://api.spotify.com/v1'
 
@@ -51,10 +52,12 @@ export async function getMyPlaylists() {
   let offset = 0
   for (;;) {
     const page = await api('/me/playlists', { query: { limit: 50, offset } })
-    out.push(...page.items.filter(Boolean))
+    out.push(...page.items.filter(Boolean).map(slimList))
     if (!page.next) break
     offset += 50
   }
+  // The songs from last time are the right ones if theirs hasn't changed.
+  for (const x of out) { const l = lists.get(x.id); if (l?.version === x.snapshot_id) l.old = false }
   return out
 }
 
@@ -63,6 +66,12 @@ const slim = (t) => ({
   uri: t.uri, id: t.id, name: t.name, duration_ms: t.duration_ms,
   artists: (t.artists || []).map((a) => ({ id: a.id, name: a.name })),
   album: t.album && { uri: t.album.uri, name: t.album.name, images: t.album.images },
+})
+
+const slimList = (x) => ({
+  id: x.id, uri: x.uri, name: x.name, images: x.images, snapshot_id: x.snapshot_id,
+  owner: x.owner && { id: x.owner.id, display_name: x.owner.display_name },
+  items: x.items && { total: x.items.total }, tracks: x.tracks && { total: x.tracks.total },
 })
 
 // Every song of a long list, up to `max`. The first 50 are handed to `onPart`
@@ -87,12 +96,16 @@ async function allSongs(path, pick, { max = 1000, onPart, known } = {}) {
 
 // The songs of a playlist. Spotify answers 403 or 404 for the ones it won't
 // share (its own mixes, for example); those can still be played whole.
-// Remembered while the app is open, until the playlist changes.
-const lists = new Map() // playlist id -> { version, songs }
+// Remembered while the app is open, until the playlist changes. `old`: from the
+// last time the app was open, and Spotify hasn't said yet whether it changed.
+const lists = new Map() // playlist id -> { version, songs, old }
 export async function getPlaylistTracks(id, { version, onPart } = {}) {
   const hit = lists.get(id)
   if (hit && version && hit.version === version) return hit.songs
-  const songs = await allSongs(`/playlists/${id}/items`, (x) => x.item ?? x.track, { onPart })
+  const songs = await allSongs(`/playlists/${id}/items`, (x) => x.item ?? x.track, { onPart }).catch((e) => {
+    if (e.status === 403 || e.status === 404) lists.delete(id) // not shared any more
+    throw e
+  })
   if (version) {
     lists.delete(id)
     lists.set(id, { version, songs })
@@ -134,7 +147,7 @@ export const addToQueue = (uri, deviceId) => api('/me/player/queue', { method: '
 const albums = new Map()
 export async function songOrder(context) {
   const [, kind, id] = (context || '').split(':')
-  if (kind === 'playlist') return lists.get(id)?.songs || null
+  if (kind === 'playlist') { const l = lists.get(id); return (!l?.old && l?.songs) || null }
   if (kind !== 'album') return null
   if (!albums.has(id)) {
     const t = await getAlbumTracks(id).catch(() => null)
@@ -166,10 +179,27 @@ export async function getLiked(opts) {
     const k = old?.length ? top.findIndex((t) => t.uri === old[0].uri) : -1
     // (the same number of songs, and the same ones from there on)
     if (k < 0 || n !== likedSongs.total + k || top.slice(k).some((t, i) => t.uri !== old[i]?.uri)) return null
-    return [...top.slice(0, k), ...old]
+    return k ? [...top.slice(0, k), ...old].slice(0, 1000) : old
   } })
   likedSongs = { songs, total }
   return songs
+}
+
+// The songs of a playlist or of Liked Songs as far as they are known without
+// asking: what to show until Spotify has answered.
+export const knownSongs = (id) => (id === 'liked' ? likedSongs : lists.get(id))?.songs || null
+// Keeps the songs of this list for the next start, which takes them up again with
+// recallLists. After a logout, or for a new login, nothing may be left of them.
+export const keepList = (id) => keepSongs(id, id === 'liked' ? likedSongs : lists.get(id))
+export function recallLists() {
+  const l = recall()
+  if (l?.id === 'liked') likedSongs = { songs: l.songs, total: l.total }
+  else if (l) lists.set(l.id, { songs: l.songs, version: l.version, old: true })
+}
+export function forgetLists() {
+  likedSongs = null
+  lists.clear()
+  forget()
 }
 export const getAlbumTracks = (id) => api(`/albums/${id}/tracks`, { query: { limit: 50 } }).then((d) => d?.items || [])
 export const setShuffle = (on, deviceId) => api('/me/player/shuffle', { method: 'PUT', query: { state: on, device_id: deviceId } })
