@@ -57,10 +57,11 @@ export function Progress({ p, hidden }) {
   )
 }
 
+// Scaled, not sized: a new width would lay the page out again on every tick.
 export function Line({ p }) {
   useTick(500)
   const pct = p.track ? (p.positionNow() / p.track.duration) * 100 : 0
-  return <div className="fline"><i style={{ width: `${pct}%` }} /></div>
+  return <div className="fline"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
 }
 
 // Shows while the in-app player is connecting to Spotify, with a way to retry.

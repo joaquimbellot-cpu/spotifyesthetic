@@ -448,4 +448,24 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors on the focus ring', errors, [])
     await close()
   },
+  // The thin line under the song on Focus moves along without laying the page out.
+  async focusSongLine() {
+    const { page, ctx, errors, close } = await open({ position: 45000, songMs: 90000, settings: { mode: 'foc', focusClock: false } })
+    await page.waitForSelector('.fline i', { state: 'attached' })
+    await page.waitForFunction(() => window.fake.st.listed)
+    await sleep(1500)
+    // (how much of the line is drawn, how much of the song has played)
+    const at = () => page.evaluate(() => [document.querySelector('.fline i').getBoundingClientRect().width / document.querySelector('.fline').getBoundingClientRect().width, window.fake.position() / 90000])
+    const cdp = await ctx.newCDPSession(page)
+    await cdp.send('Performance.enable')
+    const layouts = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'LayoutCount').value
+    const one = await at(), before = await layouts()
+    await sleep(2500)
+    const laid = (await layouts()) - before, two = await at()
+    is('the song line is as long as the song has got', [one, two].map(([line, song]) => Math.abs(line - song) < 0.02), [true, true])
+    is('and it grows as the song plays', two[0] - one[0] > 0.01)
+    is('without laying the page out', laid, 0)
+    is('no errors on the song line', errors, [])
+    await close()
+  },
 })
