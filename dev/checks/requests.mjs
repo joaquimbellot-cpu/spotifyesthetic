@@ -60,6 +60,62 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
       ])
     },
 
+    // Several buttons pressed while Spotify is too busy: they have to arrive in the
+    // order they were pressed, or the music ends up doing what you asked first.
+    async busyOrder() {
+      // Too busy for the next `ms`. The buttons it says yes to after that are in window.took.
+      const busy = (page, ms, after = '1') => page.evaluate(([ms, after]) => {
+        const end = performance.now() + ms
+        window.took = []
+        window.fake.respond = (u, method) => {
+          if (u.hostname !== 'api.spotify.com') return null
+          if (performance.now() < end) return new Response('{}', { status: 429, headers: { 'Retry-After': after } })
+          if (method !== 'GET') window.took.push(u.searchParams.get('volume_percent') || u.pathname.split('/').pop())
+          return null
+        }
+      }, [ms, after])
+      const took = async (page, n) => { await until(page, (n) => window.took.length >= n, n, 9000); await sleep(150); return page.evaluate(() => window.took) }
+      const start = async (opt) => { const o = await open({ remote: PHONE, ...opt }); await ready(o.page); await sleep(800); return o }
+      const paused = (page) => page.evaluate(() => window.fake.st.paused)
+      await few(4, [
+        async () => {
+          const { page, close } = await start()
+          await busy(page, 3000)
+          await page.keyboard.press('Space'); await sleep(700); await page.keyboard.press('Space')
+          // ("player" is what starts the music again: it brings it to this app)
+          is('pause and then play while Spotify is busy arrive in that order', await took(page, 2), ['pause', 'player'])
+          is('so the music plays', await paused(page), false)
+          await close()
+        },
+        async () => {
+          const { page, close } = await start()
+          const got = []
+          for (let i = 0; i < 3; i++) {
+            await busy(page, 1200)
+            for (const v of ['20', '45', '80']) { await page.getByLabel('Volume', { exact: true }).fill(v); await sleep(300) }
+            got.push((await took(page, 3)).join(' '))
+          }
+          is('the volume ends where you left it when Spotify was busy, every time', got, Array(3).fill('20 45 80'))
+          await close()
+        },
+        async () => {
+          const { page, close } = await start()
+          await busy(page, 500, '8')
+          await page.keyboard.press('Space'); await sleep(1500); await page.keyboard.press('Space')
+          is('a button works at once when Spotify has time again, but after the one still waiting', [await until(page, () => window.took.length === 2, null, 4000), await took(page, 2)], [true, ['pause', 'player']])
+          await close()
+        },
+        async () => {
+          const { page, close } = await start({ settings: { output: 'spotify' } })
+          await busy(page, 2000)
+          await page.locator('.list .row').nth(4).dispatchEvent('click'); await sleep(500); await page.keyboard.press('Space')
+          is('choosing a song and then pause, on another device', await took(page, 2), ['play', 'pause'])
+          is('so the music is paused', await paused(page))
+          await close()
+        },
+      ])
+    },
+
     // Spotify never answers a request (after sleep or a change of network): the
     // app has to give up on it, or everything that waits for it freezes too.
     // (The time limits are made ten times shorter here.)

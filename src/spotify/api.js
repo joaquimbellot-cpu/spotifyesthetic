@@ -20,12 +20,57 @@ async function quiet(waited, patience) {
   return waited
 }
 
+// Buttons that Spotify was too busy for, in the order they were pressed. They go out
+// again one after another, so that the last one pressed has the last word.
+const line = []
+let pressed = 0
+let place = null // of the button that just got its answer
+let hurry = false // the first in line doesn't have to wait
+const join = (me) => { if (!line.includes(me)) { line.push(me); line.sort((a, b) => a.no - b.no) } }
+
+// Like `quiet`, but also waits for the ones in front.
+async function turn(me, waited, patience) {
+  for (;;) {
+    const left = Math.max(0, quietUntil - seconds())
+    if (line[0] === me && (hurry || !left)) { hurry = false; return waited }
+    if (waited + left > patience) throw busy()
+    const from = seconds()
+    await new Promise((r) => { me.go = r; setTimeout(r, Math.ceil((left || patience - waited) * 1000)) })
+    waited += Math.min(left || Infinity, seconds() - from)
+  }
+}
+
+async function press(path, opts) {
+  const me = { no: place ?? pressed++ }
+  const look = opts.method === 'GET'
+  if (line.length || (look && quietUntil > seconds())) join(me)
+  // The first try goes out at once, it may well work. With others in front, the
+  // first of those tries at once instead.
+  if (line.length && !look) { hurry = true; line[0].go?.() }
+  let answered = true
+  try { return await ask(path, opts, me) } catch (e) { answered = e.status !== 429; throw e } finally {
+    // What the same button asks for next (first the devices, then to play) gets its place.
+    place = me.no
+    setTimeout(() => {
+      place = null
+      if (!line.includes(me)) return
+      line.splice(line.indexOf(me), 1)
+      hurry = line.length > 0 && (hurry || answered)
+      line[0]?.go?.()
+    })
+  }
+}
+
+// `button`: asked for by a button, so it keeps its place among the others.
+export const api = (path, { method = 'GET', button = method !== 'GET', ...opts } = {}) => (button ? press : ask)(path, { method, ...opts })
+
 // `sent` is called right before each try goes out. `patience` is how many seconds
 // this may wait while Spotify is busy: short for a button, which should not do its
 // thing minutes later, long for what the screen would otherwise go without.
-export async function api(path, { method = 'GET', query, body, sent, patience = method === 'GET' ? 120 : 15 } = {}, retried = false, waited = 0) {
-  // (a button's first try goes out at once, it may well work)
-  if (method === 'GET') waited = await quiet(waited, patience)
+async function ask(path, { method, query, body, sent, patience }, me, retried = false, waited = 0) {
+  patience ??= me ? 15 : 120
+  if (!me) waited = await quiet(waited, patience)
+  else if (line.includes(me)) waited = await turn(me, waited, patience)
   const token = await getToken({ force: retried })
   if (!token) throw new Error('Not logged in')
   const url = new URL(BASE + path)
@@ -47,14 +92,14 @@ export async function api(path, { method = 'GET', query, body, sent, patience = 
     // (requests that were already on their way together count as one)
     if (asked >= quietUntil || !step) step = Math.min(8, step * 2 || 1)
     quietUntil = Math.max(quietUntil, seconds() + (wait > 0 ? wait : step))
-    waited = await quiet(waited, patience)
-    return api(path, { method, query, body, sent, patience }, retried, waited)
+    if (me) join(me)
+    return ask(path, { method, query, body, sent, patience }, me, retried, waited)
   }
   step = 0
   if (res.status === 204 || res.status === 202) return null
   // The token was turned down (for example the computer slept past its expiry):
   // get a fresh one and try once more.
-  if (res.status === 401 && !retried) return api(path, { method, query, body, sent, patience }, true, waited)
+  if (res.status === 401 && !retried) return ask(path, { method, query, body, sent, patience }, me, true, waited)
   const text = await res.text().catch(gaveUp)
   // Some Spotify endpoints answer with plain text (an id) or nothing instead of JSON.
   let data = null
@@ -138,7 +183,7 @@ export async function getPlaylistTracks(id, { version, onPart, wanted } = {}) {
 // With `sent` it's the regular look at what plays: that comes round again by
 // itself, so it never waits while Spotify is busy (the waiting ones would pile up).
 export const getPlayback = (sent) => api('/me/player', { query: { additional_types: 'track' }, sent, patience: sent ? 0 : undefined })
-export const getDevices = () => api('/me/player/devices', { patience: 15 }).then((d) => d?.devices || [])
+export const getDevices = () => api('/me/player/devices', { button: true }).then((d) => d?.devices || [])
 export const transfer = (deviceId, play = false) => api('/me/player', { method: 'PUT', body: { device_ids: [deviceId], play } })
 
 export function play({ deviceId, contextUri, uris, offsetUri, offsetPosition, positionMs } = {}) {
@@ -155,7 +200,7 @@ export const next = (deviceId) => api('/me/player/next', { method: 'POST', query
 export const previous = (deviceId) => api('/me/player/previous', { method: 'POST', query: { device_id: deviceId } })
 export const seek = (ms, deviceId) => api('/me/player/seek', { method: 'PUT', query: { position_ms: Math.round(ms), device_id: deviceId } })
 export const setVolume = (pct, deviceId) => api('/me/player/volume', { method: 'PUT', query: { volume_percent: Math.round(pct), device_id: deviceId } })
-export const getTrack = (id) => api(`/tracks/${id}`, { patience: 15 })
+export const getTrack = (id) => api(`/tracks/${id}`, { button: true })
 
 // What plays next, as Spotify tells it: at most 20 songs, the ones added by
 // hand first. See src/upnext.js for what is wrong with this list.
