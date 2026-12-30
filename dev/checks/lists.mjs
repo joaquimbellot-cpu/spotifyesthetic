@@ -242,4 +242,34 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors', errors, [])
     await close()
   },
+
+  async seekAcrossSongs() {
+    const { page, errors, close } = await open({ position: 60000 })
+    await ready(page); await sleep(400)
+    const bar = page.locator('.prog input').first()
+    const box = await bar.boundingBox()
+    const to = (f) => page.mouse.move(box.x + box.width * f, box.y + box.height / 2, { steps: 4 })
+    const jumps = () => page.evaluate(() => window.fake.sdk.filter((x) => x === 'seek').length)
+    // Hold the slider near the end while the next song starts.
+    const across = async (move) => {
+      await to(0.4); await page.mouse.down(); await to(0.95)
+      await page.evaluate(() => { window.fake.sdk.length = 0; window.fake.skip(1) }); await sleep(300)
+      if (move) await to(0.96)
+      const shown = +(await bar.inputValue())
+      await page.mouse.up(); await sleep(300)
+      return [await jumps(), shown < 500, +(await bar.inputValue()) < 500]
+    }
+    is('moving a held slider after the song changed leaves the new song alone', await across(true), [0, true, true])
+    is('so does just letting go of it', await across(false), [0, true, true])
+    // The next press, and the arrow keys, work as ever.
+    await page.evaluate(() => { window.fake.sdk.length = 0 })
+    await to(0.3); await page.mouse.down(); await to(0.5); await page.mouse.up(); await sleep(300)
+    is('the next drag moves the song', await jumps(), 1)
+    await across(false)
+    await page.evaluate(() => { window.fake.sdk.length = 0 })
+    await bar.focus(); await page.keyboard.press('ArrowRight'); await sleep(300)
+    is('and so do the arrow keys after such a drag', await jumps(), 1)
+    is('no errors', errors, [])
+    await close()
+  },
 })
