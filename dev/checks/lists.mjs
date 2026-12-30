@@ -118,4 +118,49 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors', errors.filter((e) => !/Failed to fetch/.test(e)), [])
     await close()
   },
+
+  // Enter in the search box means the text that is there now, not the last answer.
+  async searchEnter() {
+    const { page, errors, close } = await open()
+    await ready(page); await page.keyboard.press('l')
+    const playing = () => page.evaluate(() => window.fake.cur())
+    // Which songs were asked for, in order. (The player may repeat a request on a busy machine.)
+    await page.evaluate(() => { const f = window.fetch; window.asked = []; window.fetch = (u, o) => { if (String(u).includes('/me/player/play')) window.asked.push(JSON.parse(o.body).offset?.uri.split(':t').pop()); return f(u, o) } })
+    const plays = () => page.evaluate(() => window.asked.filter((x, i, l) => x !== l[i - 1]).join())
+    const top = () => page.locator('.lib .songs .song b').first().innerText()
+    const shown = async (term, name) => { await page.fill('#libq', term); await until(page, (n) => document.querySelector('.lib .songs .song b')?.textContent === n, name, 3000) }
+    const press = async (term, key = 'Enter') => { await page.fill('#libq', term); await page.press('#libq', key) }
+
+    await shown('night swim', 'Night Swim')
+    await press('copper sky'); await sleep(900)
+    is('Enter before the results are in plays the top song of the new text', await playing(), 'spotify:track:t2')
+    is('and only that one', await plays(), '2')
+    await press('glass garden', 'Shift+Enter'); await sleep(900)
+    is('Shift+Enter waits for the new results too', await page.evaluate(() => window.fake.st.queue), ['spotify:track:t4'])
+
+    await press('low tide'); await page.fill('#libq', 'half moon'); await sleep(900)
+    is('typing on takes the Enter back', [await top(), await plays()], ['Half Moon Bay', '2'])
+    await press('low tide'); await page.keyboard.press('Escape'); await sleep(600)
+    is('so does clearing the box', await plays(), '2')
+    await shown('night swim', 'Night Swim')
+    await press('low tide'); await page.locator('.lib .songs .song').first().click(); await sleep(900)
+    is('and picking something else meanwhile', [await playing(), await plays()], ['spotify:track:t1', '2,1'])
+    await press('neon orchard'); await page.getByLabel('Close library').click(); await sleep(600)
+    is('and closing the library', await plays(), '2,1')
+
+    // A search that fails is forgotten with its Enter.
+    await page.keyboard.press('l')
+    await page.evaluate(() => { window.fake.respond = (u) => { if (u.pathname === '/v1/search') throw new TypeError('Failed to fetch') } })
+    await press('radio'); await sleep(600)
+    await page.evaluate(() => { window.fake.respond = null })
+    await page.fill('#libq', 'radio '); await sleep(600)
+    is('an Enter on a search that failed is not saved for later', [await top(), await plays()], ['Radio Silence', '2,1'])
+
+    // Spotify sometimes puts an empty place first.
+    await page.evaluate(() => { window.fake.respond = (u) => (u.pathname === '/v1/search' ? new Response(JSON.stringify({ tracks: { items: [null, window.fake.track(7)] } }), { status: 200 }) : null) })
+    await shown('velvet', 'Velvet Static'); await page.press('#libq', 'Enter'); await sleep(600)
+    is('an empty first result is passed over', await playing(), 'spotify:track:t7')
+    is('no errors', errors.filter((e) => !/Failed to fetch/.test(e)), [])
+    await close()
+  },
 })

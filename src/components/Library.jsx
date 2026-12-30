@@ -27,17 +27,19 @@ export function Library({ p, playlists, me, recents, addRecent, onClose, up }) {
   const [searching, setSearching] = useState(false)
   const [view, setView] = useState(null) // { kind: 'playlist' | 'album' | 'liked', item }
   const inputRef = useRef(null)
+  const wish = useRef(null) // Enter pressed before its results were in: { term, add }
 
   useEffect(() => { inputRef.current?.focus() }, [view])
 
   // Search as you type, a moment after the last key.
   useEffect(() => {
     const term = q.trim()
+    if (wish.current?.term !== term) wish.current = null
     if (!term) { setRes(null); setSearching(false); return }
     let live = true // answers can arrive out of order: only the last search counts
     setSearching(true)
     const id = setTimeout(() => {
-      search(term).then((r) => live && setRes(r)).catch((e) => live && setRes({ error: e })).finally(() => live && setSearching(false))
+      search(term).then((r) => live && setRes({ ...r, term })).catch((e) => live && setRes({ error: e, term })).finally(() => live && setSearching(false))
     }, 280)
     return () => { live = false; clearTimeout(id) }
   }, [q])
@@ -62,6 +64,21 @@ export function Library({ p, playlists, me, recents, addRecent, onClose, up }) {
   const playSong = (t) => p.playTrack(t.uri, t.album?.uri)
   const likedItem = { id: 'liked', name: 'Liked Songs', uri: null, images: [] }
 
+  // Enter takes the top song of what is in the box, never of an earlier search.
+  const takeTop = (add) => { const t = res.tracks?.items?.find(Boolean); if (t) (add ? up.add : playSong)(t) }
+  useEffect(() => {
+    const w = wish.current
+    if (!w || res?.term !== w.term) return
+    wish.current = null
+    takeTop(w.add)
+  }, [res])
+  const onEnter = (e) => {
+    const term = q.trim()
+    if (e.key !== 'Enter' || !term) return
+    if (res?.term === term) takeTop(e.shiftKey)
+    else wish.current = { term, add: e.shiftKey }
+  }
+
   const open = (kind, item) => { setView({ kind, item }); setQ('') }
   // Your own playlist is taken as it is now.
   const openRecent = (r, play) => {
@@ -72,7 +89,7 @@ export function Library({ p, playlists, me, recents, addRecent, onClose, up }) {
   }
 
   return (
-    <div className="lib" role="dialog" aria-modal="true" aria-label="Library" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="lib" role="dialog" aria-modal="true" aria-label="Library" onClickCapture={() => { wish.current = null }} onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="libin">
         <div className="libtop">
           {view && <button className="back" onClick={() => setView(null)} aria-label="Back">←</button>}
@@ -80,7 +97,7 @@ export function Library({ p, playlists, me, recents, addRecent, onClose, up }) {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4a6 6 0 1 0 3.7 10.7l4.8 4.8 1.4-1.4-4.8-4.8A6 6 0 0 0 10 4zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8z" /></svg>
             <input ref={inputRef} id="libq" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search songs, artists, albums, playlists"
               autoComplete="off" spellCheck="false"
-              onKeyDown={(e) => { if (e.key === 'Enter' && res?.tracks?.items?.[0]) (e.shiftKey ? up.add : playSong)(res.tracks.items.find(Boolean)) }} />
+              onKeyDown={onEnter} />
           </div>
           <button className="close" onClick={onClose} aria-label="Close library">✕</button>
         </div>
