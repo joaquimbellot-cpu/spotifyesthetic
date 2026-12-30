@@ -139,7 +139,9 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const playAtRef = useRef(0)
   const wantPlay = () => { wantPlayRef.current = true; playAtRef.current = Date.now() }
   // Set when the in-app player reconnects in the middle of playing: once it's
-  // back, carry on playing instead of waiting, paused, for a press of Play.
+  // back, carry on playing instead of waiting, paused, for a press of Play. It
+  // stays set until that worked, through failed requests and further drops:
+  // 'tried' from the first try on, when any sign of music settles it.
   const resumeRef = useRef(false)
   // Device ids this app's player had before a reconnect (Spotify may still
   // report music "playing" on them for a while).
@@ -199,7 +201,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
     const schedule = (ms) => { clearTimeout(retryTimer); retryTimer = setTimeout(connect, ms) }
     const backoff = () => Math.min(30000, 1500 * 2 ** Math.min(attempts, 5))
     // Was music playing here when the player dropped out?
-    const wasPlayingHere = () => wantPlayRef.current && (Boolean(sdkStateRef.current) || Date.now() - lastLocalAt < 15000)
+    // (Or about to again, when it drops out twice in a row.)
+    const wasPlayingHere = () => Boolean(resumeRef.current) || (wantPlayRef.current && (Boolean(sdkStateRef.current) || Date.now() - lastLocalAt < 15000))
 
     async function connect() {
       if (cancelled || !player) return
@@ -254,6 +257,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       if (!st.paused && !st.loading) sound.loaded()
       if (!st.paused) {
         wantPlayRef.current = true
+        if (resumeRef.current === 'tried') resumeRef.current = false
         everPlayed = true
         playErrors = []
         lastPlayingUri = sdkUri(st)
@@ -435,23 +439,40 @@ export function usePlayer(output, { fallbackContext } = {}) {
       }
       if (!live) return
       usableRef.current = deviceId
-      const resume = resumeRef.current
-      resumeRef.current = false
-      if (outputRef.current !== 'app' && !resume) return
-      const p = await sp.getPlayback().catch(() => undefined)
-      if (!live || p === undefined) return
-      const pid = p?.device?.id
-      const playingElsewhere = p?.is_playing && pid && pid !== deviceId && !pastIdsRef.current.has(pid)
-      if (resume) {
-        if (playingElsewhere) { wantPlayRef.current = false; return }
-        wantPlay()
-        await sp.transfer(deviceId, true).catch(() => {})
+      if (outputRef.current !== 'app' && !resumeRef.current) return
+      const elsewhere = (p) => p?.is_playing && p.device?.id && p.device.id !== deviceId && !pastIdsRef.current.has(p.device.id)
+      if (resumeRef.current) {
+        // One request often fails just after a reconnect: keep trying for half a
+        // minute, looking again each time whether you still want it and where
+        // the music is. (Pressing pause clears resumeRef; the 0 is the last try.)
+        for (const wait of [1000, 2000, 4000, 8000, 15000, 0]) {
+          const p = await sp.getPlayback().catch(() => undefined)
+          if (!live || !resumeRef.current) return
+          if (elsewhere(p)) { wantPlayRef.current = resumeRef.current = false; return }
+          resumeRef.current = 'tried'
+          if (p !== undefined) {
+            wantPlay()
+            if (await sp.transfer(deviceId, true).then(() => true, () => false)) break
+            if (!live || !resumeRef.current) return
+          }
+          if (!wait) {
+            wantPlayRef.current = resumeRef.current = false
+            setSdkError('Playback stopped and could not be restarted. Press play to try again.')
+            return
+          }
+          await sleep(wait)
+          if (!live || !resumeRef.current) return
+        }
       } else {
-        if (pid === deviceId || playingElsewhere) return
+        const p = await sp.getPlayback().catch(() => undefined)
+        if (!live || p === undefined || p?.device?.id === deviceId || elsewhere(p)) return
         // Picks up where you left off (Spotify remembers the last song), paused.
         await sp.transfer(deviceId, false).catch(() => {})
       }
-      if (live) setTimeout(() => refreshRef.current?.({ full: true }), 600)
+      await sleep(600)
+      if (!live) return
+      resumeRef.current = false
+      refreshRef.current?.({ full: true })
     })()
     return () => { live = false }
   }, [deviceId])
@@ -654,7 +675,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       const pl = playerRef.current
       const cur = sRef.current
       if (!cur.paused) {
-        wantPlayRef.current = false
+        wantPlayRef.current = resumeRef.current = false
         setS((o) => ({ ...o, paused: true, position: placeOf(o), at: Date.now() }))
         if (local) return pl.pause()
         return onActive((id) => sp.pause(id), { quiet: true })
