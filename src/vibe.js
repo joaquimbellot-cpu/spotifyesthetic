@@ -142,22 +142,23 @@ const GKEY = 'artist-genres'
 const readG = () => { try { return JSON.parse(localStorage.getItem(GKEY) || '{}') } catch { return {} } }
 const genreMem = new Map()
 
+// Both give null when no answer came (offline, busy), so it is asked again.
 async function spotifyGenres(id) {
   try {
     const a = await api(`/artists/${id}`)
     return Array.isArray(a?.genres) ? a.genres : []
-  } catch { return [] }
+  } catch (e) { return [400, 403, 404].includes(e.status) ? [] : null } // a refusal won't change
 }
 
 async function musicbrainzGenres(name) {
   try {
     const q = new URLSearchParams({ query: `artist:"${name.replace(/"/g, '')}"`, fmt: 'json', limit: '1' })
     const res = await fetch(`https://musicbrainz.org/ws/2/artist/?${q}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(30000) })
-    if (!res.ok) return []
+    if (!res.ok) return res.status === 429 || res.status >= 500 ? null : []
     const a = (await res.json())?.artists?.[0]
     if (!a || a.score < 90 || a.name.toLowerCase() !== name.toLowerCase()) return []
     return (a.tags || []).filter((t) => t.count > 0).sort((x, y) => y.count - x.count).slice(0, 8).map((t) => t.name)
-  } catch (e) { return e.name === 'TimeoutError' ? null : [] } // null: no answer, so ask again
+  } catch { return null }
 }
 
 // The song's look waits for this, so it waits only so long. A later answer is
@@ -172,10 +173,10 @@ export async function getGenres(track) {
   const stored = readG()[key]
   if (stored) { genreMem.set(key, stored); return stored }
   const job = (async () => {
-    let g = id ? await spotifyGenres(id) : []
-    if (!g.length && track.artist) g = await musicbrainzGenres(track.artist)
-    if (!g) { genreMem.delete(key); return [] }
+    const own = id ? await spotifyGenres(id) : []
+    const g = own?.length || !track.artist ? own : await musicbrainzGenres(track.artist)
     // Only remember real answers, so an offline moment is retried next time.
+    if (!g?.length && (!own || !g)) { genreMem.delete(key); return [] }
     if (g.length) try {
       const all = readG()
       all[key] = g

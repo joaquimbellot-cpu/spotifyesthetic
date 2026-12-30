@@ -65,4 +65,40 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
       })(),
     ])
   },
+
+  // An artist lookup that failed is tried again; an answer with no genres is kept.
+  async lostgenres() {
+    const start = async (how) => {
+      const h = await open({ settings: { mode: 'aes', video: false }, songMs: 60000 })
+      await h.page.addInitScript((how) => {
+        window.failing = true
+        window.fake.respond = (u) => {
+          const mb = u.hostname === 'musicbrainz.org', artist = u.pathname.startsWith('/v1/artists/')
+          if (how === 'offline' && window.failing && (mb || artist)) return Promise.reject(new TypeError('Failed to fetch'))
+          if (how === 'busy' && window.failing && mb) return new Response('{}', { status: 503 })
+          if (how === 'refused' && artist) return new Response('{}', { status: 403 })
+          if (!mb) return
+          const name = u.searchParams.get('query').slice(8, -1)
+          return new Response(JSON.stringify({ artists: [{ score: 100, name, tags: how === 'refused' ? [] : [{ count: 1, name: 'ambient' }] }] }))
+        }
+      }, how)
+      await h.page.reload()
+      return h
+    }
+    // the first song’s artist is asked about, then another song plays and the first one comes back
+    const again = async (page) => {
+      await until(page, () => window.fake.calls.some((c) => c.host === 'musicbrainz.org'), null, 7000)
+      const first = await page.evaluate(() => window.fake.calls.find((c) => c.host === 'musicbrainz.org').q)
+      await sleep(300)
+      await page.evaluate(() => { window.failing = false })
+      await page.keyboard.press('ArrowRight'); await until(page, () => window.fake.calls.filter((c) => c.host === 'musicbrainz.org').length > 1, null, 7000)
+      await page.keyboard.press('ArrowLeft'); await sleep(1500)
+      return page.evaluate((q) => ({ asked: window.fake.calls.filter((c) => c.host === 'musicbrainz.org' && c.q === q).length, kept: JSON.parse(localStorage.getItem('artist-genres') || '{}').a0 || null }), first)
+    }
+    await Promise.all([['offline', 'an artist looked up while offline is asked again'], ['busy', 'an artist MusicBrainz was too busy for is asked again'], ['refused', 'an artist with no genres anywhere is asked about only once']].map(async ([how, name]) => {
+      const { page, close } = await start(how)
+      is(name, await again(page), how === 'refused' ? { asked: 1, kept: null } : { asked: 2, kept: ['ambient'] })
+      await close()
+    }))
+  },
 })
