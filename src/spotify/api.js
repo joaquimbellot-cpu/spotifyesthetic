@@ -3,34 +3,56 @@ import { getToken } from './auth.js'
 
 const BASE = 'https://api.spotify.com/v1'
 
-// `sent` is called right before each try goes out.
-export async function api(path, { method = 'GET', query, body, sent } = {}, retried = false) {
+// Spotify answers 429 when it gets too many requests. `quietUntil` is when it can
+// be asked again, for the whole app. When it doesn't say how long to wait, the
+// waits (`step`) get longer each time.
+let quietUntil = 0
+let step = 0
+const seconds = () => performance.now() / 1000
+const busy = () => Object.assign(new Error('Spotify is busy right now. Try again in a minute.'), { status: 429 })
+
+// Waits until Spotify can be asked again, but no longer than `patience` in all.
+async function quiet(waited, patience) {
+  for (let left; (left = quietUntil - seconds()) > 0;) {
+    if ((waited += left) > patience) throw busy()
+    await new Promise((r) => setTimeout(r, Math.ceil(left * 1000)))
+  }
+  return waited
+}
+
+// `sent` is called right before each try goes out. `patience` is how many seconds
+// this may wait while Spotify is busy: short for a button, which should not do its
+// thing minutes later, long for what the screen would otherwise go without.
+export async function api(path, { method = 'GET', query, body, sent, patience = method === 'GET' ? 120 : 15 } = {}, retried = false, waited = 0) {
+  // (a button's first try goes out at once, it may well work)
+  if (method === 'GET') waited = await quiet(waited, patience)
   const token = await getToken({ force: retried })
   if (!token) throw new Error('Not logged in')
   const url = new URL(BASE + path)
   if (query) Object.entries(query).forEach(([k, v]) => v !== undefined && url.searchParams.set(k, v))
   sent?.()
+  const asked = seconds()
   const res = await fetch(url, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   })
-  if (res.status === 204 || res.status === 202) return null
   if (res.status === 429) {
     // Too many requests: wait as long as Spotify asks, if that's short. A long
     // wait would leave buttons doing nothing for minutes, so say so instead.
-    const wait = Number(res.headers.get('Retry-After') || 1)
-    if (wait > 15) {
-      const e = new Error('Spotify is busy right now. Try again in a minute.')
-      e.status = 429
-      throw e
-    }
-    await new Promise((r) => setTimeout(r, wait * 1000))
-    return api(path, { method, query, body, sent }, retried)
+    const wait = Number(res.headers.get('Retry-After'))
+    if (wait > 15) throw busy()
+    // (requests that were already on their way together count as one)
+    if (asked >= quietUntil || !step) step = Math.min(8, step * 2 || 1)
+    quietUntil = Math.max(quietUntil, seconds() + (wait > 0 ? wait : step))
+    waited = await quiet(waited, patience)
+    return api(path, { method, query, body, sent, patience }, retried, waited)
   }
+  step = 0
+  if (res.status === 204 || res.status === 202) return null
   // The token was turned down (for example the computer slept past its expiry):
   // get a fresh one and try once more.
-  if (res.status === 401 && !retried) return api(path, { method, query, body, sent }, true)
+  if (res.status === 401 && !retried) return api(path, { method, query, body, sent, patience }, true, waited)
   const text = await res.text()
   // Some Spotify endpoints answer with plain text (an id) or nothing instead of JSON.
   let data = null
@@ -101,8 +123,10 @@ export async function getPlaylistTracks(id, { version, onPart } = {}) {
   return songs
 }
 
-export const getPlayback = (sent) => api('/me/player', { query: { additional_types: 'track' }, sent })
-export const getDevices = () => api('/me/player/devices').then((d) => d?.devices || [])
+// With `sent` it's the regular look at what plays: that comes round again by
+// itself, so it never waits while Spotify is busy (the waiting ones would pile up).
+export const getPlayback = (sent) => api('/me/player', { query: { additional_types: 'track' }, sent, patience: sent ? 0 : undefined })
+export const getDevices = () => api('/me/player/devices', { patience: 15 }).then((d) => d?.devices || [])
 export const transfer = (deviceId, play = false) => api('/me/player', { method: 'PUT', body: { device_ids: [deviceId], play } })
 
 export function play({ deviceId, contextUri, uris, offsetUri, offsetPosition, positionMs } = {}) {
@@ -119,7 +143,7 @@ export const next = (deviceId) => api('/me/player/next', { method: 'POST', query
 export const previous = (deviceId) => api('/me/player/previous', { method: 'POST', query: { device_id: deviceId } })
 export const seek = (ms, deviceId) => api('/me/player/seek', { method: 'PUT', query: { position_ms: Math.round(ms), device_id: deviceId } })
 export const setVolume = (pct, deviceId) => api('/me/player/volume', { method: 'PUT', query: { volume_percent: Math.round(pct), device_id: deviceId } })
-export const getTrack = (id) => api(`/tracks/${id}`)
+export const getTrack = (id) => api(`/tracks/${id}`, { patience: 15 })
 
 // What plays next, as Spotify tells it: at most 20 songs, the ones added by
 // hand first. See src/upnext.js for what is wrong with this list.
@@ -153,7 +177,7 @@ export const unsave = (uri) => api('/me/library', { method: 'DELETE', query: { u
 })
 
 // Search across songs, albums, playlists and artists (Spotify allows 10 per type).
-export const search = (q) => api('/search', { query: { q, type: 'track,album,playlist,artist', limit: 10 } })
+export const search = (q) => api('/search', { query: { q, type: 'track,album,playlist,artist', limit: 10 }, patience: 15 })
 
 // Liked Songs can be a very long list. It is remembered, and the first page
 // tells whether it still fits: songs liked since then come on top of it.
