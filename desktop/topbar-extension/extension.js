@@ -256,13 +256,19 @@ class TopbarPlayer extends PanelMenu.Button {
   }
 
   // ----- state -----
+  // One state request at a time: an app that stops answering would otherwise
+  // leave them piling up inside GNOME. One asked for meanwhile runs afterwards.
   async _refresh() {
+    if (this._refreshing) { this._again = true; return }
+    this._refreshing = true
     let s
     try { s = await this._link.request('GET', '/topbar/state') } catch { s = { running: false } }
+    this._refreshing = false
     if (this._destroyed) return
     this._state = s
     this._stateAt = Date.now()
     this._render()
+    if (this._again) { this._again = false; this._refresh() }
   }
 
   _position() {

@@ -241,7 +241,7 @@ function loadExtension() {
     _link: { request: (_m, url) => new Promise((done) => searches.push({ q: decodeURIComponent(url.split('q=')[1]), done })) },
   })
   return {
-    played, searches,
+    button: b, played, searches,
     type: (t) => box.set_text(t),
     enter: () => b._playFirst(),
     listed: () => b._results.kids.map((row) => row.accessible_name),
@@ -325,6 +325,23 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('top-bar search: typing on after Enter plays nothing', p.played.length, 2)
     p.wait(); await p.answer('pulp disco'); p.enter()
     is('top-bar search: Enter on the results for the text plays the first', p.played.slice(2), ['first pulp disco'])
+  },
+  // The button asks for the state every few seconds. An app that has stopped
+  // answering must not leave those requests piling up inside GNOME.
+  desktopTopbarPoll: async () => {
+    const b = loadExtension().button, asks = []
+    const settle = () => new Promise((r) => setTimeout(r))
+    b._link.request = () => new Promise((answer, fail) => asks.push({ answer, fail }))
+    for (let i = 0; i < 40; i++) b._refresh()
+    is('top-bar button: while the app does not answer, only one state request waits', asks.length, 1)
+    asks[0].answer({ running: true }); await settle()
+    is('top-bar button: a refresh asked for meanwhile runs once when it ends', [b._state.running, asks.length], [true, 2])
+    asks.at(-1).fail(new Error('timed out')); await settle()
+    is('top-bar button: a failed request shows the app as closed and sends nothing more', [b._state.running, asks.length], [false, 2])
+    b._refresh()
+    is('top-bar button: and the next refresh asks again', asks.length, 3)
+    b._refresh(); b._destroyed = true; asks.at(-1).answer({ running: true }); await settle()
+    is('top-bar button: nothing is asked once the button is switched off', asks.length, 3)
   },
   // A token header with characters above ASCII has more bytes than the token
   // has characters; that must be refused, not thrown in the main process.
