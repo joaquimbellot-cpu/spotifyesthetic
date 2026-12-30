@@ -27,6 +27,22 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
       await close()
     }
   },
+  // The Neon light is worked out once and put on all four sides, so the sides
+  // hold the same picture and the strip is not computed again for each one.
+  async neonLightPaintedOnce() {
+    const { page, errors, close } = await open({ paused: true, position: 1100, settings: { mode: 'lyr', lyStyle: 'neon', video: false } })
+    await page.waitForSelector('.edge canvas', { state: 'attached' })
+    await page.addInitScript({ content: `(() => { const P = CanvasRenderingContext2D.prototype, cI = P.createImageData, pI = P.putImageData; window.__puts = 0; window.__makes = 0
+      P.createImageData = function (...a) { window.__makes++; return cI.apply(this, a) }; P.putImageData = function (...a) { window.__puts++; return pI.apply(this, a) } })()` })
+    await page.reload()
+    await page.waitForSelector('.edge canvas', { state: 'attached' })
+    await sleep(300)
+    const r = await page.evaluate(() => ({ makes: window.__makes, puts: window.__puts, same: new Set([...document.querySelectorAll('.edge canvas')].map((c) => c.toDataURL())).size }))
+    is('the Neon light is worked out once for its four sides', r.makes * 4 <= r.puts, true)
+    is('the four sides of the Neon light show the same picture', r.same, 1)
+    is('no errors with the Neon light', errors, [])
+    await close()
+  },
   // A new line of Constellation reads all its sizes first and then draws the
   // lines between its stars, and it is measured again only when its box changes.
   async constellationLinesMeasuredOnce() {

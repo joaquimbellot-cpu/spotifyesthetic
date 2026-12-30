@@ -8,8 +8,9 @@ import { hexToRgb } from '../lyricStyles.js'
 // Painted once, small; the screen's graphics chip stretches it. So a light that
 // is always moving takes no memory to speak of.
 const W = 512, H = 96
-function paint(canvas, a, b, strong) {
-  const cx = canvas.getContext('2d'), img = cx.createImageData(W, H), lin = (v) => (v / 255) ** 2.2
+// The same strip goes on every canvas, so it is worked out once and put on each.
+function paint(canvases, a, b, strong) {
+  const img = canvases[0].getContext('2d').createImageData(W, H), lin = (v) => (v / 255) ** 2.2
   for (let x = 0; x < W; x++) {
     const u = ((x + 0.5) / W) * 4 * Math.PI // two rounds
     const n = 0.5 + 0.5 * Math.cos(u + 0.35 * Math.sin(u)), even = 0.7 + 0.3 * Math.cos(2 * u)
@@ -25,7 +26,7 @@ function paint(canvas, a, b, strong) {
       img.data[i + 3] = 255 * o
     }
   }
-  cx.putImageData(img, 0, 0)
+  for (const canvas of canvases) canvas.getContext('2d').putImageData(img, 0, 0)
 }
 
 // A light around the edge of the screen in the song's colours, which slowly flow
@@ -38,14 +39,14 @@ export const EdgeLight = memo(function EdgeLight({ still, beat, one, two, light 
   useLayoutEffect(() => {
     const a = hexToRgb(one), b = hexToRgb(two), pale = b.map((x) => Math.round(255 - (255 - x) / 4))
     const el = ref.current
-    const draw = (cv) => {
-      if (light) paint(cv, [255, 255, 255], pale, 1) // on a bright wall the light is white
-      else paint(cv, a, b, 1)
+    const draw = (cvs) => {
+      if (light) paint(cvs, [255, 255, 255], pale, 1) // on a bright wall the light is white
+      else paint(cvs, a, b, 1)
     }
-    el.querySelectorAll('canvas').forEach(draw)
+    draw([...el.querySelectorAll('canvas')])
     // A restarted graphics process hands the canvases back empty. (The event
     // doesn't bubble, so it is caught on its way down.)
-    const again = (e) => draw(e.target)
+    const again = (e) => draw([e.target])
     el.addEventListener('contextrestored', again, true)
     return () => el.removeEventListener('contextrestored', again, true)
   }, [one, two, light])
