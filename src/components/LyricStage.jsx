@@ -4,7 +4,7 @@
 //
 // Every word is a span that gets the class "on" when it is sung; the style's
 // CSS animation does the rest, with opacity and transform only.
-import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef } from 'react'
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { splitLines, useSung } from '../sung.js'
 import { letters } from '../words.js'
 import { effectsFor, languageOf } from '../effects.js'
@@ -55,9 +55,16 @@ function onResize(box, run) {
   return () => { ro.disconnect(); document.fonts?.removeEventListener('loadingdone', run) }
 }
 
-// The current line, and the one before it on its way out.
+// The current line, and the one before it on its way out. That one is taken away
+// once it has gone: a window that was minimised starts its way out all over again.
+const GONE = 500 // the longest way out takes .45s
 function Lines({ s, song, Line, ...rest }) {
-  const show = [s.prev, s.i].filter((i) => i >= 0 && !song[i].rest)
+  const [left, setLeft] = useState(-1) // the current line when the one before had gone
+  useEffect(() => {
+    const id = setTimeout(setLeft, GONE, s.i)
+    return () => clearTimeout(id)
+  }, [s.i])
+  const show = [left === s.i ? -1 : s.prev, s.i].filter((i) => i >= 0 && !song[i].rest)
   return show.map((i) => <Line key={i} line={song[i]} i={i} k={i === s.i ? s.k : s.prevK} out={i !== s.i} {...rest} />)
 }
 
@@ -157,15 +164,25 @@ const WallRow = memo(function WallRow({ line, k, state, onSeek }) {
 function Wall({ s, song, onSeek }) {
   const look = useContext(Look)
   const ref = useRef(null)
+  const unseen = useRef(false)
   useLayoutEffect(() => {
     const el = ref.current
     const run = () => {
       const row = el.children[Math.max(0, s.i)]
       if (!row) return
+      // A window minimised for a while isn't drawn, so there is nothing to measure.
+      if (!el.parentElement.clientHeight) { unseen.current = true; return }
       // A line too tall for the screen: follow the word being sung instead.
       const tall = row.offsetHeight > el.parentElement.clientHeight * 0.55
       const at = (tall && row.querySelectorAll('.wd')[Math.max(0, s.k - 1)]) || row
+      // Back from that, the line is simply there, not scrolled to from where it was.
+      if (unseen.current) el.style.transition = 'none'
       el.style.transform = `translate3d(0,${-(row.offsetTop + (at === row ? 0 : at.offsetTop) + at.offsetHeight / 2)}px,0)`
+      if (unseen.current) {
+        unseen.current = false
+        el.offsetHeight // takes the new place in before it may scroll again
+        el.style.transition = ''
+      }
     }
     run()
     return onResize(el.parentElement, run)

@@ -1,3 +1,58 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
 export default ({ open, sleep, is, until, ready, apiCalls }) => ({
+  // Minimized long enough that the screen stops being drawn, then back further
+  // on in the song: everything is where it belongs from the first picture.
+  async lyricsBackFromMinimized() {
+    const back = async (style) => {
+      const { page, errors, close } = await open({ position: 60300, settings: { mode: 'lyr', lyStyle: style, video: false } })
+      await page.waitForSelector('#lyr .ls .wd.on', { state: 'attached' })
+      // How far the line being sung is from the middle of the screen, and how much of an earlier line shows.
+      await page.evaluate(() => {
+        window.off = () => { const r = document.querySelector('.lr.now').getBoundingClientRect(); return Math.round(Math.abs(r.top + r.height / 2 - innerHeight / 2)) }
+        window.old = () => Math.max(0, ...[...document.querySelectorAll('.ls .out')].map((x) => +getComputedStyle(x).opacity))
+        // (the screen stops being drawn after 15 s: no need to sit through that)
+        const later = window.setTimeout.bind(window)
+        window.setTimeout = (f, ms, ...a) => later(f, ms === 15000 ? 100 : ms, ...a)
+        window.see = (v) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')) }
+      })
+      // (paused, so that the song stays at the place it is taken to)
+      const to = (ms) => page.evaluate((x) => { window.fake.st.paused = true; window.fake.setPos(x); window.fake.emit() }, ms)
+      await sleep(900)
+      await page.evaluate(() => window.see('hidden'))
+      await until(page, () => document.querySelector('.view').hidden)
+      await to(68200)
+      await until(page, () => document.querySelector('.lr.now, .ls .line:not(.out), .ls .sky:not(.out)')?.textContent.includes('radio'))
+      await sleep(700)
+      const seen = await page.evaluate(async (wall) => {
+        // (only what gets drawn counts: that starts once the view is back)
+        const shown = new Promise((r) => new MutationObserver(r).observe(document.querySelector('.view'), { attributes: true }))
+        window.see('visible'); await shown
+        const out = []
+        for (const end = performance.now() + 300; performance.now() < end;) {
+          await new Promise((r) => requestAnimationFrame(() => setTimeout(r)))
+          out.push(wall ? window.off() : window.old())
+        }
+        return Math.max(...out)
+      }, style === 'wall')
+      if (style === 'wall') {
+        is('back from being minimized, the wall is at the line being sung', seen, (x) => x < 60)
+        await page.evaluate(() => document.querySelector('.roll').addEventListener('transitionrun', (e) => { if (e.target.matches('.roll')) window.scrolled = e.propertyName }))
+        await to(70100)
+        await until(page, () => window.scrolled && window.off() < 60)
+        is('and the next line still scrolls into place', await page.evaluate(() => [window.scrolled, window.off() < 60]), ['transform', true])
+      } else {
+        is(`${style}: back from being minimized, the line before doesn’t show again`, seen, 0)
+        await page.evaluate(() => {
+          window.ways = new Set()
+          new MutationObserver(() => { for (const x of document.querySelectorAll('.ls .out')) window.ways.add(getComputedStyle(x).animationName) }).observe(document.querySelector('.lystage'), { subtree: true, childList: true, attributes: true })
+        })
+        await to(70100)
+        await until(page, () => window.ways.size && !document.querySelector('.ls .out'), null, 3000)
+        is(`${style}: the next one still fades out, and is then taken away`, await page.evaluate(() => [[...window.ways], document.querySelectorAll('.ls .out').length]), [[style === 'stars' ? 'lsFar' : 'lsOut'], 0])
+      }
+      is(`${style}: no errors coming back`, errors, [])
+      await close()
+    }
+    await Promise.all(['wall', 'edit', 'stars'].map(back))
+  },
 })
