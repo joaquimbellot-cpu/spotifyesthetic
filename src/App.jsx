@@ -151,13 +151,14 @@ function Player({ onLogout }) {
     if (!uri) return
     const h = (hearts.current[uri] ||= {})
     delete h.saved
-    let live = true // skipping quickly: an answer about an earlier song doesn't count
-    Promise.resolve(h.sending).then(() => isSaved(uri)).then((v) => {
+    let live = true, again // skipping quickly: an answer about an earlier song doesn't count
+    const ask = (wait) => Promise.resolve(h.sending).then(() => isSaved(uri)).then((v) => {
       if (!live) return
       h.saved ??= v // a press that got through since then knows better
       if (!h.sending) setLiked(h.saved) // and one still on its way has the last word
-    }).catch(() => {})
-    return () => { live = false }
+    }).catch((e) => { if (live && !(e.status < 500)) again = setTimeout(ask, wait, Math.min(60000, wait * 2)) }) // no network, or a hiccup
+    ask(5000)
+    return () => { live = false; clearTimeout(again) }
   }, [p.track?.uri])
 
   // Notes like "Lost the connection for a moment" go away by themselves. Where

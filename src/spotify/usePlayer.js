@@ -814,7 +814,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const startPlaying = (press, body, fallbackUris) => send(press, async (id) => {
     // Not once something else was picked, or pause pressed.
     const wanted = () => isLast(press) && askedRef.current !== false
-    const whole = () => sp.play({ deviceId: id, ...body })
+    const whole = () => sp.play({ deviceId: id, ...body, still: wanted })
     // Too busy: the song alone would be refused too. Never answered: the album may
     // well be playing already, so don't cut it down to one song.
     const hopeless = (e) => isDeviceMissing(e) || e.status === 429 || e.name === 'TimeoutError'
@@ -828,7 +828,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
         try { return await whole() } catch (again) { if (hopeless(again)) throw again }
       }
       if (!wanted()) return
-      return sp.play({ deviceId: id, uris: fallbackUris, offsetUri: fallbackUris.includes(body.offsetUri) ? body.offsetUri : undefined })
+      return sp.play({ deviceId: id, uris: fallbackUris, offsetUri: fallbackUris.includes(body.offsetUri) ? body.offsetUri : undefined, still: wanted })
     }
   })
 
@@ -858,16 +858,16 @@ export function usePlayer(output, { fallbackContext } = {}) {
 
   const controls = {
     playContext: (contextUri, offsetUri) => run(() => playNew({ context: contextUri, uri: offsetUri }, (press) => startPlaying(press, { contextUri, offsetUri }))),
-    playUris: (uris, offsetUri) => run(() => playNew({ context: null, uri: offsetUri }, (press) => send(press, (id) => sp.play({ deviceId: id, uris, offsetUri })))),
+    playUris: (uris, offsetUri) => run(() => playNew({ context: null, uri: offsetUri }, (press) => send(press, (id) => sp.play({ deviceId: id, uris, offsetUri, still: () => isLast(press) })))),
     // One song: play it from its album, so the music carries on after it
     // (on its own it would play once and stop).
     playTrack: (uri, albumUri) => run(() => playNew({ context: albumUri || null, uri }, async (press) => {
       const ctx = albumUri || await sp.getTrack(uri.split(':')[2]).then((t) => t?.album?.uri).catch(() => null)
       if (ctx) await startPlaying(press, { contextUri: ctx, offsetUri: uri }, [uri])
-      else await send(press, (id) => sp.play({ deviceId: id, uris: [uri] }))
+      else await send(press, (id) => sp.play({ deviceId: id, uris: [uri], still: () => isLast(press) }))
     })),
     shuffleContext: (contextUri, total = 0) => run(async () => {
-      const press = await playNew({ context: contextUri }, (press) => send(press, (id) => sp.play({ deviceId: id, contextUri, offsetPosition: total > 1 ? Math.floor(Math.random() * total) : undefined })))
+      const press = await playNew({ context: contextUri }, (press) => send(press, (id) => sp.play({ deviceId: id, contextUri, still: () => isLast(press), offsetPosition: total > 1 ? Math.floor(Math.random() * total) : undefined })))
       if (isLast(press)) await sp.setShuffle(true).catch(() => {})
     }),
     toggle: () => run(async () => {

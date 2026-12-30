@@ -120,6 +120,18 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     await close()
   },
 
+  // The bar opens Liked Songs that Spotify refuses, when none are known yet.
+  async likedRefused() {
+    const { page, errors, close } = await open()
+    await ready(page)
+    await page.evaluate(() => { window.fake.respond = (u) => (u.pathname === '/v1/me/tracks' ? new Response('{}', { status: 403 }) : null) })
+    await page.locator('.pls button', { hasText: 'Liked' }).dispatchEvent('click')
+    is('the bar says Spotify refused the Liked Songs', await until(page, () => document.querySelector('.queue').innerText.includes("didn't share your Liked Songs")))
+    await sleep(500)
+    is('without an error behind it', errors, [])
+    await close()
+  },
+
   // Enter in the search box means the text that is there now, not the last answer.
   async searchEnter() {
     const { page, errors, close } = await open()

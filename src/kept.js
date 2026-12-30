@@ -50,7 +50,8 @@ export function keepPlaylists(now) {
   write(LISTS, now)
   return now
 }
-export function keepSongs(id, { songs, version, total } = {}) {
+export function keepSongs(id, list) {
+  const { songs, version, total } = list || {}
   const old = kept[SONGS]
   if (!songs) { if (old?.id === id) drop(SONGS) }
   else if (old?.songs !== songs || old.version !== version || old.total !== total) write(SONGS, { id, songs, version, total })

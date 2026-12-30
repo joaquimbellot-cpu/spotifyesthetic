@@ -65,10 +65,10 @@ async function press(path, opts) {
 // `button`: asked for by a button, so it keeps its place among the others.
 export const api = (path, { method = 'GET', button = method !== 'GET', ...opts } = {}) => (button ? press : ask)(path, { method, ...opts })
 
-// `sent` is called right before each try goes out. `patience` is how many seconds
+// `sent` is called right before each try goes out, and none goes out once `still` says no. `patience` is how many seconds
 // this may wait while Spotify is busy: short for a button, which should not do its
 // thing minutes later, long for what the screen would otherwise go without.
-async function ask(path, { method, query, body, sent, patience }, me, retried = false, waited = 0) {
+async function ask(path, { method, query, body, sent, patience, still }, me, retried = false, waited = 0) {
   patience ??= me ? 15 : 120
   if (!me) waited = await quiet(waited, patience)
   else if (line.includes(me)) waited = await turn(me, waited, patience)
@@ -76,6 +76,7 @@ async function ask(path, { method, query, body, sent, patience }, me, retried = 
   if (!token) throw new Error('Not logged in')
   const url = new URL(BASE + path)
   if (query) Object.entries(query).forEach(([k, v]) => v !== undefined && url.searchParams.set(k, v))
+  if (still && !still()) return null
   sent?.()
   const asked = seconds()
   const { signal, gaveUp } = timeLimit()
@@ -94,13 +95,13 @@ async function ask(path, { method, query, body, sent, patience }, me, retried = 
     if (asked >= quietUntil || !step) step = Math.min(8, step * 2 || 1)
     quietUntil = Math.max(quietUntil, seconds() + (wait > 0 ? wait : step))
     if (me) join(me)
-    return ask(path, { method, query, body, sent, patience }, me, retried, waited)
+    return ask(path, { method, query, body, sent, patience, still }, me, retried, waited)
   }
   step = 0
   if (res.status === 204 || res.status === 202) return null
   // The token was turned down (for example the computer slept past its expiry):
   // get a fresh one and try once more.
-  if (res.status === 401 && !retried) return ask(path, { method, query, body, sent, patience }, me, true, waited)
+  if (res.status === 401 && !retried) return ask(path, { method, query, body, sent, patience, still }, me, true, waited)
   const text = await res.text().catch(gaveUp)
   // Some Spotify endpoints answer with plain text (an id) or nothing instead of JSON.
   let data = null
@@ -211,14 +212,14 @@ export async function getPlayback(sent) {
 export const getDevices = () => api('/me/player/devices', { button: true }).then((d) => d?.devices || [])
 export const transfer = (deviceId, play = false) => api('/me/player', { method: 'PUT', body: { device_ids: [deviceId], play } })
 
-export function play({ deviceId, contextUri, uris, offsetUri, offsetPosition, positionMs } = {}) {
+export function play({ deviceId, contextUri, uris, offsetUri, offsetPosition, positionMs, still } = {}) {
   const body = {}
   if (contextUri) body.context_uri = contextUri
   if (uris) body.uris = uris
   if (offsetUri) body.offset = { uri: offsetUri }
   else if (offsetPosition !== undefined) body.offset = { position: offsetPosition }
   if (positionMs !== undefined) body.position_ms = positionMs
-  return api('/me/player/play', { method: 'PUT', query: { device_id: deviceId }, body: Object.keys(body).length ? body : undefined })
+  return api('/me/player/play', { method: 'PUT', query: { device_id: deviceId }, body: Object.keys(body).length ? body : undefined, still })
 }
 export const pause = (deviceId) => api('/me/player/pause', { method: 'PUT', query: { device_id: deviceId } })
 export const next = (deviceId) => api('/me/player/next', { method: 'POST', query: { device_id: deviceId } })

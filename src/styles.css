@@ -24,7 +24,7 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .glow.calm.many{opacity:.26}
 /* the ring of light: a thin bright line right at the edge that falls softly into the
    screen, above everything but the windows that open. It stands still, so it costs nothing. */
-.ringlight{--line:#fff3dc;--fall:#ffd9a3;position:fixed;inset:0;z-index:5;pointer-events:none;box-shadow:inset 0 0 3px 2px var(--line),inset 0 0 12px 2px color-mix(in srgb,var(--fall) 75%,transparent),inset 0 0 46px 2px color-mix(in srgb,var(--fall) 38%,transparent);animation:ringon 1.2s ease-out;transition:box-shadow .8s}
+.ringlight{--line:#fff3dc;--fall:#ffd9a3;position:fixed;inset:0;z-index:5;pointer-events:none;box-shadow:inset 0 0 3px 2px var(--line),inset 0 0 12px 2px color-mix(in srgb,var(--fall) 75%,transparent),inset 0 0 46px 2px color-mix(in srgb,var(--fall) 38%,transparent);animation:ringon 1.2s ease-out}
 .ringlight.song{border-radius:0;--line:color-mix(in srgb,var(--acc) 45%,#fff);--fall:var(--acc)}
 @keyframes ringon{from{opacity:0}}
 

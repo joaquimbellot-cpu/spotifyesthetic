@@ -100,6 +100,11 @@ export default ({ open, sleep, is, until, ready }) => ({
     await press(); await sleep(300)
     is('a press without a network puts the heart back', await heart(), [true, true])
     is('and says why', await note(), "Couldn't remove “Glass Garden” from Liked Songs. Check your internet connection.")
+    await go(-1, 'Slow Elevator'); await sleep(200)
+    await page.evaluate(() => { window.fake.offline = false; window.fake.st.saved.add('t5') })
+    await slow({ ask: [50, 502] })
+    await go(1, 'Glass Garden'); await go(1, 'Radio Silence'); await answered(2); await slow({})
+    is('a heart Spotify could not tell about is asked for again', await until(page, () => document.querySelector('.like').classList.contains('on'), null, 8000))
     is('no errors from the heart', errors, [])
     await close()
   },
