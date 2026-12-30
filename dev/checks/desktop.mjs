@@ -130,10 +130,11 @@ function gnomeHome(enabled = [], disabled = []) {
   return pc
 }
 
-// The hub as on Ubuntu (outside GNOME, so nothing is installed) with a window that
-// reports songs. Cover downloads stay open until the check answers them or their
+// The hub as on Ubuntu (as GNOME, or on another Linux desktop when `gnome` is false),
+// with a window that reports songs. It is started with AP_NO_TOPBAR so that nothing is
+// installed. Cover downloads stay open until the check answers them or their
 // time limit, ended by hand with `expire`, runs out.
-function loadTopbarCovers() {
+function loadTopbarCovers(gnome = true) {
   const file = fileURLToPath(new URL('../../desktop/electron/topbar.cjs', import.meta.url))
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-cover-'))
   const fetches = []
@@ -150,7 +151,8 @@ function loadTopbarCovers() {
     electron: { app: {}, ipcMain: { on: (channel, fn) => { if (channel === 'topbar:state') report = fn } }, net, Notification: {} },
     'node:fs': fs, 'node:path': path, 'node:os': os, 'node:crypto': crypto, 'node:child_process': { execFile },
   }
-  const env = { XDG_CONFIG_HOME: path.join(home, 'config'), XDG_CACHE_HOME: path.join(home, 'cache') }
+  const env = { XDG_CONFIG_HOME: path.join(home, 'config'), XDG_CACHE_HOME: path.join(home, 'cache'), AP_NO_TOPBAR: '1' }
+  if (gnome) env.XDG_CURRENT_DESKTOP = 'ubuntu:GNOME'
   const mod = { exports: {} }
   new Function('require', 'module', '__dirname', 'process', 'console', 'AbortSignal', readFileSync(file, 'utf8'))(
     (id) => fakes[id], mod, path.dirname(file), { platform: 'linux', env }, console, limit)
@@ -160,6 +162,7 @@ function loadTopbarCovers() {
     fetches, timeouts,
     song: (image) => report({ sender: webContents }, { loggedIn: true, paused: true, position: 0, track: { name: 'Song', image, duration: 1000 } }),
     art: () => JSON.parse(JSON.stringify(mod.exports.snapshot())).track.art,
+    cached: () => fs.existsSync(path.join(home, 'cache', 'aesthetic-player', 'art')),
     remove: () => fs.rmSync(home, { recursive: true, force: true }),
   }
 }
@@ -483,6 +486,17 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     t.fetches[1]?.answer()
     await settle()
     is('desktop app: then the top bar gets the cover file', [typeof t.art(), String(t.art()).endsWith('.jpg')], ['string', true])
+    t.remove()
+  },
+  // Only the GNOME button reads the covers: elsewhere on Linux a song must not
+  // download one or write it to disk.
+  desktopTopbarCoverOffGnome: async () => {
+    const t = loadTopbarCovers(false)
+    t.song('https://i.scdn.co/image/abc')
+    await new Promise((r) => setTimeout(r, 10))
+    is('desktop app: outside GNOME a song downloads no cover', t.fetches.length, 0)
+    is('desktop app: outside GNOME the top bar gets no cover', t.art(), '')
+    is('desktop app: outside GNOME no cover is written to disk', t.cached(), false)
     t.remove()
   },
   // The saved login and settings belong to the address the page opens on, port included.

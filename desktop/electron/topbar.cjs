@@ -35,9 +35,9 @@ let nextId = 1
 // ---------- album covers: saved to a small cache so GNOME can show them ----------
 
 const artCache = new Map() // url -> file path or promise
-// (Only GNOME needs them; the Windows popup shows the covers from Spotify directly.)
+// (Only the GNOME button reads them; the Windows popup and other systems show the covers from Spotify directly.)
 function artFile(url) {
-  if (process.platform !== 'linux' || !url || !/^https:\/\//.test(url)) return Promise.resolve('')
+  if (!isGnome() || !url || !/^https:\/\//.test(url)) return Promise.resolve('')
   const hit = artCache.get(url)
   if (hit) return Promise.resolve(hit)
   const file = path.join(ART_DIR, crypto.createHash('sha1').update(url).digest('hex').slice(0, 20) + '.jpg')
