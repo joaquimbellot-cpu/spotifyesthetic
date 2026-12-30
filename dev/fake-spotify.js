@@ -213,7 +213,7 @@
     async setVolume(v) { window.fake.sdk.push('volume'); st.volume = Math.round(v * 100) }
     async getVolume() { return st.volume / 100 }
   }
-  window.fake = { st, calls, sdk: [], Player, track, position, sdkPosition, hang, setPos, skip, emit, cur, upcoming, playlists: PLAYLISTS, offline: Boolean(opt.offline), start }
+  window.fake = { st, calls, sdk: [], Player, fire: (ev, d) => players.forEach((p) => p.fire(ev, d)), track, position, sdkPosition, hang, setPos, skip, emit, cur, upcoming, playlists: PLAYLISTS, offline: Boolean(opt.offline), start }
   if (opt.playing !== false) { const c = opt.context || 'spotify:playlist:p0'; st.uris = urisOf(c); st.context = c; st.i = opt.index || 0; st.paused = Boolean(opt.paused); setPos(opt.position || 0); seen = { pos: Math.max(0, st.pos - (st.paused ? 0 : BEHIND)), at: Date.now() } }
 
   if (opt.loggedIn !== false && !localStorage.getItem('sp-token')) localStorage.setItem('sp-token', JSON.stringify({ access_token: 'fake', refresh_token: 'r', expires_at: Date.now() + 3600e3 }))

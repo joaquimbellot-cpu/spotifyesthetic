@@ -18,17 +18,25 @@ export function useTick(ms = 0) {
 }
 
 // Remembered from one time to the next, except for the ones named in `anew`: these
-// are back at their initial value every time the app starts.
+// are back at their initial value every time the app starts. Another tab may be
+// saving too, so only what changed here is written over what is stored. Those
+// named in `together` only make sense as a set: one changing writes them all.
 const NOTHING = []
-export function useStored(key, initial, anew = NOTHING) {
+export function useStored(key, initial, anew = NOTHING, together = NOTHING) {
   const without = (o) => { const x = { ...o }; for (const k of anew) delete x[k]; return x }
+  const read = () => { try { return JSON.parse(localStorage.getItem(key)) } catch { return null } }
   const [v, setV] = useState(() => {
-    try { const raw = localStorage.getItem(key); return raw ? { ...initial, ...without(JSON.parse(raw)) } : initial } catch { return initial }
+    const kept = read()
+    return kept ? { ...initial, ...without(kept) } : initial
   })
-  const first = useRef(true)
+  const last = useRef(v) // as last loaded or saved here
   useEffect(() => {
-    if (first.current) { first.current = false; return }
-    try { localStorage.setItem(key, JSON.stringify(without(v))) } catch { /* ignore */ }
+    const old = last.current
+    if (v === old) return
+    last.current = v
+    const set = together.some((k) => v[k] !== old[k])
+    const mine = Object.entries(v).filter(([k, x]) => x !== old[k] || (set && together.includes(k)))
+    try { localStorage.setItem(key, JSON.stringify(without({ ...v, ...read(), ...Object.fromEntries(mine) }))) } catch { /* ignore */ }
   }, [key, v])
   return [v, setV]
 }
@@ -70,6 +78,19 @@ export function useWindowShown(after = 15000) {
     return () => { clearTimeout(t); document.removeEventListener('visibilitychange', onVis) }
   }, [after])
   return shown
+}
+
+// Calls `back` (which must stay the same function) each time the window is shown
+// or gets the focus again. The desktop app tells; its page can't see this itself.
+export function useComeBack(back) {
+  useEffect(() => {
+    const desk = window.desktop?.onVisibility
+    if (desk) return desk((shown) => { if (shown) back() })
+    const look = () => { if (document.visibilityState === 'visible') back() }
+    window.addEventListener('focus', look)
+    document.addEventListener('visibilitychange', look)
+    return () => { window.removeEventListener('focus', look); document.removeEventListener('visibilitychange', look) }
+  }, [back])
 }
 
 // Average colour of an image, used to tint the glow and accents.

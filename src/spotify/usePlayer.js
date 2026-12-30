@@ -139,6 +139,9 @@ async function tokenForSdk(last, over) {
   }
 }
 
+// The note when the in-app player can't play here; the app hides it when the Spotify app is the output.
+export const IN_APP_FAILED = "Music can't play inside the app here"
+
 export function usePlayer(output, { fallbackContext } = {}) {
   const [deviceId, setDeviceId] = useState(null)
   // 'connecting' until Spotify knows about the in-app player, then 'ready'.
@@ -437,7 +440,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
         // Spotify lost this player: connect again, and carry on if it was playing.
         reconnect({ delay: 2000 })
       })
-      const failed = (message) => { setInAppFailed(true); setSdkError(`Music can't play inside the app here (${message}).`) }
+      const failed = (message) => { setInAppFailed(true); setSdkError(`${IN_APP_FAILED} (${message}).`) }
       player.addListener('initialization_error', ({ message }) => { clearTimeout(watchdog); setConnection('failed'); failed(message) })
       player.addListener('authentication_error', async ({ message }) => {
         // Usually a token that expired while the computer slept: get a new one and retry.

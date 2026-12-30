@@ -1,5 +1,6 @@
 // Small wrapper around the Spotify Web API (2026 endpoint names).
 import { getToken, timeLimit } from './auth.js'
+import { forget, keepSongs, recall } from '../kept.js'
 
 const BASE = 'https://api.spotify.com/v1'
 
@@ -121,9 +122,10 @@ export async function getMyPlaylists() {
   await threeAtATime(Math.ceil((pages[0].total || 0) / 50), async (i) => { pages[i] = await get(i * 50) })
   // (one made while these were on their way can push another onto a page of its own)
   while (pages.at(-1).next) pages.push(await get(pages.length * 50))
-  const out = pages.flatMap((page) => page.items.filter(Boolean))
-  // Songs remembered from before a playlist changed would give Up next the old order.
-  for (const p of out) if (lists.get(p.id)?.version !== p.snapshot_id) lists.delete(p.id)
+  const out = pages.flatMap((page) => page.items.filter(Boolean).map(slimList))
+  // The songs known already are the right ones if theirs hasn't changed. (Those from
+  // before a change would give Up next the old order.)
+  for (const x of out) { const l = lists.get(x.id); if (l) l.old = l.version !== x.snapshot_id }
   return out
 }
 
@@ -132,6 +134,12 @@ const slim = (t) => ({
   uri: t.uri, id: t.id, name: t.name, duration_ms: t.duration_ms,
   artists: (t.artists || []).map((a) => ({ id: a.id, name: a.name })),
   album: t.album && { uri: t.album.uri, name: t.album.name, images: t.album.images },
+})
+
+const slimList = (x) => ({
+  id: x.id, uri: x.uri, name: x.name, images: x.images, snapshot_id: x.snapshot_id,
+  owner: x.owner && { id: x.owner.id, display_name: x.owner.display_name },
+  items: x.items && { total: x.items.total }, tracks: x.tracks && { total: x.tracks.total },
 })
 
 // Runs `job` for the pages after the first of a list of `count`, a few at a time,
@@ -166,12 +174,16 @@ async function allSongs(path, pick, { max = 1000, onPart, known, wanted = () => 
 
 // The songs of a playlist. Spotify answers 403 or 404 for the ones it won't
 // share (its own mixes, for example); those can still be played whole.
-// Remembered while the app is open, until the playlist changes.
-const lists = new Map() // playlist id -> { version, songs }
+// Remembered while the app is open, until the playlist changes. `old`: it has
+// changed, or is from the last time and Spotify hasn't said yet whether it did.
+const lists = new Map() // playlist id -> { version, songs, old }
 export async function getPlaylistTracks(id, { version, onPart, wanted } = {}) {
   const hit = lists.get(id)
   if (hit && version && hit.version === version) return hit.songs
-  const songs = await allSongs(`/playlists/${id}/items`, (x) => x.item ?? x.track, { onPart, wanted })
+  const songs = await allSongs(`/playlists/${id}/items`, (x) => x.item ?? x.track, { onPart, wanted }).catch((e) => {
+    if (e.status === 403 || e.status === 404) lists.delete(id) // not shared any more
+    throw e
+  })
   if (version) {
     lists.delete(id)
     lists.set(id, { version, songs })
@@ -215,7 +227,7 @@ export const addToQueue = (uri, deviceId) => api('/me/player/queue', { method: '
 const albums = new Map()
 export async function songOrder(context) {
   const [, kind, id] = (context || '').split(':')
-  if (kind === 'playlist') return lists.get(id)?.songs || null
+  if (kind === 'playlist') { const l = lists.get(id); return (!l?.old && l?.songs) || null }
   if (kind !== 'album') return null
   if (!albums.has(id)) {
     const t = await getAlbumTracks(id).catch(() => null)
@@ -247,10 +259,27 @@ export async function getLiked(opts) {
     const k = old?.length ? top.findIndex((t) => t.uri === old[0].uri) : -1
     // (the same number of songs, and the same ones from there on)
     if (k < 0 || n !== likedSongs.total + k || top.slice(k).some((t, i) => t.uri !== old[i]?.uri)) return null
-    return [...top.slice(0, k), ...old]
+    return k ? [...top.slice(0, k), ...old].slice(0, 1000) : old
   } })
   likedSongs = { songs, total }
   return songs
+}
+
+// The songs of a playlist or of Liked Songs as far as they are known without
+// asking: what to show until Spotify has answered.
+export const knownSongs = (id) => (id === 'liked' ? likedSongs : lists.get(id))?.songs || null
+// Keeps the songs of this list for the next start, which takes them up again with
+// recallLists. After a logout, or for a new login, nothing may be left of them.
+export const keepList = (id) => keepSongs(id, id === 'liked' ? likedSongs : lists.get(id))
+export function recallLists() {
+  const l = recall()
+  if (l?.id === 'liked') likedSongs = { songs: l.songs, total: l.total }
+  else if (l) lists.set(l.id, { songs: l.songs, version: l.version, old: true })
+}
+export function forgetLists() {
+  likedSongs = null
+  lists.clear()
+  forget()
 }
 // Every song of an album, in pages of 50 (an album can have more). Kept as Spotify
 // sends them, so linked_from stays: songOrder needs it.

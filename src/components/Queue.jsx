@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { getLiked, getPlaylistTracks } from '../spotify/api.js'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { getLiked, getPlaylistTracks, keepList, knownSongs } from '../spotify/api.js'
 import { PlaylistBar } from './PlaylistBar.jsx'
 import { AddButton, UpNext } from './UpNext.jsx'
 import { pickImage, playsFrom, songsAround } from '../util.js'
@@ -19,49 +19,78 @@ const Songs = memo(function Songs({ tracks, current, onPlay, compact, waiting, o
   ))
 })
 
+// At a start the music goes first: the songs from last time are drawn once the first
+// requests are out, and only as many as fill the window until a moment after the song
+// and the in-app player are there (or don't come).
+let started = false
+
 // `float` (Aesthetic mode only) lets the songs float: { shrink, hold, leaving, onHide }.
 export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, compact, covers, openLib, up, float, className = '' }) {
   // What's playing from: named above the songs that come after yours.
   const from = playlists.find((x) => x.uri === p.context)?.name || (p.context?.startsWith('spotify:album:') ? 'the album' : '')
   const pl = playlists.find((x) => x.id === selected)
-  const [tracks, setTracks] = useState(null)
+  const there = Boolean(p.track) && p.connection !== 'connecting'
+  const [most, setMost] = useState(started || there ? Infinity : 0) // how many songs to draw
+  const [list, setList] = useState(() => (pl ? { id: pl.id, songs: knownSongs(pl.id) } : {}))
+  // (a playlist you had open before just takes the place of this one)
+  const tracks = (pl && (list.id === pl.id || (!pl.liked && knownSongs(pl.id))) && list.songs) || null
   const [blocked, setBlocked] = useState(false)
   const [round, setRound] = useState(0)
-  const shownId = useRef(null)
+  const fails = useRef({}) // Spotify's errors in a row for one list
+  const now = useRef(null)
+  now.current = { p, pl, list, blocked }
+
+  useEffect(() => {
+    if (most === Infinity) { started = true; return }
+    const id = setTimeout(() => setMost(most ? Infinity : 1 + Math.ceil(window.innerHeight / (float ? 60 : 40))), !most ? 0 : there ? 500 : 2000)
+    return () => clearTimeout(id)
+  }, [most, there])
 
   useEffect(() => {
     if (!pl) return
     let live = true
     let again = 0
-    // Liked or unliked a song while Liked Songs is open: only that one changes.
-    const more = pl.liked && shownId.current === pl.id
-    shownId.current = pl.id
-    if (!more) setTracks(null)
-    setBlocked(false)
-    const onPart = (t) => live && !more && setTracks(t)
+    // The songs known already stay until the whole new list is there: when you like
+    // one while Liked Songs is open, or when it changed since last time, only that changes.
+    const setTracks = (songs) => setList({ id: pl.id, songs })
+    const { list, blocked } = now.current
+    const old = (list.id === pl.id && !blocked && list.songs) || knownSongs(pl.id)
+    // (a list Spotify didn't share keeps saying so while it is asked again)
+    if (list.id !== pl.id || !blocked) { setTracks(old); setBlocked(false) }
+    let part = false // the first songs of a long list got here
+    const onPart = (t) => { part = true; if (live && !old?.length) { setTracks(t); setBlocked(false) } }
     const wanted = () => live || playsFrom(now.current.p, pl.uri)
     const load = pl.liked ? getLiked({ onPart, wanted }) : getPlaylistTracks(pl.id, { version: pl.snapshot_id, onPart, wanted })
     load
-      .then((t) => live && setTracks(t))
+      .then((t) => { if (live) { fails.current = {}; setTracks(t); setBlocked(false); keepList(pl.id) } })
       .catch((e) => {
         if (!live) return
-        if (e.status) { setTracks([]); setBlocked(true) } else again = setTimeout(() => setRound((n) => n + 1), 5000) // no network: try again
+        const later = (ms) => { again = setTimeout(() => setRound((n) => n + 1), ms) }
+        const refuse = () => { setTracks([]); setBlocked(true) }
+        if (!e.status) return later(5000) // no network
+        // Spotify said no. ("Too many requests" and its own failures pass.)
+        if (e.status < 500 && e.status !== 429) { refuse(); keepList(pl.id); return }
+        // What is on screen stays, and Spotify is asked again, less and less often.
+        const key = `${pl.id} ${pl.snapshot_id}`, n = fails.current.key === key ? fails.current.n : 0
+        fails.current = { key, n: n + 1 }
+        later(Math.min(120000, (e.status === 429 ? 30000 : 5000) * 2 ** n))
+        // Still no songs after a few tries: offer to play the list whole meanwhile.
+        if (n >= 2 && !old && !part) refuse()
       })
     return () => { live = false; clearTimeout(again) }
   }, [pl?.id, pl?.snapshot_id, round])
 
-  const now = useRef(null)
-  now.current = { p, pl, tracks }
   const play = useCallback((uri) => {
-    const { p, pl, tracks } = now.current
-    if (pl.liked) p.playUris(songsAround(tracks, uri), uri)
+    const { p, pl, list } = now.current
+    if (pl.liked) p.playUris(songsAround(list.songs, uri), uri)
     else p.playContext(pl.uri, uri)
   }, [])
 
   const browse = <button className="chip browse" onClick={openLib}>Browse · L</button>
 
   const ref = useRef(null)
-  const songs = up.open && !compact ? up.list : tracks
+  const drawn = useMemo(() => (tracks?.length > most ? (most ? tracks.slice(0, most) : null) : tracks), [tracks, most])
+  const songs = up.open && !compact ? up.list : drawn
   const none = songs && !(up.open && !compact ? songs.mine.length + songs.missing.length + songs.rest.length : songs.length)
   const { small, busy, handlers } = useShrink(ref, { on: Boolean(float?.shrink), hold: float?.hold || none, wait: !songs || float?.leaving })
   useFloat(ref, { on: Boolean(float), small, leaving: Boolean(float?.leaving), current: p.track?.uri, songs, shows: `${up.open} ${selected} ${Boolean(songs)}` })
@@ -89,9 +118,9 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
                   <button className="chip" onClick={() => play()}>Play “{pl.name}”</button>
                 </div>
               )}
-              {tracks === null && <p className="muted">Loading songs…</p>}
+              {tracks === null && !knownSongs(pl.id) && <p className="muted">Loading songs…</p>}
               {tracks?.length === 0 && !blocked && <p className="muted">{pl.liked ? 'No liked songs yet. Press the heart on a song you like.' : 'No songs in this playlist yet.'}</p>}
-              {tracks?.length > 0 && <Songs tracks={tracks} current={p.track?.uri} onPlay={play} compact={compact} waiting={up.waiting} onAdd={up.add} />}
+              {drawn?.length > 0 && <Songs tracks={drawn} current={p.track?.uri} onPlay={play} compact={compact} waiting={up.waiting} onAdd={up.add} />}
             </div>
           )}
         </>

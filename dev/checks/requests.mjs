@@ -126,7 +126,8 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
           const { page, close } = await start({ settings: { output: 'spotify' } })
           await busy(page, 2000)
           await page.locator('.list .row').nth(4).dispatchEvent('click'); await sleep(500); await page.keyboard.press('Space')
-          is('choosing a song and then pause, on another device', await took(page, 2), ['play', 'pause'])
+          // (pause cancels a chosen song that is still on its way)
+          is('choosing a song and then pause, on another device', await took(page, 1), ['pause'])
           is('so the music is paused', await paused(page))
           await close()
         },
@@ -203,7 +204,7 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
 
     // The web version open in two tabs: both renew the login at the same moment,
     // and this Spotify takes each renewal key only once.
-    async twoTabs() {
+    async twoTabsLogin() {
       const fake = readFileSync(new URL('../fake-spotify.js', import.meta.url), 'utf8')
       const expire = () => localStorage.setItem('sp-token', JSON.stringify({ access_token: 'old', refresh_token: 'r', expires_at: 0 }))
       // Makes a tab ask what plays right now, as when you come back to it.
