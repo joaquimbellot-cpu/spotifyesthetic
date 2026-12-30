@@ -93,6 +93,12 @@ function start({ hub, show, icon, window }) {
   })
   popup.loadFile(path.join(__dirname, 'tray-popup.html'))
   popup.on('blur', hide)
+  // Ctrl+W or Alt+F4 only puts it away: a closed window can't be shown again.
+  // Quitting must still be able to close it.
+  let quitting = false
+  app.once('before-quit', () => { quitting = true })
+  popup.on('close', (e) => { if (!quitting) { e.preventDefault(); hide() } })
+  popup.on('closed', () => { clearInterval(leaveTimer); popup = null })
   // Closing the main window still quits the app.
   window()?.once('closed', () => { clearInterval(leaveTimer); popup?.destroy(); popup = null; tray?.destroy(); tray = null })
   popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))

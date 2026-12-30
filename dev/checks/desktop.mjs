@@ -96,6 +96,58 @@ function topbarRequest(handle, headers) {
   catch (e) { return `threw ${e.name}` }
 }
 
+// The tray mini player (tray.cjs) as on Windows, with stand-ins for Electron and for
+// timers. Like Electron's, a window that was closed throws on almost any use.
+function loadTray() {
+  const file = fileURLToPath(new URL('../../desktop/electron/tray.cjs', import.meta.url))
+  const app = new EventEmitter(), main = new EventEmitter(), windows = [], timers = new Set(), sent = []
+  let publish
+  class BrowserWindow extends EventEmitter {
+    shown = false
+    gone = false
+    contents = { send: (channel) => sent.push(channel), setWindowOpenHandler() {}, on() {} }
+    constructor() { super(); windows.push(this) }
+    use() { if (this.gone) throw new TypeError('Object has been destroyed') }
+    get webContents() { this.use(); return this.contents }
+    loadFile() {}
+    isVisible() { this.use(); return this.shown }
+    show() { this.use(); this.shown = true }
+    hide() { this.use(); this.shown = false }
+    focus() { this.use() }
+    setBounds() { this.use() }
+    getBounds() { this.use(); return { x: 0, y: 0, width: 360, height: 300 } }
+    destroy() { if (!this.gone) { this.gone = true; this.emit('closed') } }
+    // Ctrl+W, Alt+F4 and quitting all ask a window to close this way.
+    close() { let kept = false; this.emit('close', { preventDefault: () => { kept = true } }); if (!kept) this.destroy() }
+  }
+  class Tray extends EventEmitter {
+    setToolTip() {}
+    setContextMenu() {}
+    getBounds() { return { x: 900, y: 740, width: 16, height: 16 } }
+    destroy() {}
+  }
+  const area = { x: 0, y: 0, width: 1280, height: 720 }
+  const electron = {
+    app, Tray, BrowserWindow, Menu: { buildFromTemplate() {} }, ipcMain: { on() {}, handle() {} },
+    nativeImage: { createEmpty: () => ({ addRepresentation() {}, isEmpty: () => false }) },
+    screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }), getDisplayNearestPoint: () => ({ workArea: area, bounds: area }) },
+  }
+  const fakes = { electron, 'node:fs': { readFileSync() {} }, 'node:path': path }
+  const mod = { exports: {} }
+  new Function('require', 'module', '__dirname', 'process', 'setInterval', 'clearInterval', readFileSync(file, 'utf8'))(
+    (id) => fakes[id], mod, path.dirname(file), { platform: 'win32', env: {} },
+    (fn) => { const timer = { fn }; timers.add(timer); return timer }, (timer) => timers.delete(timer))
+  mod.exports.start({ hub: { onChange: (fn) => { publish = fn } }, show() {}, icon: '', window: () => main })
+  // What each of these throws would stop the real app behind an error box.
+  const tried = (fn) => { try { fn(); return 'ok' } catch (e) { return `threw ${e.message}` } }
+  return {
+    app, main, popup: windows[0], sent,
+    open: () => tried(mod.exports.open),
+    tick: () => tried(() => { for (const t of timers) t.fn() }),
+    publish: () => tried(() => publish({ loggedIn: false })),
+  }
+}
+
 export default ({ open, sleep, is, until, ready, apiCalls }) => ({
   // A token header with characters above ASCII has more bytes than the token
   // has characters; that must be refused, not thrown in the main process.
@@ -113,6 +165,24 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('desktop app: neither one throws in the main process', threw, [])
     is('desktop app: the app is still served after them', await get('/'), 200)
     stop()
+  },
+  // Ctrl+W or Alt+F4 in the Windows tray popup must not end its window for good.
+  desktopTrayClose: async () => {
+    const t = loadTray()
+    t.open()
+    t.popup.close()
+    is('desktop app: closing the tray mini player puts it away', [t.popup.gone, t.popup.shown], [false, false])
+    is('desktop app: nothing throws afterwards, on the timer or on news from the player', [t.tick(), t.publish()], ['ok', 'ok'])
+    t.sent.length = 0
+    is('desktop app: it opens again and hears from the player', [t.open(), t.popup.shown, t.publish(), t.sent], ['ok', true, 'ok', ['tray:opened', 'tray:state']])
+    t.app.emit('before-quit')
+    t.popup.close()
+    is('desktop app: quitting is not held up by the open mini player', t.popup.gone, true)
+    is('desktop app: nothing throws while it quits', [t.tick(), t.publish(), t.open(), t.tick()], ['ok', 'ok', 'ok', 'ok'])
+    const u = loadTray()
+    u.open()
+    u.main.emit('closed')
+    is('desktop app: closing the main window still takes the mini player with it', [u.popup.gone, u.tick(), u.publish()], [true, 'ok', 'ok'])
   },
   // The saved login and settings belong to the address the page opens on, port included.
   desktopPort: async () => {
