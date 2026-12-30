@@ -74,8 +74,11 @@ jobs:
           EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
           EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
           EVS_PYTHON: python
+          # Push and manual Linux builds pack the .deb with gzip, which takes a third of the time of xz.
+          # Only the release keeps xz, so the file friends download is unchanged.
+          DIST_ARGS: ${{ matrix.target == 'linux' && github.event_name != 'release' && '-- -c.deb.compression=gz' || '' }}
         shell: bash
-        run: npm run dist:${{ matrix.target }} 2>&1 | tee ../build.log; exit ${PIPESTATUS[0]}
+        run: npm run dist:${{ matrix.target }} $DIST_ARGS 2>&1 | tee ../build.log; exit ${PIPESTATUS[0]}
       - name: Show what went wrong
         if: failure()
         shell: bash
@@ -91,6 +94,8 @@ jobs:
             desktop/release/*.exe
             desktop/release/*.dmg
           if-no-files-found: error
+          # The installers are compressed already; zipping them again only costs CPU time.
+          compression-level: 0
           # So a re-run of a job that failed after this step can get past it.
           overwrite: true
       - name: Attach to the release
