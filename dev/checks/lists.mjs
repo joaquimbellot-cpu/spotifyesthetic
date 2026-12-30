@@ -272,4 +272,41 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors', errors, [])
     await close()
   },
+
+  // The songs grow when you reach for the edge of the screen, and must hear you leave from there.
+  async sideSongsEdge() {
+    const { page, errors, close } = await open({ index: 5, position: 20000 })
+    await ready(page); await page.mouse.move(720, 700)
+    const small = (ms = 4000) => until(page, () => document.querySelector('.queue.small'), null, ms)
+    const big = () => until(page, () => document.querySelector('.queue:not(.small)'), null, 1000)
+    const reach = async () => { await page.mouse.move(2, 480); await big(); await sleep(600) }
+    await small(12000); await sleep(600)
+    await reach(); await sleep(2500)
+    is('with the mouse resting at the edge they stay big', await page.locator('.queue.small').count(), 0)
+    await page.mouse.move(720, 700)
+    is('they get small after jumping from the edge to the middle', await small())
+    await sleep(600); await reach()
+    const low = await page.evaluate(() => document.querySelector('.queue').getBoundingClientRect().bottom + 40)
+    await page.mouse.move(2, low, { steps: 8 }); await page.mouse.move(300, low, { steps: 8 })
+    is('and after going down the edge and out below them', await small())
+    await sleep(600); await reach()
+    // From the songs into the margin beside them is still at the edge.
+    await page.mouse.move(120, 480, { steps: 4 }); await page.mouse.move(2, 480, { steps: 8 }); await sleep(2500)
+    is('going from the songs to the edge keeps them big', await page.locator('.queue.small').count(), 0)
+    await page.mouse.move(720, 700)
+    is('and they get small when you leave from there', await small())
+    // A click on a small cover, as quick as can be: it grows under the mouse, and the + must not get it.
+    await sleep(900)
+    const pick = await page.evaluate(() => { const r = document.querySelector('.queue .row[data-away="2"], .queue [data-away="2"] .row'), b = r.getBoundingClientRect(); return { name: r.querySelector('b').textContent, x: b.x + b.width / 2, y: b.y + b.height / 2 } })
+    await page.mouse.move(pick.x, pick.y); await sleep(30); await page.mouse.down(); await page.mouse.up()
+    is('a quick click on a small cover plays that song', await until(page, (n) => document.querySelector('.card b').textContent === n, pick.name, 3000))
+    await sleep(600)
+    const row = page.locator('.queue .rowwrap', { has: page.locator('b', { hasText: pick.name }) }).first()
+    const queued = () => page.evaluate(() => window.fake.st.queue.length)
+    const n = await queued()
+    await row.hover(); await sleep(600); await row.locator('.add').click(); await sleep(300)
+    is('and the + still works once the list is big', await queued(), n + 1)
+    is('no errors at the edge', errors, [])
+    await close()
+  },
 })
