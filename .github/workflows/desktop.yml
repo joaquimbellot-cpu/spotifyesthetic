@@ -76,6 +76,8 @@ jobs:
             desktop/release/*.exe
             desktop/release/*.dmg
           if-no-files-found: error
+          # So a re-run of a job that failed after this step can get past it.
+          overwrite: true
       - name: Attach to the release
         if: github.event_name == 'release'
         shell: bash
