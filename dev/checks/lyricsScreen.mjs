@@ -69,6 +69,30 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('the cover covers a 3440 px wide and a 4K window, from edge to edge', got.slice(0, 2).map((x) => x.slice(0, 4)), [[true, true, true, true], [true, true, true, true]])
     is('on a normal window the cover is still 2944 by 1840, centred', got[2], [true, true, true, true, 2944, 1840, 0, 0])
   },
+  // Messages over the flat black: the older ones fade under that colour, not through a
+  // mask on the whole screen. Every other background keeps the mask.
+  async lyricsMessagesFade() {
+    const { page, errors, close } = await open({ paused: true, position: 24000, settings: { mode: 'lyr', lyStyle: 'chat', lyBg: 'colour', video: false } })
+    await page.waitForSelector('#lyr .ls-chat .bub', { state: 'attached' })
+    // (mask on the messages?, colour laid over them?)
+    const how = () => page.evaluate(() => {
+      const f = document.querySelector('.ls-chat .thread').parentElement, over = getComputedStyle(f, '::after')
+      return [getComputedStyle(f).maskImage.startsWith('linear-gradient'), over.backgroundImage.startsWith('linear-gradient') && over.opacity === '1']
+    })
+    const pick = (name) => page.locator('.lybgs button', { hasText: name }).click()
+    await sleep(1100)
+    is('on a background colour, Messages fade through a mask', await how(), [true, false])
+    await page.getByRole('button', { name: 'Lyric style' }).click()
+    await page.locator('#lytab-colour').click()
+    await pick('Black')
+    is('while the background is still turning black, the mask stays', await how(), [true, false])
+    await until(page, () => getComputedStyle(document.querySelector('.ls-chat .frame'), '::after').opacity === '1' && getComputedStyle(document.querySelector('.ls-chat .frame')).maskImage === 'none', null, 3000)
+    is('on the flat black, the colour is laid over them instead', await how(), [false, true])
+    await pick('Album cover')
+    is('over the album cover the mask is back at once', await how(), [true, false])
+    is('no errors on Messages', errors, [])
+    await close()
+  },
   // Left in the moment between asking for full screen and getting it.
   async lyricsLeftEarly() {
     const { page, errors, close } = await open({ settings: { mode: 'lyr', video: false } })

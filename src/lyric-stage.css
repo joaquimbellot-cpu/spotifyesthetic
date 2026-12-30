@@ -83,6 +83,11 @@
 /* Messages */
 .ls-chat{--own:Manrope;--ownw:700}
 .ls-chat .frame{inset:0;display:block;overflow:hidden;-webkit-mask-image:linear-gradient(transparent 5%,#000 38%);mask-image:linear-gradient(transparent 5%,#000 38%)}
+/* Over the flat black, that colour laid on top looks the same as the mask and is
+   much less work each frame. It waits out a background still fading to black. */
+.ls-chat.on-black .frame:not(.intro){animation:lsBare 0s .9s forwards}
+.ls-chat.on-black .frame:not(.intro)::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(var(--b) 5%,transparent 38%);animation:lsIn 0s .9s both}
+@keyframes lsBare{to{-webkit-mask-image:none;mask-image:none}}
 .ls-chat .thread{position:absolute;left:calc(50cqw - min(43cqw,58cqh));right:calc(50cqw - min(43cqw,58cqh));max-width:none;bottom:17cqh;display:flex;flex-direction:column;gap:calc(var(--u) * .45)}
 .ls-chat .bub{position:relative;max-width:84%;width:fit-content;padding:.46em .9em .5em;border-radius:1.2em;font-family:var(--font,Manrope),sans-serif;font-weight:var(--fw,600);font-style:var(--fst,normal);font-size:calc(var(--u) * 2.9);line-height:1.26;letter-spacing:-.01em;text-transform:var(--case,none);animation:lsBub .55s cubic-bezier(.2,.7,.2,1) both;overflow-wrap:anywhere}
 .ls-chat .you{align-self:flex-start;background:color-mix(in srgb,var(--t) 13%,var(--b));color:var(--t)}
