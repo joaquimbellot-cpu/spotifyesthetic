@@ -173,7 +173,8 @@ function Detail({ view, p, me, playCtx, addRecent, up }) {
     let live = true
     setTracks(null); setBlocked(false); setFilter('')
     const onPart = (t) => live && setTracks(t)
-    const load = kind === 'liked' ? getLiked({ onPart }) : kind === 'album' ? getAlbumTracks(item.id) : getPlaylistTracks(item.id, { version: item.snapshot_id, onPart })
+    const wanted = () => live
+    const load = kind === 'liked' ? getLiked({ onPart, wanted }) : kind === 'album' ? getAlbumTracks(item.id) : getPlaylistTracks(item.id, { version: item.snapshot_id, onPart, wanted })
     load.then((t) => live && setTracks(t)).catch(() => { if (live) { setTracks([]); setBlocked(true) } })
     return () => { live = false }
   }, [kind, item.id])

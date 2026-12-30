@@ -90,8 +90,9 @@ const slim = (t) => ({
 })
 
 // Every song of a long list, up to `max`. The first 50 are handed to `onPart`
-// as soon as they arrive; the other pages are then fetched a few at a time.
-async function allSongs(path, pick, { max = 1000, onPart, known } = {}) {
+// as soon as they arrive; the other pages are then fetched a few at a time,
+// for as long as `wanted` says someone is still looking.
+async function allSongs(path, pick, { max = 1000, onPart, known, wanted = () => true } = {}) {
   const LIMIT = 50
   const get = (offset) => api(path, { query: { limit: LIMIT, offset } })
   const songs = (page) => (page?.items || []).map(pick).filter((t) => t?.uri && (!t.type || t.type === 'track')).map(slim)
@@ -104,8 +105,10 @@ async function allSongs(path, pick, { max = 1000, onPart, known } = {}) {
   const count = Math.ceil(Math.min(first.total ?? max, max) / LIMIT)
   let next = 1
   await Promise.all(Array.from({ length: 3 }, async () => {
-    while (next < count) { const i = next++; pages[i] = songs(await get(i * LIMIT)) }
+    while (next < count && wanted()) { const i = next++; pages[i] = songs(await get(i * LIMIT)) }
   }))
+  // (an error, so that part of a list is never remembered as the whole of it)
+  if (next < count) throw new Error('Left before the list had loaded')
   return pages.flat()
 }
 
@@ -113,10 +116,10 @@ async function allSongs(path, pick, { max = 1000, onPart, known } = {}) {
 // share (its own mixes, for example); those can still be played whole.
 // Remembered while the app is open, until the playlist changes.
 const lists = new Map() // playlist id -> { version, songs }
-export async function getPlaylistTracks(id, { version, onPart } = {}) {
+export async function getPlaylistTracks(id, { version, onPart, wanted } = {}) {
   const hit = lists.get(id)
   if (hit && version && hit.version === version) return hit.songs
-  const songs = await allSongs(`/playlists/${id}/items`, (x) => x.item ?? x.track, { onPart })
+  const songs = await allSongs(`/playlists/${id}/items`, (x) => x.item ?? x.track, { onPart, wanted })
   if (version) {
     lists.delete(id)
     lists.set(id, { version, songs })

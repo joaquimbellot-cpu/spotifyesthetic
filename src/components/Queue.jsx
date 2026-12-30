@@ -39,7 +39,8 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
     if (!more) setTracks(null)
     setBlocked(false)
     const onPart = (t) => live && !more && setTracks(t)
-    const load = pl.liked ? getLiked({ onPart }) : getPlaylistTracks(pl.id, { version: pl.snapshot_id, onPart })
+    const wanted = () => live
+    const load = pl.liked ? getLiked({ onPart, wanted }) : getPlaylistTracks(pl.id, { version: pl.snapshot_id, onPart, wanted })
     load
       .then((t) => live && setTracks(t))
       .catch((e) => {

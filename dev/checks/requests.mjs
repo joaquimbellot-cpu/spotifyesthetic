@@ -199,6 +199,54 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
       ])
     },
 
+    // A long list you leave before it has loaded is not fetched to the end.
+    async leftLists() {
+      const { page, errors, close } = await open({ playlists: [12, 500, 500], liked: 500, settings: { songsShrink: false } })
+      await ready(page)
+      // Counts the page requests of one list. All but its first page wait until `go`.
+      const hold = (path) => page.evaluate((path) => {
+        const real = window.realFetch ||= window.fetch
+        const h = window.held = { asked: 0, waiting: [] }
+        window.fetch = async (...a) => {
+          const u = new URL(a[0], location.href)
+          if (u.pathname === `/v1${path}` && (h.asked++, +u.searchParams.get('offset'))) await new Promise((r) => (h.open ? r() : h.waiting.push(r)))
+          return real(...a)
+        }
+      }, path)
+      const under = () => until(page, () => window.held.waiting.length === 3)
+      const go = async () => {
+        await page.evaluate(() => { window.held.open = true; window.held.waiting.forEach((r) => r()) })
+        await sleep(800)
+        return page.evaluate(() => window.held.asked)
+      }
+      const all = (rows) => until(page, (rows) => document.querySelectorAll(rows).length === 500, rows)
+      const bar = (name) => page.locator('.pls').getByText(name).click()
+
+      await hold('/playlists/p1/items')
+      await bar('Morning coffee'); await under(); await bar('Late night drive')
+      is('leaving a playlist in the side list stops its page requests', await go(), 4)
+      await bar('Morning coffee')
+      is('going back to it loads all of it', await all('.list .row'))
+      const n = await apiCalls(page, 'GET', '/playlists/p1/items')
+      await bar('Late night drive'); await bar('Morning coffee'); await all('.list .row')
+      is('a list that was loaded to the end is remembered', await apiCalls(page, 'GET', '/playlists/p1/items'), n)
+
+      await hold('/me/tracks')
+      await bar('Liked Songs'); await under(); await bar('Late night drive')
+      is('the same for Liked Songs', await go(), 4)
+      await bar('Liked Songs')
+      is('and all of them load when you come back', await all('.list .row'))
+
+      await bar('Late night drive'); await page.keyboard.press('l')
+      await hold('/playlists/p2/items')
+      await page.getByLabel('Open Everything I like').click(); await under(); await page.getByLabel('Back').click()
+      is('leaving a playlist in the library stops them too', await go(), 4)
+      await page.getByLabel('Open Everything I like').click()
+      is('and it loads all of it when opened again', await all('.songs .song'))
+      is('without errors', errors, [])
+      await close()
+    },
+
     // Spotify sends the browser back to /callback. Only a reply to a login that
     // this browser started (same state, same verifier) may be exchanged for a token.
     async loginCallback() {
