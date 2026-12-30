@@ -490,4 +490,64 @@ export default ({ open, sleep, is, until, ready }) => ({
     is('no errors with a long list', errors, [])
     await close()
   },
+  // Spotify failing for a moment is not Spotify saying no.
+  async songsHiccup() {
+    const { page, errors, close } = await open({ settings: { playlist: 'p0' } })
+    await ready(page)
+    // `fail` turns down requests for one list's songs. The long waits before the
+    // next try are cut to a tenth, and noted in `waits`.
+    await page.evaluate(() => {
+      const later = window.setTimeout
+      window.waits = []
+      window.setTimeout = (f, ms, ...a) => { if (ms >= 5000) window.waits.push(ms); return later(f, ms >= 5000 ? ms / 10 : ms, ...a) }
+      window.fail = (id, status, times = 1, offset = 0) => {
+        window.asked = window.lost = 0; window.waits = []
+        window.fake.respond = (u) => {
+          if (u.pathname !== `/v1/playlists/${id}/items` || +u.searchParams.get('offset') !== offset) return
+          if (window.asked++ < times) return new Response('{}', { status, headers: status === 429 ? { 'Retry-After': '60' } : {} })
+        }
+      }
+      // The box, and the list getting shorter again, are noted as they happen.
+      window.watch = () => {
+        let most = 0
+        window.box = false; window.shrank = false
+        window.watching?.disconnect()
+        window.watching = new MutationObserver(() => {
+          const n = document.querySelectorAll('.list .row').length
+          if (document.querySelector('.blocked')) window.box = true
+          if (n < most) window.shrank = true
+          most = Math.max(most, n)
+        })
+        window.watching.observe(document.querySelector('.queue'), { childList: true, subtree: true })
+      }
+    })
+    const pick = async (name, ...how) => { await page.evaluate((how) => window.fail(...how), how); await page.locator('.pls button', { hasText: name }).click(); await page.evaluate(() => window.watch()) }
+    const rows = (n) => until(page, (n) => document.querySelectorAll('.list .row').length === n, n, 5000)
+    const seen = () => page.evaluate(() => [window.box, window.shrank])
+
+    // (the list on screen until the new one is there goes first, so each one starts empty)
+    await page.evaluate(() => window.fail('p1', 502))
+    await page.locator('.pls button', { hasText: 'Morning coffee' }).click(); await page.evaluate(() => window.watch())
+    is('one error from Spotify and the songs still arrive', await rows(60))
+    is('without “didn’t share” on the way', (await seen())[0], false)
+
+    await pick('Everything I like', 'p2', 502, 1, 50)
+    is('an error further down the list is tried again too', await rows(500))
+    is('and the songs already shown stay meanwhile', await seen(), [false, false])
+
+    await pick('Gym', 'p3', 429)
+    await until(page, () => window.waits.length, null, 3000); await sleep(100)
+    is('when Spotify is busy, the app waits longer and keeps loading', [await page.evaluate(() => window.waits.filter((ms) => ms >= 30000)), await page.locator('.blocked').count()], [[30000], 0])
+
+    await pick('Rainy days', 'p5', 500, 4)
+    is('a list that keeps failing can still be played', await until(page, () => document.querySelector('.blocked button'), null, 5000))
+    is('and is asked for ever less often', await page.evaluate(() => window.waits), [5000, 10000, 20000])
+    is('until its songs arrive after all', await until(page, () => !document.querySelector('.blocked') && document.querySelector('.list .row'), null, 8000))
+
+    await pick('Party', 'p6', 403, 99)
+    await until(page, () => document.querySelector('.blocked')); await sleep(800)
+    is('a list Spotify refuses is not asked for again', await page.evaluate(() => [window.asked, window.waits]), [1, []])
+    is('no errors but the ones Spotify sent', errors.filter((e) => !/status of (403|429|50[02])/.test(e)), [])
+    await close()
+  },
 })

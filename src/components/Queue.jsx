@@ -36,6 +36,7 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
   const tracks = (pl && (list.id === pl.id || (!pl.liked && knownSongs(pl.id))) && list.songs) || null
   const [blocked, setBlocked] = useState(false)
   const [round, setRound] = useState(0)
+  const fails = useRef({}) // Spotify's errors in a row for one list
   const now = useRef(null)
   now.current = { p, pl, list, blocked }
 
@@ -56,16 +57,24 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
     const old = (list.id === pl.id && !blocked && list.songs) || knownSongs(pl.id)
     // (a list Spotify didn't share keeps saying so while it is asked again)
     if (list.id !== pl.id || !blocked) { setTracks(old); setBlocked(false) }
-    const onPart = (t) => { if (live && !old?.length) { setTracks(t); setBlocked(false) } }
+    let part = false // the first songs of a long list got here
+    const onPart = (t) => { part = true; if (live && !old?.length) { setTracks(t); setBlocked(false) } }
     const load = pl.liked ? getLiked({ onPart }) : getPlaylistTracks(pl.id, { version: pl.snapshot_id, onPart })
     load
-      .then((t) => { if (live) { setTracks(t); setBlocked(false); keepList(pl.id) } })
+      .then((t) => { if (live) { fails.current = {}; setTracks(t); setBlocked(false); keepList(pl.id) } })
       .catch((e) => {
         if (!live) return
-        // No network, or Spotify is only busy and there are songs to show meanwhile: try again.
-        const busy = e.status === 429 || e.status >= 500
-        if (!e.status || (old?.length && busy)) again = setTimeout(() => setRound((n) => n + 1), e.status === 429 ? 30000 : 5000)
-        else { setTracks([]); setBlocked(true); keepList(pl.id) }
+        const later = (ms) => { again = setTimeout(() => setRound((n) => n + 1), ms) }
+        const refuse = () => { setTracks([]); setBlocked(true) }
+        if (!e.status) return later(5000) // no network
+        // Spotify said no. ("Too many requests" and its own failures pass.)
+        if (e.status < 500 && e.status !== 429) { refuse(); keepList(pl.id); return }
+        // What is on screen stays, and Spotify is asked again, less and less often.
+        const key = `${pl.id} ${pl.snapshot_id}`, n = fails.current.key === key ? fails.current.n : 0
+        fails.current = { key, n: n + 1 }
+        later(Math.min(120000, (e.status === 429 ? 30000 : 5000) * 2 ** n))
+        // Still no songs after a few tries: offer to play the list whole meanwhile.
+        if (n >= 2 && !old && !part) refuse()
       })
     return () => { live = false; clearTimeout(again) }
   }, [pl?.id, pl?.snapshot_id, round])
