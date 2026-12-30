@@ -1,5 +1,32 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
 export default ({ open, sleep, is, until, ready, apiCalls }) => ({
+  // A push on Messages or Tunnel that runs alone is left to the compositor; one
+  // that lands on a running push adds to it, so nothing jumps.
+  async lyricPushes() {
+    const lines = ['I got money on my mind', 'The table and the chair', 'Nothing on the wall', 'We walk along', '', 'Under the lamp']
+    for (const [style, name, target, from, first, second] of [['chat', 'Messages', '.thread', 1150, 4200, 7200], ['deep', 'Tunnel', '.frame', 3000, 12810, 4300]]) {
+      const { page, errors, close } = await open({ lines, paused: true, position: from, settings: { mode: 'lyr', lyStyle: style, video: false } })
+      await page.waitForSelector('#lyr .wd', { state: 'attached' })
+      const go = (ms) => page.evaluate((x) => { window.fake.setPos(x); window.fake.emit() }, ms)
+      // Each running push is held 200 ms in, so that it is still there for the next look.
+      const pushes = (n) => until(page, ([sel, n]) => document.querySelector(`.lystage ${sel}`).getAnimations().length >= n, [target, n])
+        .then(() => page.evaluate((sel) => document.querySelector(`.lystage ${sel}`).getAnimations().map((a) => { if (a.playState !== 'paused') { a.pause(); a.currentTime = 200 } return a.effect.composite }), target))
+      await sleep(300)
+      await go(first)
+      is(`${name}: a push on its own can run on the compositor`, await pushes(1), ['replace'])
+      // Where an older message is drawn (its own way of popping in left out), just before and just after the next one arrives.
+      if (style === 'chat') await page.evaluate(() => { const old = [...document.querySelectorAll('.lystage .bub')].at(-1); window.spot = () => document.querySelector('.lystage .thread').getBoundingClientRect().top + old.offsetTop; window.was = window.spot() })
+      await go(second)
+      if (style === 'deep') { await sleep(300); await go(first) }
+      is(`${name}: one that lands on it adds to it`, await pushes(2), ['replace', 'add'])
+      if (style === 'chat') is('and no message jumps', await page.evaluate(() => {
+        document.querySelector('.lystage .thread').getAnimations().at(-1).currentTime = 0
+        return Math.abs(window.spot() - window.was)
+      }), (x) => x < 1)
+      is(`${name}: no errors with pushes`, errors, [])
+      await close()
+    }
+  },
   // Only the line being sung is in a layer of its own, so a word's colour fade
   // repaints that line and not the whole wall of lyrics.
   async wallCurrentLineLayer() {
