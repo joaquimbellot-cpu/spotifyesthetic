@@ -183,6 +183,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // before every request it looks whether it is still the last one.
   const pickRef = useRef(null)
   const isLast = (press) => pickRef.current === press
+  const pickedAtRef = useRef(0) // when a song or list was last picked
   // Set when the in-app player reconnects in the middle of playing: once it's
   // back, carry on playing instead of waiting, paused, for a press of Play. It
   // stays set until that worked, through failed requests and further drops:
@@ -365,6 +366,14 @@ export function usePlayer(output, { fallbackContext } = {}) {
       if (!prev && outputRef.current !== 'app' && !resumeRef.current) movedHereRef.current = true
       lastLocalAt = Date.now()
       const other = Boolean(prev) && sdkUri(prev) !== sdkUri(st)
+      // What you picked can start a moment after Spotify said yes, when pause was
+      // already pressed (and may have come too early to do anything).
+      const now = Date.now(), starts = !st.paused && (!prev || prev.paused || other)
+      const unwanted = starts && pickRef.current === null && now - pickedAtRef.current < 15000 && now - pauseAtRef.current < 5000
+      if (unwanted) { pauseAtRef.current = now; setTimeout(() => player.pause()) }
+      // The end of a song on its own: it is back at its start. (The look every 2 s
+      // misses that if you had just moved to its last seconds.)
+      if (st.paused && prev && !prev.paused && !other && st.position < 1500 && sound.now() > sdkDuration(st) - 4000) stuck.end = true
       if (st.paused) sound.jump(st.position, false)
       // It has to load first: the state counts on during that, the sound doesn't.
       else if (st.loading || !prev || other) sound.jump(st.position, true, other)
@@ -377,7 +386,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
         if (d < -600 || d > 250) sound.jump(st.position)
       }
       if (!st.paused && !st.loading) sound.loaded()
-      if (!st.paused) {
+      if (!st.paused && !unwanted) {
         wantPlayRef.current = true
         askedRef.current = null
         if (resumeRef.current === 'tried') resumeRef.current = false
@@ -826,7 +835,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // "Play this": `what` was chosen, `fn` asks Spotify for it. Gives this press back.
   const playNew = async (what, fn) => {
     const mine = askedRef.current = pickRef.current = {}, away = notHere()
-    wake(); playAtRef.current = Date.now(); pauseAtRef.current = 0; setChosen(what)
+    wake(); pickedAtRef.current = playAtRef.current = Date.now(); pauseAtRef.current = 0; setChosen(what)
     try { await fn(mine) } catch (e) {
       if (!isLast(mine)) return mine
       // (Nor should a reconnect meanwhile play the old song.)
@@ -893,7 +902,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
         }
       }).catch((e) => { if (isLast(press)) throw e })
     }),
-    next: () => run(() => { if (!notHere()) wantPlay(); return local ? playerRef.current.nextTrack() : onActive((id) => sp.next(id)) }),
+    next: () => run(() => { pauseAtRef.current = 0; if (!notHere()) wantPlay(); return local ? playerRef.current.nextTrack() : onActive((id) => sp.next(id)) }),
     prev: () => run(() => { pauseAtRef.current = 0; return local ? playerRef.current.previousTrack() : onActive((id) => sp.previous(id)) }),
     seek: (ms) => {
       seekAtRef.current = Date.now()

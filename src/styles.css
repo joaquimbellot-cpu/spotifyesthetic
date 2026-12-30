@@ -287,7 +287,7 @@ body.libopen #aes [data-near],body.libopen .curwrap{animation-play-state:paused}
 .w:has(+.g){margin-right:0}
 .cur.ghost .w{animation:none!important;transition:opacity .16s}
 .cur.ghost .w.gone{opacity:0}
-@keyframes ghostIn{from{opacity:0}to{opacity:.24}}
+@keyframes ghostIn{from{opacity:0}}
 .mvon .stage{display:none}
 .mvon .lyrics{grid-column:2/4;justify-self:center;text-align:center;max-width:900px}
 .mvon .lyrics .prev{display:none}
@@ -337,11 +337,11 @@ body.libopen #aes [data-near],body.libopen .curwrap{animation-play-state:paused}
 #aes.big .lyrics{position:fixed;left:50%;bottom:calc(50% - var(--ph)/2 + 206px);width:calc(var(--pw)*.76);transform:translateX(-50%);text-align:center}
 #aes.big .lyrics :is(.prev,.next){display:none}
 #aes.big .lyrics{cursor:zoom-out}
-#aes.big .vibetag.open{cursor:auto}
+#aes.big .lyrics:has(.vibetag.open){cursor:auto}
 #aes.big .lyrics .curwrap{margin:0;align-items:end}
-#aes.big .lyrics .cur.ghost{opacity:.42;animation-name:overart}
+#aes.big .lyrics .cur.ghost{opacity:.42}
 #aes.big .lyrics .cur{font-size:calc(clamp(20px,2.3vw,36px)*var(--ly-fs,1));text-shadow:0 2px 18px rgba(0,0,0,.65)}
-@media(prefers-reduced-motion:reduce){.bigart .cover1.in,#aes.big .bar,#aes.big .lyrics .cur.ghost{animation:none}}
+@media(prefers-reduced-motion:reduce){.bigart .cover1.in,#aes.big .bar{animation:none}}
 /* lyrics that match the song's vibe (src/vibe.js picks one per song).
    Only opacity and transform animate, so each line stays cheap to draw. */
 /* On the album's own colours a red word on a red cover would be lost: there the

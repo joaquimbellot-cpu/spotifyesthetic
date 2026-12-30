@@ -799,6 +799,15 @@ export default ({ open, sleep, is, until, ready, few }) => {
       is('and does not start again by itself', await page.evaluate(() => [window.fake.st.paused, window.fake.sdk.filter((x) => x === 'resume').length]), [true, 0])
       await page.locator('[aria-label="Play"]').first().click()
       is('Play plays it again', await playing(page))
+      await sleep(1500)
+      // The slider dragged to its last second or so.
+      await page.locator('[aria-label="Seek"]').first().evaluate((el) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, el.max * 0.95)
+        el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+      is('moving to its end ends it too', await until(page, () => window.fake.st.paused, null, 5000))
+      await sleep(7000)
+      is('and it stays that way', await page.evaluate(() => [window.fake.st.paused, window.fake.sdk.filter((x) => x === 'resume').length]), [true, 1])
       await close()
     },
 
@@ -824,6 +833,30 @@ export default ({ open, sleep, is, until, ready, few }) => {
           await page.locator('[aria-label="Pause"]').first().dispatchEvent('click')
           await sleep(4500)
           is('nor one whose request was slow', await still(page), [true, true])
+          await close()
+        },
+        // The song starts here a moment after Spotify's yes, and Spotify refuses a pause before that.
+        ...[150, 600].map((ms) => async () => {
+          const { page, click, close } = await asking({}, () => {
+            const f = window.fake
+            window.__fakeOptions.latency = (u) => (u.pathname === '/v1/me/player/play' ? 400 : 40)
+            f.respond = (u) => {
+              if (u.pathname === '/v1/me/player/play') { setTimeout(() => f.start(f.st.uris, 3, f.st.context), 500); return window.say(204) }
+              return u.pathname === '/v1/me/player/pause' && f.st.paused ? window.say(403) : null
+            }
+          })
+          await click(3); await sleep(ms)
+          await page.locator('[aria-label="Pause"]').first().dispatchEvent('click')
+          await until(page, () => window.fake.cur() === 'spotify:track:t3'); await sleep(2500)
+          is(`nor one that starts late (pause after ${ms} ms)`, await still(page), [true, true])
+          await close()
+        }),
+        async () => {
+          const { page, click, close } = await asking({ remote: { id: 'phone', name: 'Phone', type: 'Smartphone' }, settings: { output: 'spotify' } }, () => { window.__fakeOptions.latency = (u) => (u.pathname === '/v1/me/player/play' ? 900 : 40) })
+          await click(3); await sleep(150)
+          await page.locator('[aria-label="Pause"]').first().dispatchEvent('click'); await sleep(150)
+          await page.getByLabel('Next', { exact: true }).dispatchEvent('click'); await sleep(3000)
+          is('Next after that pause plays, on a phone too', await page.evaluate(() => window.fake.st.paused), false)
           await close()
         },
         // The login has to be renewed first, which takes a while.
