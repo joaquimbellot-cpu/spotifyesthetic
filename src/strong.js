@@ -23,7 +23,29 @@ const LOUD = new Set(('love hate fire burn burning heart broken break fight scre
   'liebe herz feuer immer amore cuore fuoco sempre fogo coracao').split(' '))
 
 // Sung to fill a gap. These never stand out, however long they are held.
-export const FILLER = /^(?:(?:ye+a*h*|yea+|o+h*|a+h*|u+h*|e+[hy]*|a+y*|he+y*|ho+|wh?o+a*h*|wo+|mm+|hm+|huh|na+h*|la+|da+|du+|do+h*|ba+|ya+h*|yo+|ooh|ouais|hein|oye|gonna|wanna|gotta)+)$/
+const SOUNDS = 'ye+a*h* o+h* a+h* u+h* e+[hy]* a+y* he+y* ho+ wh?o+a*h* mm+ hm+ huh na+h* la+ da+ du+ do+h* ba+ ya+h* yo+ ouais hein oye gonna wanna gotta'
+// Read letter by letter, keeping every place in every sound we could be at. One
+// big pattern tries all the ways to cut a long "aaaa…" instead, for minutes.
+const FIRST = SOUNDS.split(' ').map((sound) => {
+  const steps = sound.match(/(\[\w+\]|\w)[+*?]?/g).map((p) => ({ has: p.replace(/\W/g, ''), more: /[+*]/.test(p.at(-1)), skip: /[*?]/.test(p.at(-1)) }))
+  steps.forEach((s, k) => {
+    let j = k + 1
+    while (steps[j]?.skip) j++
+    s.ends = j === steps.length
+    s.next = steps.slice(s.more ? k : k + 1, j + 1)
+  })
+  return steps[0]
+})
+export function isFiller(word) {
+  let at = FIRST, ends = false
+  for (const c of word) {
+    const here = at.filter((s) => s.has.includes(c))
+    if (!here.length) return false
+    ends = here.some((s) => s.ends)
+    at = [...new Set(here.flatMap((s) => (s.ends ? [...s.next, ...FIRST] : s.next)))]
+  }
+  return ends
+}
 
 // Fewer hits are easier to look at, and each of them counts for more: this long
 // (ms) between two of them, and longer before the same word hits again.
@@ -89,7 +111,7 @@ export function strengths(song, lang = 'en', pairs = []) {
     const aside = asides(line.words)
     line.words.forEach((w, k) => {
       const b = bare(w.text), last = k === count - 1
-      if (!b || aside[k] || FILLER.test(b)) return
+      if (!b || aside[k] || isFiller(b)) return
       const held = line.timed ? w.d / say(w) : 1 // how much longer than it takes to say
       const t = at[i][k], next = at[i][k + 1] ?? at[sung[n + 1]]?.[0] ?? Infinity
       const still = after(n, k), least = last ? stop : breath, waits = still >= least && (last || line.timed)
