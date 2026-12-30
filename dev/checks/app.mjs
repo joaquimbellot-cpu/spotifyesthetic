@@ -38,4 +38,32 @@ export default ({ open, sleep, is, until, ready }) => ({
     }
     await close()
   },
+  // Google Fonts takes its time, or never answers: the app doesn't wait for it.
+  async slowFonts() {
+    const { page, close } = await open({ paused: true, position: 3100, settings: { mode: 'lyr', lyStyle: 'poster', video: false } })
+    // Loads the app again. The stylesheet arrives after `ms`, or never. Its Anton
+    // is a much wider font of this computer's, so a late one changes every size.
+    const load = async (ms) => {
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
+      await page.route('https://fonts.googleapis.com/**', async (route) => {
+        if (ms === null) return
+        await sleep(ms)
+        await route.fulfill({ contentType: 'text/css', body: '@font-face{font-family:Anton;src:local("DejaVu Sans Mono"),local("Courier New");font-display:swap}' }).catch(() => {})
+      })
+      await page.reload({ waitUntil: 'commit' })
+      return until(page, () => document.querySelector('.ls-poster .line .wd'), null, 4000)
+    }
+    const sizes = () => page.evaluate(() => [...document.querySelectorAll('.ls-poster .line:not(.out) .lr')].map((r) => Math.round(parseFloat(r.style.fontSize))))
+    const arrived = () => until(page, () => [...document.fonts].some((f) => f.family.includes('Anton') && f.status === 'loaded'), null, 6000)
+    is('the app starts while Google Fonts does not answer', await load(null))
+    await load(0); await arrived(); await sleep(200)
+    const want = await sizes()
+    await load(1200)
+    const early = await sizes()
+    await arrived(); await sleep(200)
+    is('a late font changes the lyric sizes', JSON.stringify(early) !== JSON.stringify(want))
+    is('and they end up as if it had been there from the start', await sizes(), want)
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await close()
+  },
 })
