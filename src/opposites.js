@@ -1,7 +1,7 @@
 // Finds the places where a singer sets two opposite words against each other,
 // for Tunnel: "it felt so wrong and then so right", "you're hot, then you're cold".
 import { PAIRS } from './opposites.words.js'
-import { SHORT, asides, isFiller, isSmall, moments, plain } from './strong.js'
+import { SHORT, asides, isFiller, isSmall, plain } from './strong.js'
 
 const set = (s) => new Set(s.split(' '))
 // Words that join two opposites, and little ones that can stand between them.
@@ -106,11 +106,10 @@ const NEXT = 400 // and a moment to breathe before two others
 
 function candidates(song, lang = 'en') {
   let line = -1
-  const at = moments(song)
   const all = song.flatMap((l, i) => {
     if (!l.rest) line++
     // What somebody sings in the background doesn't count, unless it's the whole line.
-    const behind = asides(l.words), heard = l.words.map((w, k) => ({ i, k, line, t: at[i][k], text: w.text, b: plain(w.text), look: entry(w.text, lang) })).filter((w) => !behind[w.k] || behind.every(Boolean))
+    const behind = asides(l.words), heard = l.words.map((w, k) => ({ i, k, line, t: w.t, text: w.text, b: plain(w.text), look: entry(w.text, lang) })).filter((w) => !behind[w.k] || behind.every(Boolean))
     if (heard.length) heard.at(-1).last = true
     return heard
   })

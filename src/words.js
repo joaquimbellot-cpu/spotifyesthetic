@@ -19,6 +19,19 @@ export const isRtl = (text) => RTL.test(text)
 // How many letters wide a text is: a Chinese or Japanese one counts for two.
 export const letters = (text) => { let n = 0; for (const c of text) n += WIDE.test(c) ? 2 : 1; return n }
 
+// How much there is to sing in a word, about: { syl, len, wide } its syllables and
+// letters, and apart from those the Chinese, Japanese and Korean ones (`wide`), of
+// which each is about a syllable by itself (a kana is a shorter one).
+const VOWELS = /[aeiouyàâäáãåæèéêëìíîïòóôöõøœùúûüýÿаеёиоуыэюяіїαεηιουω]+/g
+const KANA = /[\p{sc=Hiragana}\p{sc=Katakana}]/gu, SIGN = /[\p{sc=Han}\p{sc=Hangul}]/gu
+const count = (s, re) => s.match(re)?.length || 0
+export function syllables(text) {
+  const s = text.normalize('NFC').toLowerCase(), wide = count(s, SIGN) + count(s, KANA) * 0.6
+  const rest = s.replace(SIGN, '').replace(KANA, '').replace(/[^\p{L}\p{N}]/gu, '')
+  // (the e at the end of "time" and "times" is silent)
+  return { syl: rest ? Math.max(1, count(rest.replace(/([^aeiouy])e(s|d)?$/, '$1'), VOWELS)) : 0, len: rest.length, wide }
+}
+
 let cutter
 function cut(token) {
   if (!PACKED.test(token) || typeof Intl === 'undefined' || !Intl.Segmenter) return [token]

@@ -10,8 +10,7 @@ const PAUSE = [{ text: '♪' }]
 const wordClass = (k, n) => `w${n > 2 && k % 3 === 1 ? ' s' : ''}${n > 1 && k === n - 1 ? ' k' : ''}`
 
 // One line: each word comes in, with the vibe's own animation (opacity and
-// transform only), when it is sung; in a song that only has a time for each line
-// they come in together. `k` says how many are there. `ghost` shows the whole
+// transform only), when it is sung. `k` says how many are there. `ghost` shows the whole
 // line faintly first, so you can read ahead and sing along.
 const Line = memo(function Line({ line, k, out, ghost }) {
   const words = line.rest ? PAUSE : line.words, n = words.length, on = line.rest ? 1 : k
