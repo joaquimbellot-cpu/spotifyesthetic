@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { loadCover } from '../cover.js'
 
 // Blurred album-art background. The blur is painted once into a tiny canvas,
 // which the GPU then scales up to fill the screen: smooth and almost free.
@@ -14,14 +15,7 @@ export function BgArt({ src }) {
       if (img) cx.drawImage(img, -8, -8, cv.width + 16, cv.height + 16)
       else { cx.fillStyle = '#1a1c26'; cx.fillRect(0, 0, cv.width, cv.height) }
     }
-    if (!src) { paint(null); return }
-    let live = true // a slow cover must not replace the one after it
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => live && paint(img)
-    img.onerror = () => live && paint(null)
-    img.src = src
-    return () => { live = false }
+    return loadCover(src, paint, () => paint(null)) // stopped, so a slow cover can't replace the one after it
   }, [src])
   return <canvas ref={ref} className="bg" width="64" height="40" aria-hidden="true" />
 }

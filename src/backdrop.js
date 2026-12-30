@@ -15,21 +15,30 @@ export function toLab(r, g, b) {
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
   return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s]
 }
+// The last colour worked out. They all go into this one array: a new one for each
+// of the many thousands on a screen made the browser work twice as long.
+const RGB = new Float64Array(3)
 function toRgb(L, a, b) {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3
-  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]
+  RGB[0] = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+  RGB[1] = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+  RGB[2] = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s
+}
+// Whether a screen can show the colour.
+const within = (v) => v >= -0.0005 && v <= 1.0005
+function fits(L, a, b) {
+  toRgb(L, a, b)
+  return within(RGB[0]) && within(RGB[1]) && within(RGB[2])
 }
 // This hue as strong as asked, or as strong as a screen can show it.
-const fits = (rgb) => Math.min(...rgb) >= -0.0005 && Math.max(...rgb) <= 1.0005
 function shade(L, C, h) {
   const x = Math.cos(h), y = Math.sin(h)
-  let rgb = toRgb(L, C * x, C * y)
-  if (!fits(rgb)) {
+  if (!fits(L, C * x, C * y)) {
     let lo = 0, hi = C
-    for (let k = 0; k < 9; k++) { const mid = (lo + hi) / 2; if (fits(toRgb(L, mid * x, mid * y))) lo = mid; else hi = mid }
-    rgb = toRgb(L, lo * x, lo * y)
+    for (let k = 0; k < 9; k++) { const mid = (lo + hi) / 2; if (fits(L, mid * x, mid * y)) lo = mid; else hi = mid }
+    toRgb(L, lo * x, lo * y)
   }
-  return rgb.map((v) => gam(clamp(v)) * 255)
+  return [gam(clamp(RGB[0])) * 255, gam(clamp(RGB[1])) * 255, gam(clamp(RGB[2])) * 255]
 }
 
 const DEG = Math.PI / 180
@@ -52,7 +61,7 @@ function vivid(h, top) {
   let best, most = 0
   for (let L = 0.58; L < 0.86; L += 0.03) {
     let C = 0
-    while (C < top && fits(toRgb(L, (C + 0.01) * Math.cos(h), (C + 0.01) * Math.sin(h)))) C += 0.01
+    while (C < top && fits(L, (C + 0.01) * Math.cos(h), (C + 0.01) * Math.sin(h))) C += 0.01
     if (C > most + 0.005) { most = C; best = shade(L, C, h) }
   }
   return `rgb(${best.map(Math.round).join(',')})`
@@ -130,31 +139,43 @@ export function backdrop(dots, tint) {
   // Every dot of the screen takes the colour that is nearest in the cover, so
   // its grey and black parts fill up with the colours next to them.
   const near = (n) => Float32Array.from({ length: n * N }, (_, i) => Math.exp(-((((i % N) + 0.5) / N - (Math.floor(i / N) + 0.5) / n) ** 2) / (2 * 0.17 ** 2)))
-  const gx = near(W), gy = near(H), share = [0, 0, 0, 0]
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const u = ((x + 0.5) / W) * 2 - 1, v = ((y + 0.5) / H) * 2 - 1
-    // (a little darker above and below, where the clock and the bar are)
-    const edge = smooth(0.05, 1.15, (Math.abs(u) ** 2.4 + Math.abs(v * 0.84) ** 2.4) ** (1 / 2.4))
-    let lum = 0, all = 0
-    share.fill(0)
+  const gx = near(W), gy = near(H), share = new Float64Array(4)
+  // A dot's weight is its column's times its row's, so each column of the cover
+  // is added up once for a whole row of the screen: all the weight, what each of
+  // the main colours has of it, and the light.
+  const col = new Float64Array(N * 5)
+  for (let y = 0; y < H; y++) {
+    col.fill(0)
     if (own) for (let i = 0; i < cells.length; i++) {
-      const p = cells[i], g = gx[x * N + (i % N)] * gy[y * N + Math.floor(i / N)]
-      if (p.tone) share[p.tone] += p.w * g
-      lum += p.L * g; all += g
+      const p = cells[i], g = gy[y * N + Math.floor(i / N)], o = (i % N) * 5
+      if (p.tone) col[o + p.tone] += p.w * g
+      col[o] += g; col[o + 4] += p.L * g
     }
-    // The main colour has the middle to itself; the others come in from the edges.
-    share[1] += colour * all * MIDDLE * (1 - edge) + 1e-9
-    let sum = 0, h = 0, gold = 0, apart = 0
-    tones.forEach((t, k) => { share[k + 1] **= 3; sum += share[k + 1] })
-    tones.forEach((t, k) => { const q = share[k + 1] / sum; h += t.way * q; gold += t.gold * q })
-    tones.forEach((t, k) => { apart += (t.way - h) ** 2 * share[k + 1] / sum })
-    // Where two very different colours meet they are a bit softer, never grey.
-    const soft = 1 - 0.66 * Math.min(1, Math.sqrt(apart) / (Math.PI / 2))
-    h += tones[0].show + (u - v) * 5 * DEG
-    const L = 0.23 + 0.03 * (1 - edge) ** 2 + 0.055 * gold + 0.04 * light + edge * 0.09 + (own ? clamp(lum / all - light, -0.3, 0.3) * 0.1 : 0)
-    const rgb = shade(L, (0.052 + edge * 0.03) * (1 + 0.25 * gold) * rich * soft, h)
-    const o = (y * W + x) * 4
-    data[o] = rgb[0]; data[o + 1] = rgb[1]; data[o + 2] = rgb[2]; data[o + 3] = 255
+    for (let x = 0; x < W; x++) {
+      const u = ((x + 0.5) / W) * 2 - 1, v = ((y + 0.5) / H) * 2 - 1
+      // (a little darker above and below, where the clock and the bar are)
+      const edge = smooth(0.05, 1.15, (Math.abs(u) ** 2.4 + Math.abs(v * 0.84) ** 2.4) ** (1 / 2.4))
+      let lum = 0, all = 0
+      share.fill(0)
+      if (own) for (let c = 0; c < N; c++) {
+        const g = gx[x * N + c], o = c * 5
+        for (let t = 1; t < 4; t++) share[t] += col[o + t] * g
+        all += col[o] * g; lum += col[o + 4] * g
+      }
+      // The main colour has the middle to itself; the others come in from the edges.
+      share[1] += colour * all * MIDDLE * (1 - edge) + 1e-9
+      let sum = 0, h = 0, gold = 0, apart = 0
+      tones.forEach((t, k) => { share[k + 1] **= 3; sum += share[k + 1] })
+      tones.forEach((t, k) => { const q = share[k + 1] / sum; h += t.way * q; gold += t.gold * q })
+      tones.forEach((t, k) => { apart += (t.way - h) ** 2 * share[k + 1] / sum })
+      // Where two very different colours meet they are a bit softer, never grey.
+      const soft = 1 - 0.66 * Math.min(1, Math.sqrt(apart) / (Math.PI / 2))
+      h += tones[0].show + (u - v) * 5 * DEG
+      const L = 0.23 + 0.03 * (1 - edge) ** 2 + 0.055 * gold + 0.04 * light + edge * 0.09 + (own ? clamp(lum / all - light, -0.3, 0.3) * 0.1 : 0)
+      const rgb = shade(L, (0.052 + edge * 0.03) * (1 + 0.25 * gold) * rich * soft, h)
+      const o = (y * W + x) * 4
+      data[o] = rgb[0]; data[o + 1] = rgb[1]; data[o + 2] = rgb[2]; data[o + 3] = 255
+    }
   }
   const top = (Math.floor(H * 0.12) * W + W / 2) * 4 // where the clock is
   const much = own ? clamp(strong * 1.3, 0.09, 0.2) : 0.16

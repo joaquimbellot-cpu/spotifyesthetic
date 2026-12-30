@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { H, N, W, backdrop } from '../backdrop.js'
+import { loadCover } from '../cover.js'
 
 const FADE = 900
 
@@ -8,12 +9,22 @@ const FADE = 900
 export function ColourBg({ src, tint, onTone }) {
   const ref = useRef(null)
   const shown = useRef(null)
+  const picked = useRef(tint)
+  const repaint = useRef(null) // set while the cover takes its colour from the picked one
+  // (above the other one, so a new cover is never painted with the colour before)
+  useEffect(() => { picked.current = tint; repaint.current?.() }, [tint])
   useEffect(() => {
-    let live = true, raf = 0
+    let live = true, raf = 0, again = 0
     const cx = ref.current.getContext('2d')
     const show = (dots) => {
       if (!live) return
-      const { data, ...tone } = backdrop(dots, tint)
+      cancelAnimationFrame(raf) // the cover may arrive while the no-colour one is still fading in
+      cancelAnimationFrame(again)
+      again = 0
+      const { data, ...tone } = backdrop(dots, picked.current)
+      // A cover with colour of its own looks the same whatever is picked. One without
+      // is painted again from the same dots, at most once a frame.
+      repaint.current = tone.own ? null : () => { again ||= requestAnimationFrame(() => show(dots)) }
       onTone(tone)
       // From the last song's colours to this one's, also when that was still on its way.
       const img = new ImageData(W, H), from = shown.current?.slice()
@@ -28,10 +39,7 @@ export function ColourBg({ src, tint, onTone }) {
       }
       step(start)
     }
-    if (!src) { show(null); return () => { live = false; cancelAnimationFrame(raf) } }
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => {
+    const stop = loadCover(src, (img) => {
       try {
         const cv = document.createElement('canvas')
         cv.width = cv.height = N
@@ -40,10 +48,9 @@ export function ColourBg({ src, tint, onTone }) {
         c.drawImage(img, 0, 0, N, N)
         show(c.getImageData(0, 0, N, N).data)
       } catch { show(null) }
-    }
-    img.onerror = () => show(null)
-    img.src = src
-    return () => { live = false; cancelAnimationFrame(raf) } // a slow cover must not replace the one after it
-  }, [src, tint, onTone])
+    }, () => show(null))
+    // a slow cover must not replace the one after it
+    return () => { live = false; repaint.current = null; stop(); cancelAnimationFrame(raf); cancelAnimationFrame(again) }
+  }, [src, onTone])
   return <canvas ref={ref} className="cbg" width={W} height={H} aria-hidden="true" />
 }
