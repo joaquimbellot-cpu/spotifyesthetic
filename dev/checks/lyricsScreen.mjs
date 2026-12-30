@@ -55,6 +55,20 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     }
     await Promise.all(['wall', 'edit', 'stars'].map(back))
   },
+  // The blurred cover fills the whole window on big screens too, and stays as it was on normal ones.
+  async lyricsBackFillsWindow() {
+    const sizes = [[3440, 1440], [3840, 2160], [1440, 900]]
+    const got = []
+    for (const [width, height] of sizes) {
+      const { page, errors, close } = await open({ width, height, settings: { mode: 'lyr', lyStyle: 'wall', video: false } })
+      await page.waitForSelector('#lyr canvas.bg', { state: 'attached' })
+      got.push(await page.evaluate(() => { const r = document.querySelector('canvas.bg').getBoundingClientRect(); return [r.left <= 0, r.top <= 0, r.right >= innerWidth, r.bottom >= innerHeight, Math.round(r.width), Math.round(r.height), Math.round(r.left + r.width / 2 - innerWidth / 2), Math.round(r.top + r.height / 2 - innerHeight / 2)] }))
+      is(`no errors with the background at ${width}x${height}`, errors, [])
+      await close()
+    }
+    is('the cover covers a 3440 px wide and a 4K window, from edge to edge', got.slice(0, 2).map((x) => x.slice(0, 4)), [[true, true, true, true], [true, true, true, true]])
+    is('on a normal window the cover is still 2944 by 1840, centred', got[2], [true, true, true, true, 2944, 1840, 0, 0])
+  },
   // Left in the moment between asking for full screen and getting it.
   async lyricsLeftEarly() {
     const { page, errors, close } = await open({ settings: { mode: 'lyr', video: false } })
