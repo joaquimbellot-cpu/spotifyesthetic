@@ -213,11 +213,21 @@ export default ({ open, sleep, is, until, ready }) => ({
     await sleep(500)
     is('no note about the in-app player when the Spotify app is the output', await page.locator('.toast').count(), 0)
     await close()
-    const app = await open({ settings: { output: 'app' } })
+    const app = await open({ settings: { output: 'app' }, paused: true })
     await ready(app.page)
-    await app.page.evaluate(() => window.fake.fire('initialization_error', { message: 'no Widevine' }))
+    // (with no song in the in-app player, as where it can't play)
+    await app.page.evaluate(() => { window.fake.st.active = false; window.fake.emit(); window.fake.fire('initialization_error', { message: 'no Widevine' }) })
     await until(app.page, () => document.querySelector('.toast')?.textContent.includes("Music can't play inside the app here"))
     is('the note stays when the app is the output, with a way out', await app.page.locator('.toast button.link').count(), 1)
+    // Play pressed with no device to play on: that note takes the first one's place.
+    await app.page.clock.install()
+    await app.page.evaluate(() => { window.fake.respond = (u) => (u.pathname === '/v1/me/player/devices' ? new Response('{"devices":[]}') : undefined) })
+    await app.page.keyboard.press(' ')
+    await app.page.clock.runFor(1000)
+    const later = () => document.querySelector('.toast')?.textContent.includes('Open the Spotify app')
+    is('play with no device to play on says so', await until(app.page, later, null, 4000))
+    await app.page.clock.fastForward(10000); await sleep(150)
+    is('and that note stays too, with the way out', [await app.page.evaluate(later), await app.page.locator('.toast button.link').count()], [true, 1])
     await app.close()
   },
   // The saved login has run out and the login server is slow: the window isn't left empty.

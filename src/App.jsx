@@ -160,13 +160,15 @@ function Player({ onLogout }) {
     return () => { live = false }
   }, [p.track?.uri])
 
-  // Notes like "Lost the connection for a moment" go away by themselves; the
-  // one that says the app can't play here stays until you've dealt with it.
+  // Notes like "Lost the connection for a moment" go away by themselves. Where
+  // the app can't play here and is still the output, they stay until you've
+  // dealt with it, and so does the one that says so.
+  const noteStays = p.inAppFailed && (set.output === 'app' || p.sdkError?.startsWith(IN_APP_FAILED))
   useEffect(() => {
-    if (!p.sdkError || (p.inAppFailed && p.sdkError.startsWith(IN_APP_FAILED))) return
+    if (!p.sdkError || noteStays) return
     const id = setTimeout(p.clearError, 8000)
     return () => clearTimeout(id)
-  }, [p.sdkError, p.inAppFailed])
+  }, [p.sdkError, noteStays])
 
   const toggleLike = useCallback(() => {
     if (!p.track) return
