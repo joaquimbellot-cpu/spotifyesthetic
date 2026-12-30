@@ -95,6 +95,8 @@ export default ({ open, sleep, is, until, ready }) => ({
   async screenCrash() {
     const { page, close } = await open()
     await ready(page)
+    // The lyrics' style tag has to be there first: its text is what React trips over.
+    await until(page, () => document.querySelector('.vt small'))
     await page.evaluate(() => {
       // As with the real player, disconnecting stops the sound.
       const P = window.fake.Player.prototype, off = P.disconnect
