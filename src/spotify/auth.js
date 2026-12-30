@@ -33,9 +33,11 @@ function randomString(len = 64) {
 }
 
 export async function login() {
-  const verifier = randomString(64)
+  // Pressing Connect again keeps the login that is still on its way: its browser tab
+  // may be the one that comes back, and a new state would refuse it.
+  const verifier = sessionStorage.getItem('sp-verifier') || randomString(64)
   const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))
-  const state = randomString(16)
+  const state = sessionStorage.getItem('sp-state') || randomString(16)
   sessionStorage.setItem('sp-verifier', verifier)
   sessionStorage.setItem('sp-state', state)
   const params = new URLSearchParams({
@@ -60,18 +62,32 @@ function saveToken(t) {
   return token
 }
 
+// fetch by itself waits minutes for an answer that never comes (after sleep or a
+// change of network), and everything that waits for it freezes too. So give up
+// after a while: like being offline, that is an error without a status, which
+// keeps you logged in. Not too soon, because a login renewal whose answer is
+// thrown away can cost the login.
+export function timeLimit() {
+  const signal = AbortSignal.timeout(30000)
+  const say = () => Object.assign(new Error('Could not reach Spotify. Check your internet connection and try again.'), { name: 'TimeoutError' })
+  const gaveUp = (e) => { throw signal.aborted ? say() : e }
+  return { signal, gaveUp }
+}
+
 async function tokenRequest(body) {
+  const { signal, gaveUp } = timeLimit()
   const res = await fetch('https://accounts.spotify.com/api/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: getClientId(), ...body }),
-  })
+    signal,
+  }).catch(gaveUp)
   if (!res.ok) {
     const e = new Error(`Spotify login failed (${res.status})`)
     e.status = res.status
     throw e
   }
-  return res.json()
+  return res.json().catch(gaveUp)
 }
 
 // Called once when Spotify sends the browser back to /callback?code=...
@@ -83,12 +99,14 @@ export async function handleCallback() {
   const state = url.searchParams.get('state')
   window.history.replaceState({}, '', '/')
   if (err) throw new Error(`Spotify said: ${err}`)
-  if (!code || state !== sessionStorage.getItem('sp-state')) throw new Error('Login was interrupted, please try again.')
+  // Only a reply to a login that this browser started: both values come from it.
+  const verifier = sessionStorage.getItem('sp-verifier')
+  if (!code || !verifier || !state || state !== sessionStorage.getItem('sp-state')) throw new Error('Login was interrupted, please try again.')
   const t = await tokenRequest({
     grant_type: 'authorization_code',
     code,
     redirect_uri: REDIRECT_URI,
-    code_verifier: sessionStorage.getItem('sp-verifier'),
+    code_verifier: verifier,
   })
   sessionStorage.removeItem('sp-verifier')
   sessionStorage.removeItem('sp-state')
@@ -97,6 +115,29 @@ export async function handleCallback() {
 }
 
 let refreshing = null
+
+// The web version can be open in two tabs, which renew at the same moment (after
+// sleep, say), and Spotify takes each refresh token only once. So a login that
+// another tab has stored meanwhile is used, not thrown away.
+async function refresh(sent) {
+  // Its access token, if there is one (`sent` is the refresh token we read).
+  const theirs = () => {
+    const token = JSON.parse(localStorage.getItem(KEY))
+    return token && token.refresh_token !== sent ? token.access_token : null
+  }
+  // (another tab may have logged out or renewed while this one waited its turn)
+  if (!isLoggedIn()) return null
+  if (theirs()) return theirs()
+  try {
+    const t = await tokenRequest({ grant_type: 'refresh_token', refresh_token: sent })
+    return saveToken({ refresh_token: sent, ...t }).access_token
+  } catch (e) {
+    if (e.status !== 400 && e.status !== 401) throw e
+    if (theirs()) return theirs()
+    logout()
+    return null
+  }
+}
 
 // Returns a valid access token, refreshing it quietly when it is about to expire
 // (or right away with { force: true }, after Spotify turned the current one down).
@@ -109,13 +150,9 @@ export async function getToken({ force = false } = {}) {
   const token = JSON.parse(raw)
   if (!force && Date.now() < token.expires_at) return token.access_token
   if (!refreshing) {
-    refreshing = tokenRequest({ grant_type: 'refresh_token', refresh_token: token.refresh_token })
-      .then((t) => saveToken({ refresh_token: token.refresh_token, ...t }).access_token)
-      .catch((e) => {
-        if (e.status === 400 || e.status === 401) { logout(); return null }
-        throw e
-      })
-      .finally(() => { refreshing = null })
+    const renew = () => refresh(token.refresh_token)
+    // (the tabs take turns, so that the refusal can't arrive before the other's new token)
+    refreshing = (navigator.locks ? navigator.locks.request(KEY, renew) : renew()).finally(() => { refreshing = null })
   }
   return refreshing
 }
@@ -128,3 +165,8 @@ export function logout() {
   // Let the app go back to the login screen instead of sitting there half-working.
   if (had) window.dispatchEvent(new Event('sp-logout'))
 }
+
+// Logged out in another tab: this one goes back to the login screen too.
+window.addEventListener('storage', (e) => {
+  if (e.key === KEY && !isLoggedIn()) window.dispatchEvent(new Event('sp-logout'))
+})

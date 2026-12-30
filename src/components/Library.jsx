@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { getAlbumTracks, getLiked, getPlaylistTracks, search } from '../spotify/api.js'
 import { Icon } from './Icons.jsx'
 import { AddButton } from './UpNext.jsx'
-import { fmt, pickImage, songsAround } from '../util.js'
+import { fmt, pickImage, playsFrom, songsAround } from '../util.js'
 
 // Covers at the size they are shown (tiles are 150 px wide, song rows smaller).
 const img = (x, px = 150) => pickImage(x?.images?.length ? x.images : x?.album?.images, px)
@@ -168,12 +168,15 @@ function Detail({ view, p, me, playCtx, addRecent, up }) {
   const [tracks, setTracks] = useState(null)
   const [blocked, setBlocked] = useState(false)
   const [filter, setFilter] = useState('')
+  const pRef = useRef(p)
+  pRef.current = p
 
   useEffect(() => {
     let live = true
     setTracks(null); setBlocked(false); setFilter('')
     const onPart = (t) => live && setTracks(t)
-    const load = kind === 'liked' ? getLiked({ onPart }) : kind === 'album' ? getAlbumTracks(item.id) : getPlaylistTracks(item.id, { version: item.snapshot_id, onPart })
+    const wanted = () => live || playsFrom(pRef.current, item.uri)
+    const load = kind === 'liked' ? getLiked({ onPart, wanted }) : kind === 'album' ? getAlbumTracks(item.id) : getPlaylistTracks(item.id, { version: item.snapshot_id, onPart, wanted })
     load.then((t) => live && setTracks(t)).catch(() => { if (live) { setTracks([]); setBlocked(true) } })
     return () => { live = false }
   }, [kind, item.id])

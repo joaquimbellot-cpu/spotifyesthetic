@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { getLiked, getPlaylistTracks } from '../spotify/api.js'
 import { PlaylistBar } from './PlaylistBar.jsx'
 import { AddButton, UpNext } from './UpNext.jsx'
-import { pickImage, songsAround } from '../util.js'
+import { pickImage, playsFrom, songsAround } from '../util.js'
 import { useFloat, useShrink } from '../sideList.js'
 
 // The songs of the playlist. Drawn again only when the songs or the current
@@ -39,7 +39,8 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
     if (!more) setTracks(null)
     setBlocked(false)
     const onPart = (t) => live && !more && setTracks(t)
-    const load = pl.liked ? getLiked({ onPart }) : getPlaylistTracks(pl.id, { version: pl.snapshot_id, onPart })
+    const wanted = () => live || playsFrom(now.current.p, pl.uri)
+    const load = pl.liked ? getLiked({ onPart, wanted }) : getPlaylistTracks(pl.id, { version: pl.snapshot_id, onPart, wanted })
     load
       .then((t) => live && setTracks(t))
       .catch((e) => {

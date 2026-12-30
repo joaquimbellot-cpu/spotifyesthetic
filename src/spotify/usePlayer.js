@@ -619,7 +619,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // Plays a context (album, playlist…), or a list of songs if that fails.
   const startPlaying = (body, fallbackUris) => send(async (id) => {
     try { return await sp.play({ deviceId: id, ...body }) } catch (e) {
-      if (isDeviceMissing(e) || !fallbackUris?.length) throw e
+      // (with no answer it may well be playing already: don't cut it down to one song)
+      if (isDeviceMissing(e) || e.status === 429 || e.name === 'TimeoutError' || !fallbackUris?.length) throw e
       return sp.play({ deviceId: id, uris: fallbackUris, offsetUri: fallbackUris.includes(body.offsetUri) ? body.offsetUri : undefined })
     }
   })
