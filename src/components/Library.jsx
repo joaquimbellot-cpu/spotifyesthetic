@@ -220,7 +220,8 @@ function Detail({ view, p, me, playCtx, addRecent, up }) {
   }, [tracks, filter])
 
   const cover = kind === 'liked' ? null : img(item, 220)
-  const count = tracks?.length || total(item)
+  // (Liked Songs: only the songs that are here, as only those are shuffled.)
+  const count = (kind !== 'liked' && tracks?.total) || tracks?.length || total(item)
   const playLiked = (list, t) => p.playUris(songsAround(list, t?.uri), t?.uri)
   const playAt = (t) => {
     if (kind === 'liked') { addRecent({ uri: 'liked', id: 'liked', name: 'Liked Songs', kind: 'liked', sub: 'Your saved songs', image: '' }); playLiked(tracks, t) }

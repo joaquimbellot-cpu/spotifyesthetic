@@ -67,6 +67,8 @@ const slim = (t) => ({
 
 // Every song of a long list, up to `max`. The first 50 are handed to `onPart`
 // as soon as they arrive; the other pages are then fetched a few at a time.
+// A list that isn't all there (still loading, or longer than `max`) carries
+// Spotify's own number of songs as `total`.
 async function allSongs(path, pick, { max = 1000, onPart, known } = {}) {
   const LIMIT = 50
   const get = (offset) => api(path, { query: { limit: LIMIT, offset } })
@@ -76,13 +78,15 @@ async function allSongs(path, pick, { max = 1000, onPart, known } = {}) {
   const have = known?.(pages[0], first?.total)
   if (have) return have
   if (!first?.next) return pages[0]
-  onPart?.(pages[0])
+  onPart?.(Object.assign(pages[0], { total: first.total }))
   const count = Math.ceil(Math.min(first.total ?? max, max) / LIMIT)
   let next = 1
   await Promise.all(Array.from({ length: 3 }, async () => {
     while (next < count) { const i = next++; pages[i] = songs(await get(i * LIMIT)) }
   }))
-  return pages.flat()
+  const all = pages.flat()
+  if (first.total > max) all.total = first.total
+  return all
 }
 
 // The songs of a playlist. Spotify answers 403 or 404 for the ones it won't

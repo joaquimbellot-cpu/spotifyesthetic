@@ -163,4 +163,47 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors', errors.filter((e) => !/Failed to fetch/.test(e)), [])
     await close()
   },
+
+  // Only the first 1000 songs of a longer list are loaded: it still has them all.
+  async longPlaylist() {
+    const { page, errors, close } = await open({ playlists: [12, 1500, 30], playing: false })
+    await ready(page); await page.keyboard.press('l')
+    // The pages after the first wait until they are let through.
+    await page.evaluate(() => { const f = window.fetch, gate = new Promise((r) => (window.go = r)); window.fetch = async (u, o) => { if (/p1\/items.*offset=[1-9]/.test(String(u))) await gate; return f(u, o) } })
+    const head = () => page.locator('.dhead .sub').last().innerText()
+    const count = async () => (await head()).match(/\d+ songs/)?.[0]
+    const openList = async (name, rows) => { await page.getByLabel(`Open ${name}`, { exact: true }).last().click(); await until(page, (n) => document.querySelectorAll('.detail .song').length === n, rows) }
+    // Which song Shuffle starts with when chance says "near the end".
+    const shuffledAt = async () => {
+      await page.evaluate(() => { window.fake.st.i = -1; window.random = Math.random; Math.random = () => 0.99 })
+      await page.locator('.detail .chip', { hasText: 'Shuffle' }).click()
+      await until(page, () => window.fake.st.i >= 0, null, 3000)
+      return page.evaluate(() => { Math.random = window.random; return window.fake.st.i })
+    }
+    await openList('Morning coffee', 50)
+    is('a long playlist says how long it is while it loads', await count(), '1500 songs')
+    is('and Shuffle can start anywhere in it then', await shuffledAt(), 1485)
+    await page.evaluate(() => window.go())
+    await until(page, () => document.querySelectorAll('.detail .song').length === 1000)
+    is('only the first 1000 songs are listed', await page.locator('.detail .song').count(), 1000)
+    is('it still says how long it is once they are in', await count(), '1500 songs')
+    is('and Shuffle can still start past them', await shuffledAt(), 1485)
+    await page.getByLabel('Back', { exact: true }).click(); await openList('Morning coffee', 1000)
+    is('and so when it is opened again', await count(), '1500 songs')
+
+    // A shorter list counts the songs it shows: a podcast episode is not one.
+    await page.evaluate(() => { window.fake.respond = (u) => (u.pathname === '/v1/playlists/p2/items' ? new Response(JSON.stringify({ items: ['track', 'episode', 'track'].map((type, k) => ({ item: { ...window.fake.track(k), type } })), total: 3, next: null }), { status: 200 }) : null) })
+    await page.getByLabel('Back', { exact: true }).click(); await openList('Everything I like', 2)
+    is('a shorter list counts the songs it shows', await count(), '2 songs')
+
+    // A pick that is not one of your playlists carries no number of its own.
+    await page.evaluate(() => localStorage.setItem('recent-picks', JSON.stringify({ list: [{ uri: 'spotify:playlist:p9', id: 'p9', name: 'Borrowed', kind: 'playlist', sub: 'Playlist', image: '' }] })))
+    await page.reload(); await ready(page)
+    await page.evaluate(() => window.fake.playlists.push({ id: 'p9', n: 1200, first: 0 }))
+    await page.keyboard.press('l'); await openList('Borrowed', 1000)
+    is('a long list opened from Jump back in says how long it is', await count(), '1200 songs')
+    is('and Shuffle can start anywhere in it', await shuffledAt(), 1188)
+    is('no errors', errors, [])
+    await close()
+  },
 })
