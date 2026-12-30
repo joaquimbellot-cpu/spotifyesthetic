@@ -36,6 +36,9 @@ jobs:
       matrix:
         target: ${{ fromJSON(github.event_name == 'push' && github.ref != 'refs/heads/main' && '["linux","win"]' || '["linux","win","mac"]') }}
     runs-on: ${{ matrix.target == 'win' && 'windows-latest' || matrix.target == 'mac' && 'macos-latest' || 'ubuntu-latest' }}
+    env:
+      # Only true when both EVS secrets are set, the same test desktop/build/vmp-sign.cjs makes.
+      HAS_EVS: ${{ secrets.EVS_ACCOUNT_NAME != '' && secrets.EVS_PASSWD != '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -54,11 +57,11 @@ jobs:
           fi
           echo "Release $TAG matches the app version $app"
       - uses: actions/setup-python@v5
-        if: matrix.target != 'linux'
+        if: matrix.target != 'linux' && env.HAS_EVS == 'true'
         with:
           python-version: '3.12'
       - name: Tools for Widevine signing (Windows and Mac)
-        if: matrix.target != 'linux'
+        if: matrix.target != 'linux' && env.HAS_EVS == 'true'
         run: python -m pip install --upgrade castlabs-evs
       - name: Install
         working-directory: desktop
