@@ -115,9 +115,9 @@ const friendly = (e) => {
 // The SDK only asks again once the token it has stopped working, so if the
 // token we have is the one it already has, get a new one rather than handing
 // it the same expired token (which ends in an authentication_error and a
-// reconnect, and the music stopping).
-async function tokenForSdk(last) {
-  for (let i = 0; ; i++) {
+// reconnect, and the music stopping). Stops trying once it is `over`.
+async function tokenForSdk(last, over) {
+  for (let i = 0; !over(); i++) {
     try {
       const t = await getToken()
       if (t && t === last) return (await getToken({ force: true }).catch(() => t)) || t
@@ -209,6 +209,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
     let authRetries = 0
     let misses = 0
     let lastToken = null
+    let asks = [] // the SDK's questions for a token that have no answer yet
+    let tries = 0
     let everPlayed = false
     let playErrors = []
     let lastPlayingUri = null
@@ -225,8 +227,22 @@ export function usePlayer(output, { fallbackContext } = {}) {
     // (Or about to again, when it drops out twice in a row.)
     const wasPlayingHere = () => Boolean(resumeRef.current) || ((wantPlayRef.current || askedRef.current) && (Boolean(sdkStateRef.current) || Date.now() - lastLocalAt < 15000))
 
+    // Every new try to connect asks for a token. Only the newest question looks for
+    // one (at once, not after the wait the last one had got to), and answers them all:
+    // otherwise they pile up while there is no network, each asking on its own.
+    const giveToken = async (cb) => {
+      const mine = asks = [...asks, cb]
+      const over = () => cancelled || asks !== mine
+      const t = await tokenForSdk(lastToken, over)
+      if (over()) return
+      asks = []
+      lastToken = t
+      mine.forEach(async (answer) => answer(t)) // (async: one that fails doesn't hold up the rest)
+    }
+
     async function connect() {
       if (cancelled || !player) return
+      const mine = ++tries
       attempts++
       if (attempts > 3) setConnection('failed')
       clearTimeout(watchdog)
@@ -238,7 +254,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
       }, 15000)
       let ok = false
       try { ok = await player.connect() } catch { ok = false }
-      if (!ok && !cancelled) { clearTimeout(watchdog); schedule(backoff()) }
+      // (A late no to an earlier try says nothing about the newest one.)
+      if (!ok && !cancelled && mine === tries) { clearTimeout(watchdog); schedule(backoff()) }
     }
 
     // Starts a fresh connection. `resume`: play on once reconnected (by
@@ -315,7 +332,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       attempts = 0
       player = new window.Spotify.Player({
         name: 'Aesthetic Player',
-        getOAuthToken: (cb) => tokenForSdk(lastToken).then((t) => { lastToken = t; cb(t) }),
+        getOAuthToken: giveToken,
         volume: savedVolume() / 100,
         // Song title, cover and buttons in the system's own media controls (lock
         // screen, notification area), and the keyboard's media keys.

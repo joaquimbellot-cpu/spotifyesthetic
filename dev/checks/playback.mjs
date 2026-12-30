@@ -137,6 +137,56 @@ export default ({ open, sleep, is, until, ready }) => {
         await close()
       }))
     },
+    // The internet is gone for a long time and the login's hour is over: every new try
+    // to connect asks for a token, and those questions must not pile up.
+    async longOffline() {
+      const { page, close } = await open({ position: 60000 })
+      await page.clock.install()
+      await page.addInitScript(() => {
+        window.requestAnimationFrame = () => 0
+        const P = window.fake.Player.prototype, add = P.addListener
+        P.addListener = function (...a) { window.player = this; return add.apply(this, a) }
+      })
+      await page.reload()
+      const run = async (s) => { for (let i = 0; i < s; i += 2) await page.clock.runFor(2000) }
+      const asked = () => page.evaluate(() => window.fake.calls.filter((c) => c.path === '/api/token').length)
+      await run(10)
+      await page.evaluate(() => {
+        const f = window.fake, give = f.sdkOptions.getOAuthToken
+        window.asks = window.answers = 0
+        f.sdkOptions.getOAuthToken = (cb) => { window.asks++; give((t) => { window.answers++; cb(t) }) }
+        localStorage.setItem('sp-token', JSON.stringify({ access_token: 'old', refresh_token: 'r', expires_at: 0 }))
+        f.offline = true
+        f.setPos(f.position()); Object.assign(f.st, { paused: true, active: false, listed: false }); f.emit(); window.player.fire('not_ready', {})
+      })
+      const n = [await asked()]
+      for (const s of [60, 180, 60]) { await run(s); n.push(await asked()) }
+      is('a long time without internet does not ask for a token more and more often', [n[1] - n[0], n[3] - n[2]], ([first, last]) => first > 0 && last < first * 1.2)
+      await page.evaluate(() => { window.fake.offline = false; window.dispatchEvent(new Event('online')) })
+      await run(4)
+      is('once it is back one token is enough for everything', await asked() - n[3], (x) => x <= 1)
+      is('every question of the player has its answer', await page.evaluate(() => [window.asks > 5, window.asks - window.answers]), [true, 0])
+      await run(4)
+      is('and the music carries on', await page.evaluate(() => [window.fake.st.paused, window.fake.position() > 60000]), [false, true])
+      await close()
+    },
+    // A try to connect that hung and says no later on must not disturb the one that worked.
+    async lateNoToConnect() {
+      const { page, close } = await dropped()
+      await page.evaluate(() => {
+        const P = window.fake.Player.prototype, connect = P.connect
+        window.tries = 0
+        P.connect = function () { return ++window.tries === 1 ? new Promise((r) => { window.sayNo = () => r(false) }) : connect.call(this) }
+        window.drop()
+      })
+      await until(page, () => window.tries)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      const on = await playing(page)
+      await page.evaluate(() => window.sayNo())
+      await sleep(2500)
+      is('a late no to an earlier try does not connect again over music that plays', [on, ...await page.evaluate(() => [window.tries, window.fake.st.paused])], [true, 2, false])
+      await close()
+    },
     async staysStoppedAfterDrop() {
       await Promise.all([
         async () => {
