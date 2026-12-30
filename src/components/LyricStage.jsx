@@ -241,7 +241,7 @@ function Chat({ s, song }) {
     newest.current = el.lastElementChild
     if (!was?.isConnected || was === newest.current || !el.animate || calm()) return
     const by = el.offsetHeight - was.offsetTop - was.offsetHeight
-    if (by > 0) el.animate([{ transform: `translate3d(0,${by}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: 650, easing: 'cubic-bezier(.25,.8,.3,1)', composite: 'add' })
+    if (by > 0) el.animate([{ transform: `translate3d(0,${by}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: 650, easing: 'cubic-bezier(.25,.8,.3,1)', composite: el.getAnimations().length ? 'add' : 'replace' })
   }, [s.i, song])
   return (
     <>
@@ -502,7 +502,7 @@ function Tunnel({ s, song }) {
   const cam = useRef(null)
   useLayoutEffect(() => {
     if (!push || calm()) return
-    cam.current?.animate?.([{ transform: 'none' }, { transform: `scale(${push})`, offset: 0.25 }, { transform: 'none' }], { duration: 600 + hit * 150, easing: 'ease-in-out', composite: 'add' })
+    cam.current?.animate?.([{ transform: 'none' }, { transform: `scale(${push})`, offset: 0.25 }, { transform: 'none' }], { duration: 600 + hit * 150, easing: 'ease-in-out', composite: cam.current.getAnimations().length ? 'add' : 'replace' })
   }, [now, hit, push])
   const some = now < 0 ? [] : [...places(all, now)].sort((a, b) => a[0] - b[0])
   return (

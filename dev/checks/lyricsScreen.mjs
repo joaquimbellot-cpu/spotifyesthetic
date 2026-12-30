@@ -1,5 +1,41 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
 export default ({ open, sleep, is, until, ready, apiCalls }) => ({
+  // A push on Messages or Tunnel that runs alone is left to the compositor; one
+  // that lands on a running push adds to it, so nothing jumps.
+  async lyricPushes() {
+    const lines = ['I got money on my mind', 'The table and the chair', 'Nothing on the wall', 'We walk along', '', 'Under the lamp']
+    for (const [style, name, target, from, first, second] of [['chat', 'Messages', '.thread', 1150, 4200, 7200], ['deep', 'Tunnel', '.frame', 3000, 12810, 4300]]) {
+      const { page, errors, close } = await open({ lines, paused: true, position: from, settings: { mode: 'lyr', lyStyle: style, video: false } })
+      await page.waitForSelector('#lyr .wd', { state: 'attached' })
+      const go = (ms) => page.evaluate((x) => { window.fake.setPos(x); window.fake.emit() }, ms)
+      // Each running push is held 200 ms in, so that it is still there for the next look.
+      const pushes = (n) => until(page, ([sel, n]) => document.querySelector(`.lystage ${sel}`).getAnimations().length >= n, [target, n])
+        .then(() => page.evaluate((sel) => document.querySelector(`.lystage ${sel}`).getAnimations().map((a) => { if (a.playState !== 'paused') { a.pause(); a.currentTime = 200 } return a.effect.composite }), target))
+      await sleep(300)
+      await go(first)
+      is(`${name}: a push on its own can run on the compositor`, await pushes(1), ['replace'])
+      // Where an older message is drawn (its own way of popping in left out), just before and just after the next one arrives.
+      if (style === 'chat') await page.evaluate(() => { const old = [...document.querySelectorAll('.lystage .bub')].at(-1); window.spot = () => document.querySelector('.lystage .thread').getBoundingClientRect().top + old.offsetTop; window.was = window.spot() })
+      await go(second)
+      if (style === 'deep') { await sleep(300); await go(first) }
+      is(`${name}: one that lands on it adds to it`, await pushes(2), ['replace', 'add'])
+      if (style === 'chat') is('and no message jumps', await page.evaluate(() => {
+        document.querySelector('.lystage .thread').getAnimations().at(-1).currentTime = 0
+        return Math.abs(window.spot() - window.was)
+      }), (x) => x < 1)
+      is(`${name}: no errors with pushes`, errors, [])
+      await close()
+    }
+  },
+  // Only the line being sung is in a layer of its own, so a word's colour fade
+  // repaints that line and not the whole wall of lyrics.
+  async wallCurrentLineLayer() {
+    const { page, errors, close } = await open({ position: 68200, settings: { mode: 'lyr', lyStyle: 'wall', video: false } })
+    await page.waitForSelector('.lystage .wd.on', { state: 'attached' })
+    is('the Wall line being sung has its own layer', await page.evaluate(() => [getComputedStyle(document.querySelector('.lr.now')).willChange, getComputedStyle(document.querySelector('.lr:not(.now)')).willChange]), ['opacity', 'auto'])
+    is('no errors on the wall', errors, [])
+    await close()
+  },
   // Minimized long enough that the screen stops being drawn, then back further
   // on in the song: everything is where it belongs from the first picture.
   async lyricsBackFromMinimized() {
@@ -327,6 +363,65 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('the mouse brings it back at the right place', off, (x) => x[0] < 1 && x[1] < 1.5)
     is('and it moves along again', await drawn(), (n) => n > 6)
     is('no errors with the seek bar', errors, [])
+    await close()
+  },
+  // The focus ring glides when it jumps and only then: a glide on every tick never
+  // ends, and the glowing ring is painted again on every frame.
+  async focusRingAtRest() {
+    const { page, errors, close } = await open({ settings: { mode: 'foc' } })
+    // Ten minutes of the 25 are left, so that there is something to jump from.
+    const some = async () => {
+      await page.evaluate(() => localStorage.setItem('focus-timer', JSON.stringify({ preset: 0, phase: 'focus', running: false, left: 600000, done: 0 })))
+      await page.reload()
+      await page.waitForSelector('.ring .prog')
+      await page.evaluate(() => {
+        window.glides = []
+        for (const type of ['transitionrun', 'transitionend', 'transitioncancel']) {
+          document.querySelector('.ring .prog').addEventListener(type, (e) => { if (e.propertyName === 'stroke-dashoffset') window.glides.push(type === 'transitionend' ? e.elapsedTime : type.slice(10)) })
+        }
+        const title = Object.getOwnPropertyDescriptor(Document.prototype, 'title')
+        window.titled = 0
+        Object.defineProperty(document, 'title', { configurable: true, get: () => title.get.call(document), set: (v) => { window.titled++; title.set.call(document, v) } })
+      })
+    }
+    // What the ring did in the next while: its glides, and how far it moved each time.
+    const watch = (ms) => page.evaluate(async (time) => {
+      const ring = document.querySelector('.ring .prog'), at = () => +ring.getAttribute('stroke-dashoffset'), steps = []
+      let was = at()
+      const seen = new MutationObserver(() => { steps.push(Math.abs(at() - was)); was = at() })
+      seen.observe(ring, { attributeFilter: ['stroke-dashoffset'] })
+      await new Promise((r) => setTimeout(r, time))
+      seen.disconnect()
+      return { glides: window.glides.splice(0), moves: steps.length, usual: steps.sort((a, b) => a - b)[steps.length >> 1] || 0 }
+    }, ms)
+    const click = (name) => page.getByRole('button', { name, exact: true }).click()
+    const whole = ['run', 0.3]
+
+    await some()
+    await sleep(300)
+    await page.evaluate(() => { window.titled = 0 })
+    await sleep(700)
+    is('a timer that is stopped is left alone', await page.evaluate(() => window.titled), 0)
+    await page.keyboard.press('t')
+    const going = await watch(1500)
+    is('a running timer moves its ring without gliding', [going.glides, going.moves > 2], [[], true])
+    await click('Skip to next phase')
+    is('skipping glides the whole way to the break', (await watch(900)).glides, whole)
+    const rest = await watch(1500)
+    is('a short break moves its ring in steps too small to see', [rest.glides, rest.moves > 8, rest.usual < 0.35], [[], true, true])
+    await some()
+    await click('Reset timer')
+    is('reset glides the whole way back', (await watch(900)).glides, whole)
+    await some()
+    await page.keyboard.press('t')
+    await sleep(500)
+    await click('50 / 10')
+    is('choosing another length glides the whole way', (await watch(900)).glides, whole)
+    await some()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await click('Reset timer')
+    is('with reduced motion the ring does not glide', (await watch(600)).glides, [])
+    is('no errors on the focus ring', errors, [])
     await close()
   },
 })
