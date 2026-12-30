@@ -7,6 +7,19 @@ const { app, components, BrowserWindow } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
+// Waits for React to draw (the page, its fonts, then two frames so the screenshot has it),
+// and gives up after 3 s so that a page which never draws is checked as it is.
+const DRAWN = `new Promise((done) => {
+  const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const look = async () => {
+    if (!document.querySelector('#root')?.children.length) return setTimeout(look, 50)
+    await frames(); await document.fonts.ready; await frames()
+    done()
+  }
+  setTimeout(done, 3000)
+  look()
+})`
+
 const PAGE_CHECKS = `(async () => {
   const r = { title: document.title, hasRoot: !!document.querySelector('#root')?.children.length, desktop: window.desktop ? { isApp: window.desktop.isApp, platform: window.desktop.platform } : null }
   r.text = (document.body?.innerText || '').slice(0, 300)
@@ -23,7 +36,11 @@ const PAGE_CHECKS = `(async () => {
       audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }],
     }])
     r.widevine = access.keySystem
-    try { await (await access.createMediaKeys()).getStatusForPolicy?.({ minHdcpVersion: '1.0' }); r.widevineKeys = 'ok' } catch (e) { r.widevineKeys = 'mediakeys ok, policy: ' + e.message }
+    // Creating the keys is what loads Widevine, so failing there fails the check; the policy query is only for the report.
+    try {
+      const keys = await access.createMediaKeys()
+      try { await keys.getStatusForPolicy?.({ minHdcpVersion: '1.0' }); r.widevineKeys = 'ok' } catch (e) { r.widevineKeys = 'mediakeys ok, policy: ' + e.message }
+    } catch (e) { r.widevineKeys = 'FAILED: ' + e.message }
   } catch (e) { r.widevine = 'NOT AVAILABLE: ' + e.message }
   try {
     await new Promise((ok, bad) => {
@@ -56,7 +73,7 @@ exports.run = async function smoke(win, origin, outDir) {
     // Is the local web server answering?
     const res = await fetch(origin + '/')
     report.server = res.status
-    await new Promise((r) => setTimeout(r, 3000)) // let React draw
+    await win.webContents.executeJavaScript(DRAWN)
     Object.assign(report, await win.webContents.executeJavaScript(PAGE_CHECKS))
     try {
       const img = await win.webContents.capturePage()
@@ -77,7 +94,7 @@ exports.run = async function smoke(win, origin, outDir) {
         tray.hide?.()
       }
     } catch (e) { report.tray = e.code === 'MODULE_NOT_FOUND' ? 'none in this build' : 'error: ' + e.message }
-    report.ok = report.server === 200 && report.hasRoot && String(report.widevine).includes('widevine') && report.codecs.aac
+    report.ok = report.server === 200 && report.hasRoot && String(report.widevine).includes('widevine') && !String(report.widevineKeys).startsWith('FAILED') && report.codecs.aac
     finish(report.ok ? 0 : 1)
   } catch (e) {
     report.error = e.stack || String(e)
