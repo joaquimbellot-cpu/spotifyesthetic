@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
 import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, rmdir, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { availableParallelism, tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -44,6 +45,22 @@ async function memtest() {
   const all = await Promise.all([run('good', 'loads.cjs'), run('silent', 'silent.cjs'), run('broken', 'loads.cjs', { BROKEN: '1' })])
   await rm(root, { recursive: true, force: true })
   return all
+}
+
+// Runs the script of the memory test's pretend Spotify player with a pretend
+// browser. Gives what it asked for, what it kept and what it said.
+async function memtestPlayer(refuse) {
+  const { handle } = createRequire(import.meta.url)('../../desktop/memtest/fakes.cjs')
+  const code = (await handle(new Request('https://sdk.scdn.co/embedded/index.html')).text()).match(/<script>([\s\S]*)<\/script>/)?.[1] || ''
+  const asked = [], said = [], window = {}
+  const requestMediaKeySystemAccess = async (system) => {
+    asked.push(system)
+    if (refuse) throw new Error('not here')
+    return { createMediaKeys: async () => 'keys' }
+  }
+  new Function('navigator', 'window', 'console', code)({ requestMediaKeySystemAccess }, window, { log: (m) => said.push(m) })
+  await new Promise((r) => setImmediate(r))
+  return { asked, kept: window.keys, said }
 }
 
 export default ({ is, open, ready, sleep }) => ({
@@ -118,5 +135,10 @@ export default ({ is, open, ready, sleep }) => ({
     is('a memory run whose page never loads gives up and fails', silent.code, 1)
     is('a memory run that fails half way reports failure', broken.code, 1)
     is('no run leaves its temporary home folder behind', [good.left, silent.left, broken.left], [[], [], []])
+  },
+  'memory test: the copy protection process': async () => {
+    const has = await memtestPlayer(), not = await memtestPlayer(true)
+    is('the pretend Spotify player starts Widevine as the real one does', [has.asked, has.kept, has.said], [['com.widevine.alpha'], 'keys', []])
+    is('a memory run without Widevine says that its totals miss it', not.said.some((m) => m.startsWith('[mt]') && m.includes('not here')))
   },
 })
