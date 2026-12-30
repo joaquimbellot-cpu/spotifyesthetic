@@ -555,6 +555,38 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('desktop app: a clean exit of the page keeps the state', topbar.exports.snapshot().loggedIn, true)
     fs.rmSync(home, { recursive: true, force: true })
   },
+  // Electron only keeps and reuses the compiled code of a plain script, so the
+  // desktop copy of the app loads its script as one.
+  desktopCompiledCode: async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-copy-'))
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    // Runs the real copy script in a folder of its own, on the built app.
+    const copy = async (name, change) => {
+      const at = path.join(home, name)
+      fs.mkdirSync(path.join(at, 'desktop', 'scripts'), { recursive: true })
+      fs.copyFileSync(path.join(root, 'desktop/scripts/copy-dist.cjs'), path.join(at, 'desktop/scripts/copy-dist.cjs'))
+      fs.cpSync(path.join(root, 'dist'), path.join(at, 'dist'), { recursive: true })
+      change?.(path.join(at, 'dist', 'assets'))
+      await new Promise((done, failed) => execFile(process.execPath, [path.join(at, 'desktop/scripts/copy-dist.cjs')], (e) => (e ? failed(e) : done())))
+      const dist = path.join(at, 'desktop', 'dist')
+      const tag = readFileSync(path.join(dist, 'index.html'), 'utf8').match(/<script[^>]*src="\/assets\/[^>]*>/)[0]
+      return { dist, tag, file: tag.match(/src="\/assets\/([^"]*)/)[1], files: fs.readdirSync(path.join(dist, 'assets')).filter((f) => f.endsWith('.js')) }
+    }
+    const made = await copy('app')
+    is('desktop app: its copy loads the app as a plain deferred script', [made.tag.includes(' defer '), made.tag.includes('module'), made.files.join() === made.file], [true, false, true])
+    const names = []
+    for (const dist of [path.join(root, 'dist'), made.dist]) {
+      const { page, errors, close } = await open({ dist })
+      const drawn = await ready(page)
+      names.push({ drawn, errors, all: await page.evaluate(() => Object.getOwnPropertyNames(window).sort().join()) })
+      await close()
+    }
+    is('desktop app: that script draws the app without errors', [names[1].drawn, names[1].errors], [true, []])
+    is('desktop app: that script adds no global names', names[1].all === names[0].all)
+    const kept = await copy('meta', (assets) => { for (const f of fs.readdirSync(assets)) if (f.endsWith('.js')) fs.appendFileSync(path.join(assets, f), '\nconsole.log(import.meta.url)') })
+    is('desktop app: a script that needs to be a module is left as one', [kept.tag.includes('type="module"'), kept.files.join() === kept.file], [true, true])
+    fs.rmSync(home, { recursive: true, force: true })
+  },
   // The window keeps its icon decoded for as long as the app runs.
   desktopWindowIcon: async () => {
     const png = readFileSync(new URL('../../desktop/electron/icon.png', import.meta.url))
