@@ -26,7 +26,7 @@ const apiCalls = (page, method, path = '') => page.evaluate(([m, p]) => window.f
 const until = (page, fn, arg, timeout = 12000) => page.waitForFunction(fn, arg, { timeout, polling: 50 }).then(() => true, () => false)
 // For a wait that the next steps need: if it never comes true, the group fails.
 const must = async (page, fn, arg, timeout) => { if (!(await until(page, fn, arg, timeout))) throw new Error(`waited in vain for ${fn}`); return true }
-const ready = (page, timeout) => must(page, () => window.fake.st.listed && document.querySelector('.list .row'), null, timeout)
+const ready = (page, timeout) => must(page, () => window.fake.st.listed && document.querySelector('.list .row, .bigart'), null, timeout)
 // Runs jobs a few at a time.
 const few = async (n, jobs) => { const list = [...jobs]; await Promise.all(Array.from({ length: n }, async () => { while (list.length) await list.shift()() })) }
 // Only this many browsers at once, however many jobs and groups want one: more than
@@ -515,7 +515,8 @@ const CHECKS = {
     const ring = page.getByRole('button', { name: 'Ring of light' }), rings = []
     for (let i = 0; i < 3; i++) { await ring.click(); rings.push(await page.evaluate(() => document.querySelector('.ringlight')?.className || 'off')) }
     is('its button goes through the rings of light', rings, ['ringlight song', 'off', 'ringlight warm'])
-    is('the clock, songs, lyrics and buttons stay', await page.evaluate(() => ['.clock b', '.queue', '.lyrics', '.bar'].every((x) => { const r = document.querySelector(x).getBoundingClientRect(); return document.querySelector('#aes').contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })))
+    is('the songs at the side are gone, also with the mouse there and after H', [await page.locator('.queue').count(), await (async () => { await page.mouse.move(60, 450); await page.keyboard.press('h'); await sleep(700); return page.locator('.queue').count() })()], [0, 0])
+    is('the clock, lyrics and buttons stay', await page.evaluate(() => ['.clock b', '.lyrics', '.bar'].every((x) => { const r = document.querySelector(x).getBoundingClientRect(); return document.querySelector('#aes').contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })))
     const before = await page.evaluate(() => document.querySelector('.bigart img').src)
     await page.keyboard.press('ArrowRight'); await sleep(1500)
     is('the next song brings its own cover', await page.evaluate((was) => { const f = window.fake; const src = document.querySelector('.bigart .sharp').src; return [document.querySelectorAll('.bigart .cover1').length, src === f.track(f.st.i).album.images[0].url, src !== was] }, before), [1, true, true])
@@ -525,6 +526,7 @@ const CHECKS = {
     is('one more click and it is the card again', [await art(), await page.evaluate(() => getComputedStyle(document.querySelector('.card')).visibility)], [null, 'visible'])
     await page.locator('.card').click(); await sleep(150); await page.keyboard.press('Escape'); await sleep(900)
     is('Esc works too, also halfway', await art(), null)
+    is('and the songs are back', await page.locator('.queue:not(.leaving)').count(), 1)
     is('no errors with the big cover', errors, [])
     await close()
   },

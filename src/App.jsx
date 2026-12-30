@@ -220,7 +220,7 @@ function Player({ onLogout }) {
       else if (e.key === 'ArrowRight') p.next()
       else if (e.key === 'ArrowLeft') p.prev()
       else if (e.key === 'f' || e.key === 'F') flipMode()
-      else if ((e.key === 'h' || e.key === 'H') && set.mode === 'aes') flipSongs()
+      else if ((e.key === 'h' || e.key === 'H') && set.mode === 'aes') { if (!document.querySelector('#aes.big')) flipSongs() } // (none to hide beside the big cover)
       else if ((e.key === 't' || e.key === 'T') && set.mode === 'foc') timer.toggle()
       else if (e.key === 'k' || e.key === 'K') inLyrics ? leaveLyrics() : goMode('lyr')
       else if (inLyrics && (e.key === 's' || e.key === 'S')) setLyPanel((o) => !o)

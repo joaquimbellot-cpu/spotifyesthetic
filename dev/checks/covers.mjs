@@ -169,22 +169,15 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     await close()
   },
 
-  // In a narrower window the picture reaches under the songs at the side: both can still be clicked.
+  // The songs at the side are gone while the cover is big, also when they are set to stay
+  // big, and nothing lies over the buttons in a narrower window.
   async bigcoversongs() {
-    const { page, close } = await open({ width: 960, height: 1040, playlists: [40, 60], names: Object.fromEntries(Array.from({ length: 70 }, (_, k) => [k, `A longer song name, take ${k}`])), settings: { mode: 'aes', bigArt: true, video: false, songsShrink: false, playlist: 'p1' } })
-    await ready(page); await sleep(1500)
-    const covered = () => page.evaluate(() => {
-      const list = document.querySelector('.queue .list').getBoundingClientRect(), out = new Set()
-      const look = (e, home, name) => { const r = e.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); if (top && !top.closest(home)) out.add(name) }
-      for (const w of document.querySelectorAll('.queue .rowwrap')) { const r = w.querySelector('.add').getBoundingClientRect(); if (r.top >= list.top && r.bottom <= list.bottom) look(w.querySelector('.add'), '.queue', w.querySelector('b').textContent) }
-      return [...out]
-    })
+    const { page, close } = await open({ width: 960, height: 1040, settings: { mode: 'aes', bigArt: true, video: false, songsShrink: false } })
+    await until(page, () => window.fake.st.listed && document.querySelector('.bigart')); await sleep(1200)
     const inTheWay = () => page.evaluate(() => [...document.querySelectorAll('.bar button, .bar input')].filter((b) => { const r = b.getBoundingClientRect(); return [0.02, 0.5].some((x) => !document.elementFromPoint(r.x + Math.max(2, r.width * x), r.y + r.height / 2)?.closest('.bar')) }).map((b) => b.ariaLabel || b.title))
     for (const [width, height] of [[960, 1040], [1000, 700], [1100, 800], [1280, 720]]) {
-      await page.setViewportSize({ width, height }); await page.mouse.move(100, 300); await sleep(900)
-      is(`the big cover leaves the + of every song free (${width}x${height})`, await covered(), [])
-      await page.mouse.move(width / 2, height - 10); await sleep(400)
-      is(`and the songs leave the buttons and the slider free (${width}x${height})`, await inTheWay(), [])
+      await page.setViewportSize({ width, height }); await page.mouse.move(40, 300); await sleep(700)
+      is(`no songs beside the big cover, and its buttons are free (${width}x${height})`, [await page.locator('.queue').count(), await inTheWay()], [0, []])
     }
     await close()
   },
