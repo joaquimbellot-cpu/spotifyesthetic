@@ -137,7 +137,7 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
         {!look.colour && <BgArt src={t?.thumb || t?.image} />}
         {look.bg === 'night' && <Night still={p.paused || !windowShown} />}
         {video && <VideoBg p={p} offsetSec={set.videoOffset} sharp={set.videoSharp} />}
-        {!look.colour && <div className="lyshade" />}
+        {look.bg === 'video' && <div className="lyshade" />}
       </div>
 
       <div className="lystage">

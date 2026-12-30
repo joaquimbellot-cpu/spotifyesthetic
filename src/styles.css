@@ -12,7 +12,6 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .link{min-height:0;min-width:0;padding:0;color:var(--clock);text-decoration:underline}
 
 /* backgrounds */
-.bg{position:fixed;left:50%;top:50%;width:max(2944px,100vw,160vh);height:max(1840px,100vh,62.5vw);transform:translate(-50%,-50%)}
 .cbg{position:fixed;inset:0;width:100%;height:100%}
 .ytbg{position:fixed;inset:0;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .45s ease}
 .ytbg.on{opacity:1}
@@ -566,8 +565,11 @@ kbd{font:600 12px Manrope,sans-serif;background:rgba(255,255,255,.1);border:1px 
 #lyr{position:fixed;inset:0;overflow:hidden;background:#050507}
 #lyr.idle{cursor:none}
 .lybg{position:absolute;inset:0;transition:background-color .8s}
-.lyshade{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,.18),rgba(0,0,0,.62) 90%)}
-.lybg.b-video .lyshade{background:rgba(0,0,0,.45)}
+/* the blurred cover (BgArt.jsx): 2944 by 1840 or more, centred, with the shade over it in the
+   same layer. Under a music video the shade has to lie over the video instead. */
+.bg{position:absolute;inset:0;background:var(--art,none) 50% 50%/max(2944px,100vw,160vh) max(1840px,100vh,62.5vw) no-repeat}
+.lybg:not(.b-video) .bg{background-image:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,.18),rgba(0,0,0,.62) 90%),var(--art,none);background-size:auto,max(2944px,100vw,160vh) max(1840px,100vh,62.5vw)}
+.lyshade{position:absolute;inset:0;background:rgba(0,0,0,.45)}
 /* night (Night.jsx) */
 .night{position:absolute;inset:0;overflow:hidden}
 .night svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-linecap:round}

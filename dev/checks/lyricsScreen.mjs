@@ -60,14 +60,84 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     const sizes = [[3440, 1440], [3840, 2160], [1440, 900]]
     const got = []
     for (const [width, height] of sizes) {
-      const { page, errors, close } = await open({ width, height, settings: { mode: 'lyr', lyStyle: 'wall', video: false } })
-      await page.waitForSelector('#lyr canvas.bg', { state: 'attached' })
-      got.push(await page.evaluate(() => { const r = document.querySelector('canvas.bg').getBoundingClientRect(); return [r.left <= 0, r.top <= 0, r.right >= innerWidth, r.bottom >= innerHeight, Math.round(r.width), Math.round(r.height), Math.round(r.left + r.width / 2 - innerWidth / 2), Math.round(r.top + r.height / 2 - innerHeight / 2)] }))
+      const { page, errors, close } = await open({ width, height, paused: true, settings: { mode: 'lyr', lyStyle: 'wall', video: false } })
+      await page.waitForFunction(() => document.querySelector('.lybg .bg')?.style.getPropertyValue('--art'))
+      await page.addStyleTag({ content: '.lystage,.lytop,.lybar,.lykeep{visibility:hidden}' })
+      // The four corners, with the cover and without it: they differ where the cover reaches.
+      const corners = async () => {
+        const png = (await page.screenshot()).toString('base64')
+        return page.evaluate(async (data) => {
+          const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode()
+          const cx = new OffscreenCanvas(img.width, img.height).getContext('2d'); cx.drawImage(img, 0, 0)
+          return [[0, 0], [img.width - 1, 0], [0, img.height - 1], [img.width - 1, img.height - 1]].map(([x, y]) => cx.getImageData(x, y, 1, 1).data.slice(0, 3).join())
+        }, png)
+      }
+      const filled = await corners()
+      const how = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('.lybg .bg')); return [c.backgroundSize, c.backgroundPosition] })
+      await page.addStyleTag({ content: '.lybg .bg{visibility:hidden}' })
+      const bare = await corners()
+      got.push({ reach: filled.map((c, i) => c !== bare[i]), how })
       is(`no errors with the background at ${width}x${height}`, errors, [])
       await close()
     }
-    is('the cover covers a 3440 px wide and a 4K window, from edge to edge', got.slice(0, 2).map((x) => x.slice(0, 4)), [[true, true, true, true], [true, true, true, true]])
-    is('on a normal window the cover is still 2944 by 1840, centred', got[2], [true, true, true, true, 2944, 1840, 0, 0])
+    is('the cover covers a 3440 px wide and a 4K window, from edge to edge', got.slice(0, 2).map((x) => x.reach), [[true, true, true, true], [true, true, true, true]])
+    is('on a normal window the cover is still 2944 by 1840, centred', [got[2].reach, got[2].how], [[true, true, true, true], ['auto, 2944px 1840px', '50% 50%']])
+  },
+  // The cover and the shade over it are one picture in the page, not two layers to
+  // be blended again under every frame of the words.
+  async lyricsBackOnePicture() {
+    // (the song's name stays up, to see when a skip has landed)
+    const { page, ctx, errors, close } = await open({ position: 10000, settings: { mode: 'lyr', lyStyle: 'edit', lyTitle: true, video: false } })
+    const picture = () => page.evaluate(() => document.querySelector('.lybg .bg')?.style.getPropertyValue('--art') || '')
+    const next = async (from) => { await until(page, (x) => { const a = document.querySelector('.lybg .bg').style.getPropertyValue('--art'); return a && a !== x }, from); return picture() }
+    await page.waitForSelector('#lyr .ls .wd', { state: 'attached' })
+    const first = await next('')
+    const cdp = await ctx.newCDPSession(page)
+    let layers = []
+    cdp.on('LayerTree.layerTreeDidChange', (e) => { layers = e.layers || layers })
+    await cdp.send('DOM.enable'); await cdp.send('LayerTree.enable')
+    await sleep(800)
+    const own = []
+    for (const l of layers) if (l.drawsContent && l.backendNodeId) {
+      const at = (await cdp.send('DOM.describeNode', { backendNodeId: l.backendNodeId }).catch(() => null))?.node.attributes || []
+      const name = at[at.indexOf('class') + 1] || ''
+      if (/(^| )(bg|lyshade|lybg)( |$)/.test(name)) own.push(name)
+    }
+    is('neither the cover nor its shade is a layer of its own', [layers.length > 1, own], [true, []])
+    is('the shade is part of the cover’s picture', await page.evaluate(() => [[...document.querySelector('.lybg').children].map((x) => x.className), /^radial-gradient\(.*url\("data:image\/png/.test(getComputedStyle(document.querySelector('.lybg .bg')).backgroundImage)]), [['bg'], true])
+    // Two skips, with the cover of the song in between slow to arrive.
+    let arrive
+    const held = new Promise((r) => { arrive = r })
+    await page.route('https://i.scdn.co/image/1-*', async (route) => { await held; route.fallback() })
+    const title = () => page.locator('.lysong').textContent()
+    let was = await title()
+    await page.evaluate(() => window.fake.skip(1))
+    await until(page, (x) => document.querySelector('.lysong').textContent !== x, was)
+    await sleep(500)
+    is('the cover stays until the next one has arrived', await picture() === first)
+    await page.evaluate(() => window.fake.skip(1))
+    const third = await next(first)
+    arrive()
+    await sleep(700)
+    is('a cover that arrives late does not replace the one after it', [third !== first, await picture() === third], [true, true])
+    // A cover that never comes: the plain dark fill, as before.
+    await page.route('https://i.scdn.co/image/3-*', (route) => route.abort())
+    await page.evaluate(() => window.fake.skip(1))
+    await next(third)
+    const fill = await page.evaluate(async () => {
+      const img = new Image(); img.src = document.querySelector('.lybg .bg').style.getPropertyValue('--art').slice(4, -1).replace(/"/g, ''); await img.decode()
+      const cx = new OffscreenCanvas(img.width, img.height).getContext('2d'); cx.drawImage(img, 0, 0)
+      return [...cx.getImageData(32, 20, 1, 1).data]
+    })
+    is('a cover that cannot be loaded gives the plain dark fill', fill, (c) => [11, 12, 19, 255].every((v, i) => Math.abs(c[i] - v) < 3))
+    is('no errors changing covers', errors, [])
+    await close()
+    // Under a music video the shade lies over the video, so it is not in the picture.
+    const v = await open({ paused: true, settings: { mode: 'lyr', lyStyle: 'edit', lyBg: 'video' } })
+    await v.page.waitForFunction(() => document.querySelector('.lybg .bg')?.style.getPropertyValue('--art'))
+    is('with a music video the shade is its own layer over the video, and not in the cover', await v.page.evaluate(() => [getComputedStyle(document.querySelector('.lybg .bg')).backgroundImage.startsWith('url('), document.querySelector('.lybg > :last-child').className, getComputedStyle(document.querySelector('.lyshade')).backgroundColor]), [true, 'lyshade', 'rgba(0, 0, 0, 0.45)'])
+    is('no errors with a music video background', v.errors, [])
+    await v.close()
   },
   // Messages over the flat black: the older ones fade under that colour, not through a
   // mask on the whole screen. Every other background keeps the mask.
@@ -143,18 +213,10 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
   // The graphics process dies (a driver reset, waking from sleep): every canvas comes
   // back empty. The pictures that are only painted once per song are painted again.
   async lyricsPaintedAgain() {
-    const painted = async (name, settings, { minimized, slowCover } = {}) => {
+    const painted = async (name, settings, { minimized } = {}) => {
       const { page, browser, errors, close } = await open({ paused: true, position: 4000, settings: { video: false, ...settings } })
       await page.waitForSelector('canvas', { state: 'attached' })
       await sleep(1500) // (the cover is in and any fade is over)
-      // (the next song's cover never arrives: the one on the screen stays)
-      if (slowCover) {
-        await page.route('https://i.scdn.co/**', () => {})
-        const before = await page.locator('.lysong').textContent()
-        await page.evaluate(() => window.fake.skip(1))
-        await until(page, (x) => document.querySelector('.lysong').textContent !== x, before)
-        await sleep(300)
-      }
       await page.evaluate(() => {
         const read = () => [...document.querySelectorAll('canvas')].map((c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data)
         const was = read()
@@ -182,11 +244,44 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
       is(`${name}: no errors after that`, errors, [])
       await close()
     }
+    // The cover behind the lyrics is not a canvas of the app's: the screen itself is
+    // compared, and a canvas off the screen tells when the graphics process is gone.
+    const cover = async (name, { slowCover } = {}) => {
+      const { page, browser, errors, close } = await open({ paused: true, position: 4000, settings: { mode: 'lyr', lyStyle: 'sing', video: false } })
+      await page.waitForSelector('#lyr .ls .wd', { state: 'attached' })
+      await sleep(1500)
+      // (the next song's cover never arrives: the one on the screen stays)
+      if (slowCover) {
+        await page.route('https://i.scdn.co/**', () => {})
+        const before = await page.locator('.lysong').textContent()
+        await page.evaluate(() => window.fake.skip(1))
+        await until(page, (x) => document.querySelector('.lysong').textContent !== x, before)
+      }
+      await sleep(1000)
+      const was = await page.screenshot()
+      const hide = await page.addStyleTag({ content: '.lybg .bg{visibility:hidden}' })
+      const seen = !was.equals(await page.screenshot()) // (the cover is in the picture compared)
+      await hide.evaluate((x) => x.remove())
+      await page.evaluate(() => {
+        const cv = Object.assign(document.createElement('canvas'), { width: 300, height: 300 })
+        cv.style.cssText = 'position:fixed;left:-999px'
+        cv.getContext('2d').fillRect(0, 0, 300, 300)
+        document.body.append(cv)
+        cv.addEventListener('contextlost', () => { window.lost = true })
+      })
+      await (await browser.newBrowserCDPSession()).send('Browser.crashGpuProcess')
+      const gone = await until(page, () => window.lost, null, 5000)
+      let back = false
+      for (let i = 0; i < 20 && !back; i++) { await sleep(150); back = was.equals(await page.screenshot()) }
+      is(`${name}: there again after the graphics process died`, [seen, gone, back], [true, true, true])
+      is(`${name}: no errors after that`, errors, [])
+      await close()
+    }
     await Promise.all([
       painted('the Aesthetic background', { mode: 'aes' }),
       painted('the Neon edge light', { mode: 'lyr', lyStyle: 'neon' }),
-      painted('the blurred cover behind the lyrics', { mode: 'lyr', lyStyle: 'sing' }),
-      painted('the cover, while the next one is still loading', { mode: 'lyr', lyStyle: 'sing' }, { slowCover: true }),
+      cover('the blurred cover behind the lyrics'),
+      cover('the cover, while the next one is still loading', { slowCover: true }),
       painted('the Aesthetic background, minimised at the time', { mode: 'aes' }, { minimized: true }),
     ])
   },
