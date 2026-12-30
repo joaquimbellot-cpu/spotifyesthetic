@@ -16,6 +16,9 @@ const FADE = 480
 // difference is small; "sharp" keeps the full-size player.
 const LIGHT_W = 854
 const LIGHT_H = 480
+// YouTube player error codes for a video that can't be played at all: 2 bad id,
+// 100 removed or private, 101 and 150 embedding not allowed.
+const PERMANENT_ERRORS = [2, 100, 101, 150]
 
 // The song's music video, muted, playing in time with Spotify behind everything.
 //
@@ -87,12 +90,12 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
             const w = want.current
             if (e.data === 1 && w && loaded.current === w.id) reveal(w)
           },
-          // The video can't be played here (removed, private, embedding blocked…):
-          // hide it, and don't pick it again for this song.
-          onError: () => {
+          // Hide the video. Only a video that can never play here (bad id, removed,
+          // private, embedding blocked) is forgotten; other errors may pass next time.
+          onError: (e) => {
             const w = want.current
             if (!w || loaded.current !== w.id) return
-            forgetVideo(w.uri)
+            if (PERMANENT_ERRORS.includes(e?.data)) forgetVideo(w.uri)
             loaded.current = null
             cancel('start'); cancel('show')
             setShown(false)

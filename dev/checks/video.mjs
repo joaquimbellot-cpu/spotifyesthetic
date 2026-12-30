@@ -25,10 +25,38 @@ export default ({ open, sleep, is, until }) => ({
     await page.evaluate(() => { window.ytWait = 2000 })
     await skip(1); await searched(7); await skip(-1)
     await until(page, (id) => window.ytPlayer.id === id, id)
-    await page.evaluate(() => window.ytPlayer.events.onError())
+    await page.evaluate(() => window.ytPlayer.events.onError({ data: 150 }))
     await sleep(2200)
     const after = await cache()
     is('an unplayable video stays given up on', [Object.keys(after).length, after[uri]], [7, null])
     await close()
+  },
+
+  // YouTube's errors: only a video that can never play is given up on; a passing error keeps it.
+  async videoErrors() {
+    const start = async (code) => {
+      const { page, close } = await open()
+      await page.addInitScript(() => {
+        localStorage.setItem('own-youtube-key', 'k')
+        window.fake.respond = (u) => u.hostname === 'www.googleapis.com' && new Response(JSON.stringify({ items: [{ id: { videoId: u.searchParams.get('q') }, snippet: { title: '', channelTitle: '' } }] }))
+        window.YT = { Player: class { constructor(el, o) { window.ytPlayer = this; this.events = o.events; this.state = -1; setTimeout(() => o.events.onReady({ target: this })) } mute() {} getPlayerState() { return this.state } loadVideoById(v) { this.id = v.videoId; this.state = 1; setTimeout(() => this.events.onStateChange({ data: 1 })) } destroy() {} } }
+      })
+      await page.reload()
+      const uri = await page.evaluate(() => window.fake.cur())
+      await until(page, () => window.ytPlayer?.id && document.querySelector('.ytbg.on'))
+      const id = await page.evaluate(() => window.ytPlayer.id)
+      await page.evaluate((code) => window.ytPlayer.events.onError({ data: code }), code)
+      await sleep(200)
+      const shown = await page.evaluate(() => document.querySelector('.ytbg').classList.contains('on'))
+      const cache = await page.evaluate(() => JSON.parse(localStorage.getItem('yt-cache-v1') || '{}'))
+      await close()
+      return { uri, id, shown, cache }
+    }
+    const temp = await start(5)
+    is('a playback error hides the video for this play', temp.shown, false)
+    is('a playback error keeps the remembered video', temp.cache[temp.uri], temp.id)
+    const gone = await start(150)
+    is('a video that cannot be embedded is forgotten', gone.cache[gone.uri], null)
+    is('a video that cannot be embedded is hidden', gone.shown, false)
   },
 })
