@@ -23,7 +23,11 @@ const PAGE_CHECKS = `(async () => {
       audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }],
     }])
     r.widevine = access.keySystem
-    try { await (await access.createMediaKeys()).getStatusForPolicy?.({ minHdcpVersion: '1.0' }); r.widevineKeys = 'ok' } catch (e) { r.widevineKeys = 'mediakeys ok, policy: ' + e.message }
+    // Creating the keys is what loads Widevine, so failing there fails the check; the policy query is only for the report.
+    try {
+      const keys = await access.createMediaKeys()
+      try { await keys.getStatusForPolicy?.({ minHdcpVersion: '1.0' }); r.widevineKeys = 'ok' } catch (e) { r.widevineKeys = 'mediakeys ok, policy: ' + e.message }
+    } catch (e) { r.widevineKeys = 'FAILED: ' + e.message }
   } catch (e) { r.widevine = 'NOT AVAILABLE: ' + e.message }
   try {
     await new Promise((ok, bad) => {
@@ -77,7 +81,7 @@ exports.run = async function smoke(win, origin, outDir) {
         tray.hide?.()
       }
     } catch (e) { report.tray = e.code === 'MODULE_NOT_FOUND' ? 'none in this build' : 'error: ' + e.message }
-    report.ok = report.server === 200 && report.hasRoot && String(report.widevine).includes('widevine') && report.codecs.aac
+    report.ok = report.server === 200 && report.hasRoot && String(report.widevine).includes('widevine') && !String(report.widevineKeys).startsWith('FAILED') && report.codecs.aac
     finish(report.ok ? 0 : 1)
   } catch (e) {
     report.error = e.stack || String(e)
