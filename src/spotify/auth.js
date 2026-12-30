@@ -97,12 +97,14 @@ export async function handleCallback() {
   const state = url.searchParams.get('state')
   window.history.replaceState({}, '', '/')
   if (err) throw new Error(`Spotify said: ${err}`)
-  if (!code || state !== sessionStorage.getItem('sp-state')) throw new Error('Login was interrupted, please try again.')
+  // Only a reply to a login that this browser started: both values come from it.
+  const verifier = sessionStorage.getItem('sp-verifier')
+  if (!code || !verifier || !state || state !== sessionStorage.getItem('sp-state')) throw new Error('Login was interrupted, please try again.')
   const t = await tokenRequest({
     grant_type: 'authorization_code',
     code,
     redirect_uri: REDIRECT_URI,
-    code_verifier: sessionStorage.getItem('sp-verifier'),
+    code_verifier: verifier,
   })
   sessionStorage.removeItem('sp-verifier')
   sessionStorage.removeItem('sp-state')

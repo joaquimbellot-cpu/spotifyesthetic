@@ -198,5 +198,50 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
         },
       ])
     },
+
+    // Spotify sends the browser back to /callback. Only a reply to a login that
+    // this browser started (same state, same verifier) may be exchanged for a token.
+    async loginCallback() {
+      const back = async (search, stored = {}) => {
+        const { page, close, url } = await open({ loggedIn: false })
+        // Set up before the callback page loads, since that is when the app asks for the token.
+        await page.addInitScript((stored) => {
+          sessionStorage.clear()
+          for (const [k, v] of Object.entries(stored)) sessionStorage.setItem(k, v)
+          window.bodies = []
+          window.fake.respond = (u, method, init) => {
+            if (u.hostname === 'accounts.spotify.com') window.bodies.push(String(init.body))
+            return null
+          }
+        }, stored)
+        await page.goto(`${url}/callback${search}`)
+        await sleep(800)
+        const result = {
+          bodies: await page.evaluate(() => window.bodies),
+          token: await page.evaluate(() => JSON.parse(localStorage.getItem('sp-token') || 'null')?.access_token ?? null),
+          error: await page.locator('.login .err').allInnerTexts(),
+        }
+        await close()
+        return result
+      }
+      await few(3, [
+        async () => {
+          const r = await back('?code=ATTACKER_CODE')
+          is('a code with no login started is refused, and nothing is exchanged', [r.bodies.length, r.token, r.error], [0, null, ['Login was interrupted, please try again.']])
+        },
+        async () => {
+          const r = await back('?code=ATTACKER_CODE&state=x', { 'sp-verifier': 'v', 'sp-state': 's' })
+          is('a code with a wrong state is refused, and nothing is exchanged', [r.bodies.length, r.token, r.error], [0, null, ['Login was interrupted, please try again.']])
+        },
+        async () => {
+          const r = await back('?code=ATTACKER_CODE&state=s', { 'sp-state': 's' })
+          is('a code and state with no verifier is refused, and nothing is exchanged', [r.bodies.length, r.error], [0, ['Login was interrupted, please try again.']])
+        },
+        async () => {
+          const r = await back('?code=GOOD_CODE&state=s', { 'sp-verifier': 'v', 'sp-state': 's' })
+          is('a reply to our own login is exchanged once, with its verifier', [r.bodies.length, r.bodies[0]?.includes('code_verifier=v'), r.bodies[0]?.includes('code=GOOD_CODE'), r.token?.startsWith('fake-'), r.error], [1, true, true, true, []])
+        },
+      ])
+    },
   }
 }
