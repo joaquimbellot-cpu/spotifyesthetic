@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { BigArt } from './BigArt.jsx'
 import { Clock } from './Clock.jsx'
 import { ColourBg } from './ColourBg.jsx'
@@ -40,6 +40,25 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
   // The cover as the whole background. A music video is one already.
   const big = Boolean(set.bigArt && !mv && t?.image)
   const setBig = (bigArt) => { onLeave(); setSet((s) => ({ ...s, bigArt })) }
+
+  // The next song's pictures are fetched while this one plays, so they're there
+  // as soon as it starts. (Not right away: while you're skipping, it isn't the
+  // next one.) Held, not decoded, until the ones after them are fetched.
+  const ahead = useRef([])
+  const next = windowShown ? p.upcoming?.uri : null
+  useEffect(() => {
+    const u = p.upcoming
+    if (!next || !u) return
+    const id = setTimeout(() => {
+      // Asked for the same way as they will be: the background reads its pixels.
+      ahead.current = [[u.thumb || u.image, 'anonymous'], [u.cover || u.image], [set.bigArt && u.image],
+        // The bar's small one last: it is often the same picture as the background's,
+        // and the one asked for last is the one the page has at hand.
+        [u.small || u.image]]
+        .filter(([url]) => url).map(([url, cors]) => Object.assign(new Image(), cors && { crossOrigin: cors }, { src: url }))
+    }, 5000)
+    return () => clearTimeout(id)
+  }, [t?.uri, next, set.bigArt])
 
   // Tilt the album card toward the mouse without re-rendering anything.
   const onMove = (e) => {

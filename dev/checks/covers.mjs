@@ -299,6 +299,8 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
           const later = window.setTimeout
           window.setTimeout = (f, ms, ...a) => later(f, [2000, 4000, 8000, 16000, 30000].includes(ms) ? ms / 20 : ms, ...a)
         })
+        // (the last song, so the only requests are for the missing one, none for a song after it)
+        await h.page.evaluate(() => { window.fake.st.uris.length = 2 })
         h.gone = true; h.asked = {}; await skip(h.page); await sleep(5000)
         const first = Object.values(h.asked)
         await sleep(1500)
@@ -352,6 +354,29 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     await drag(); await sleep(1400)
     is('a colour picked while the background fades lets the fade finish', await picture() === first)
     is('no errors picking colours', errors, [])
+    await close()
+  },
+  // The next song's cover is there with its name, and isn't asked for while you skip.
+  async aheadart() {
+    const { page, errors, close } = await open({ songMs: 200000, settings: { mode: 'aes', video: false } })
+    const asked = []
+    page.on('request', (r) => { const m = r.url().match(/i\.scdn\.co\/image\/(\d+-300)/); if (m) asked.push(m[1]) })
+    await ready(page); await sleep(1500)
+    await page.evaluate(() => window.fake.skip(1)); await sleep(1500)
+    is('nothing is fetched ahead while you may still be skipping', asked.filter((c) => c !== '0-300'), ['1-300'])
+    await sleep(4300)
+    is('the next cover is fetched while this song plays', asked.at(-1), '2-300')
+    const n = asked.length
+    const there = await page.evaluate(() => new Promise((done) => {
+      const name = () => document.querySelector('.card b').textContent, old = name()
+      const look = () => { const img = document.querySelector('.card img'); if (name() === old) requestAnimationFrame(look); else done([img.src.split('/').pop(), img.complete && img.naturalWidth > 0]) }
+      requestAnimationFrame(look)
+      window.fake.skip(1)
+    }))
+    await sleep(500)
+    is('the new cover is there with the new name', there, ['2-300', true])
+    is('and is not asked for again', asked.length, n)
+    is('no errors fetching ahead', errors, [])
     await close()
   },
 })
