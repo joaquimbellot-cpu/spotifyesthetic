@@ -595,4 +595,34 @@ export default ({ open, sleep, is, until, ready }) => ({
     is('a browser tab never asks', [tab.seen[1], tab.seen[4], tab.seen[5]], [true, [], []])
     is('no page errors while cleaning up', [...app.errors, ...tab.errors], [])
   },
+  // Your own Spotify app: a mistyped Client ID is not swapped for the shared one.
+  async ownClientId() {
+    const { page, errors, close } = await open({ loggedIn: false })
+    const good = 'abcdef0123456789abcdef0123456789', asked = []
+    // (an empty answer keeps the login page where it is)
+    await page.route('https://accounts.spotify.com/**', (route) => { asked.push(new URL(route.request().url()).searchParams.get('client_id')); return route.fulfill({ status: 204 }) })
+    const saved = () => page.evaluate(() => localStorage.getItem('own-client-id'))
+    const note = () => page.locator('.lbox .err').count()
+    const field = page.getByLabel('Your Spotify Client ID')
+    const connect = async () => { await page.getByRole('button', { name: 'Connect Spotify' }).click(); await sleep(300) }
+    await page.evaluate((id) => localStorage.setItem('own-client-id', id), good)
+    await page.reload()
+    await page.getByRole('button', { name: 'Using your own Spotify app' }).click()
+    await field.fill(good.slice(1)); await connect()
+    is('a mistyped Client ID starts no login', asked, [])
+    is('and a line says why', await note(), 1)
+    is('the saved ID and what you typed stay', [await saved(), await field.inputValue()], [good, good.slice(1)])
+    await field.fill(` ${good.toUpperCase()} `)
+    is('the line goes once you change the text', await note(), 0)
+    await connect()
+    is('a good ID logs in with your app', [asked.splice(0), await saved()], [[good.toUpperCase()], good.toUpperCase()])
+    await field.fill('abc'); await connect()
+    await page.getByRole('button', { name: 'Use the shared one' }).click()
+    is('going back to the shared one takes the line away', await note(), 0)
+    await page.getByRole('button', { name: 'Use your own Spotify app' }).click()
+    await field.fill('  '); await connect()
+    is('an empty field means the shared one', [asked.length, asked[0] !== good && asked[0]?.length, await saved()], [1, 32, null])
+    is('no errors on the login screen', errors, [])
+    await close()
+  },
 })
