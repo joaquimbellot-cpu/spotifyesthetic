@@ -134,6 +134,10 @@ export function useLoad(load) {
   }, [])
 }
 
+// Is this playlist what plays now, or what you just chose to play? Up next needs
+// all of its songs then, also when its list is no longer on the screen.
+export const playsFrom = (p, uri) => Boolean(uri) && (p.context === uri || p.chosen?.context === uri)
+
 // Spotify takes a limited list of songs at a time: the ones around `uri`.
 export function songsAround(songs, uri) {
   const from = Math.max(0, songs.findIndex((t) => t.uri === uri) - 10)

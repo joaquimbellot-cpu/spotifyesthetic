@@ -146,7 +146,7 @@ async function threeAtATime(count, job, wanted = () => true) {
 
 // Every song of a long list, up to `max`. The first 50 are handed to `onPart`
 // as soon as they arrive; the other pages are then fetched a few at a time,
-// for as long as `wanted` says someone is still looking.
+// for as long as `wanted` says the list is still needed.
 async function allSongs(path, pick, { max = 1000, onPart, known, wanted = () => true } = {}) {
   const LIMIT = 50
   const get = (offset) => api(path, { query: { limit: LIMIT, offset } })

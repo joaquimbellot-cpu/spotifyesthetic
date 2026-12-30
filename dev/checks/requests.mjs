@@ -12,6 +12,23 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
   const lift = (page) => page.evaluate(() => { window.fake.respond = null })
   const playing = (page) => until(page, () => document.querySelector('.card b')?.textContent === window.fake.track(+window.fake.cur().split(':t').pop()).name, null, 5000)
 
+  // Counts the page requests of one list. All but its first page wait until `letGo`.
+  const hold = (page, path) => page.evaluate((path) => {
+    const real = window.realFetch ||= window.fetch
+    const h = window.held = { asked: 0, waiting: [] }
+    window.fetch = async (...a) => {
+      const u = new URL(a[0], location.href)
+      if (u.pathname === `/v1${path}` && (h.asked++, +u.searchParams.get('offset'))) await new Promise((r) => (h.open ? r() : h.waiting.push(r)))
+      return real(...a)
+    }
+  }, path)
+  const under = (page) => until(page, () => window.held.waiting.length === 3)
+  const letGo = async (page) => {
+    await page.evaluate(() => { window.held.open = true; window.held.waiting.forEach((r) => r()) })
+    await sleep(800)
+    return page.evaluate(() => window.held.asked)
+  }
+
   return {
     // Spotify says "too many requests": the app has to ask less, not more.
     async rateLimit() {
@@ -259,48 +276,64 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
     async leftLists() {
       const { page, errors, close } = await open({ playlists: [12, 500, 500], liked: 500, settings: { songsShrink: false } })
       await ready(page)
-      // Counts the page requests of one list. All but its first page wait until `go`.
-      const hold = (path) => page.evaluate((path) => {
-        const real = window.realFetch ||= window.fetch
-        const h = window.held = { asked: 0, waiting: [] }
-        window.fetch = async (...a) => {
-          const u = new URL(a[0], location.href)
-          if (u.pathname === `/v1${path}` && (h.asked++, +u.searchParams.get('offset'))) await new Promise((r) => (h.open ? r() : h.waiting.push(r)))
-          return real(...a)
-        }
-      }, path)
-      const under = () => until(page, () => window.held.waiting.length === 3)
-      const go = async () => {
-        await page.evaluate(() => { window.held.open = true; window.held.waiting.forEach((r) => r()) })
-        await sleep(800)
-        return page.evaluate(() => window.held.asked)
-      }
       const all = (rows) => until(page, (rows) => document.querySelectorAll(rows).length === 500, rows)
       const bar = (name) => page.locator('.pls').getByText(name).click()
 
-      await hold('/playlists/p1/items')
-      await bar('Morning coffee'); await under(); await bar('Late night drive')
-      is('leaving a playlist in the side list stops its page requests', await go(), 4)
+      await hold(page, '/playlists/p1/items')
+      await bar('Morning coffee'); await under(page); await bar('Late night drive')
+      is('leaving a playlist in the side list stops its page requests', await letGo(page), 4)
       await bar('Morning coffee')
       is('going back to it loads all of it', await all('.list .row'))
       const n = await apiCalls(page, 'GET', '/playlists/p1/items')
       await bar('Late night drive'); await bar('Morning coffee'); await all('.list .row')
       is('a list that was loaded to the end is remembered', await apiCalls(page, 'GET', '/playlists/p1/items'), n)
 
-      await hold('/me/tracks')
-      await bar('Liked Songs'); await under(); await bar('Late night drive')
-      is('the same for Liked Songs', await go(), 4)
+      await hold(page, '/me/tracks')
+      await bar('Liked Songs'); await under(page); await bar('Late night drive')
+      is('the same for Liked Songs', await letGo(page), 4)
       await bar('Liked Songs')
       is('and all of them load when you come back', await all('.list .row'))
 
       await bar('Late night drive'); await page.keyboard.press('l')
-      await hold('/playlists/p2/items')
-      await page.getByLabel('Open Everything I like').click(); await under(); await page.getByLabel('Back').click()
-      is('leaving a playlist in the library stops them too', await go(), 4)
+      await hold(page, '/playlists/p2/items')
+      await page.getByLabel('Open Everything I like').click(); await under(page); await page.getByLabel('Back').click()
+      is('leaving a playlist in the library stops them too', await letGo(page), 4)
       await page.getByLabel('Open Everything I like').click()
       is('and it loads all of it when opened again', await all('.songs .song'))
       is('without errors', errors, [])
       await close()
+    },
+
+    // The playlist you play from is loaded to the end, also when you leave its list
+    // early: Up next needs its order to tell a song lined up on a phone from the rest.
+    async leftPlaying() {
+      const run = async (what, leave) => {
+        const { page, close } = await open({ playlists: [12, 60, 500], settings: { songsShrink: false } })
+        await ready(page)
+        await hold(page, '/playlists/p2/items')
+        await leave(page)
+        const asked = await letGo(page)
+        await page.evaluate(() => { window.fake.st.queue.push('spotify:track:t900'); window.fake.emit() })
+        await page.getByRole('tab', { name: /Up next/ }).click()
+        await page.waitForSelector('.upn .row'); await sleep(300)
+        const [mine, rest] = await page.evaluate(() => [900, 18].map((n) => window.fake.track(n).name))
+        is(`${what}: all of it is loaded`, asked, 10)
+        is('and Up next knows the song you lined up on a phone', await page.evaluate(() => [...document.querySelectorAll('.upn h3')].map((h) => `${h.textContent}: ${h.nextElementSibling.querySelector('b').textContent}`)), [`Lined up: ${mine}`, `From Everything I like: ${rest}`])
+        await close()
+      }
+      await few(2, [
+        () => run('playing from a long playlist, library closed early', async (page) => {
+          await page.keyboard.press('l')
+          await page.getByLabel('Open Everything I like').click(); await under(page)
+          await page.locator('.songs .song').nth(3).click()
+          await page.getByLabel('Close library').click()
+        }),
+        () => run('playing from a long playlist, another one clicked in the side list', async (page) => {
+          await page.locator('.pls').getByText('Everything I like').click(); await under(page)
+          await page.locator('.list .row').nth(3).click()
+          await page.locator('.pls').getByText('Morning coffee').click()
+        }),
+      ])
     },
 
     // Spotify sends the browser back to /callback. Only a reply to a login that
