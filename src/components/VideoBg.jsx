@@ -45,10 +45,15 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
   const offset = useRef(offsetSec)
   offset.current = offsetSec
   const timers = useRef({})
+  const made = useRef(0) // when the player's frame was made
+  const [tries, setTries] = useState(0) // players thrown away because they never got ready
 
   const later = (name, ms, fn) => { clearTimeout(timers.current[name]); timers.current[name] = setTimeout(fn, ms) }
   const cancel = (name) => clearTimeout(timers.current[name])
   const songTime = () => Math.max(0, pRef.current.positionNow() / 1000 + offset.current)
+  const giveUp = (w) => later('start', START_TIMEOUT, () => { if (want.current === w) report.current?.('none') })
+  // A frame that failed to load (no network just after waking up) never gets ready: make a new one.
+  const remake = () => { if (!yt.current && made.current) setTries((n) => n + 1) }
 
   // Give the player the current song's video (if it has one and the player is ready).
   const hiddenAt = useRef(0)
@@ -68,7 +73,7 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
     loaded.current = w.id
     v.loadVideoById({ videoId: w.id, startSeconds: songTime() })
     v.mute()
-    later('start', START_TIMEOUT, () => { if (want.current === w) report.current?.('none') })
+    giveUp(w)
   }
 
   const reveal = (w) => {
@@ -80,7 +85,7 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
     })
   }
 
-  // 1. Make the YouTube player once.
+  // 1. Make the YouTube player once, and again only if it never got ready.
   useEffect(() => {
     let dead = false
     let player
@@ -88,6 +93,7 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
       if (dead || !box.current) return
       const el = document.createElement('div')
       box.current.replaceChildren(el)
+      made.current = Date.now()
       player = new window.YT.Player(el, {
         playerVars: { autoplay: 1, mute: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, iv_load_policy: 3 },
         events: {
@@ -113,14 +119,19 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
         },
       })
     })
-    const t = timers.current
     return () => {
       dead = true
       yt.current = null
       loaded.current = null
-      Object.values(t).forEach(clearTimeout)
+      made.current = 0
       try { player?.destroy?.() } catch { /* already gone */ }
     }
+  }, [tries])
+
+  useEffect(() => {
+    const t = timers.current
+    window.addEventListener('online', remake)
+    return () => { window.removeEventListener('online', remake); Object.values(t).forEach(clearTimeout) }
   }, [])
 
   const last = useRef(null) // the last song change: { uri, at }
@@ -135,6 +146,7 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
     // Once it has faded out, the old video stops playing unless this song has one:
     // unseen, it would go on decoding and streaming.
     later('rest', FADE, () => { if (!want.current) yt.current?.pauseVideo?.() })
+    if (Date.now() - made.current > START_TIMEOUT) remake()
     if (!t) { report.current?.('none'); return }
     report.current?.('searching')
     const prev = last.current
@@ -146,6 +158,8 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
       want.current = { uri: t.uri, id }
       report.current?.('loading')
       apply()
+      // Without a ready player nothing was loaded: don't keep the video layout waiting for ever.
+      if (!yt.current) giveUp(want.current)
     }).catch(() => live && report.current?.('none'))
     if (skipping && !knownVideo(t.uri)) later('search', SEARCH_WAIT, search)
     else search()

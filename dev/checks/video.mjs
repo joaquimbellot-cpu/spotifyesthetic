@@ -197,4 +197,52 @@ export default ({ open, sleep, is, until }) => ({
     }
     await close()
   },
+
+  // A YouTube frame that fails to load (no network just after waking up) never gets ready.
+  async videoFrame() {
+    const { page, close } = await open()
+    await page.addInitScript(() => {
+      localStorage.setItem('own-youtube-key', 'k')
+      window.ytMade = 0
+      window.fake.respond = (u) => u.hostname === 'www.googleapis.com' && new Response(JSON.stringify({ items: [{ id: { videoId: u.searchParams.get('q') }, snippet: { title: '', channelTitle: '' } }] }))
+      window.YT = { Player: class {
+        constructor(el, o) { window.ytMade++; this.events = o.events; this.state = -1; if (!window.ytDead) setTimeout(() => o.events.onReady({ target: this })) }
+        mute() {} seekTo() {} playVideo() {} pauseVideo() {} destroy() {} getPlayerState() { return this.state }
+        loadVideoById() { this.state = 1; setTimeout(() => this.events.onStateChange({ data: 1 })) }
+      } }
+    })
+    await page.reload()
+    const video = () => until(page, () => document.querySelector('#aes.mvon') && document.querySelector('.ytbg.on'))
+    const look = () => page.evaluate(() => ({ layout: document.querySelector('#aes').classList.contains('mvon'), card: getComputedStyle(document.querySelector('.stage')).display !== 'none' }))
+    // Off and on again makes a new player, as coming back to a window that was hidden does.
+    const again = async () => {
+      await page.getByRole('button', { name: 'Style', exact: true }).click()
+      const t = page.getByRole('button', { name: 'Music video background' })
+      await t.click(); await t.click()
+      await page.getByRole('button', { name: 'Done' }).click()
+    }
+    await video()
+    await page.evaluate(() => {
+      window.ytDropped = 0
+      new MutationObserver(() => { if (!document.querySelector('#aes.mvon')) window.ytDropped++ }).observe(document.querySelector('#aes'), { attributeFilter: ['class'] })
+      window.fake.skip(1)
+    })
+    await sleep(1500)
+    is('from video to video the layout stays', [await video(), await page.evaluate(() => window.ytDropped)], [true, 0])
+    await page.evaluate(() => { window.ytDead = true })
+    await again()
+    await until(page, () => !document.querySelector('#aes.mvon'), null, 11000)
+    is('a player that never gets ready gives the album card back', await look(), { layout: false, card: true })
+    await sleep(100)
+    await page.evaluate(() => { window.ytDead = false; window.fake.skip(1) })
+    is('the next song makes a new player and shows its video', [await video(), await page.evaluate(() => window.ytMade)], [true, 3])
+    await page.evaluate(() => { window.ytDead = true })
+    await again()
+    await page.evaluate(() => { window.ytDead = false; window.dispatchEvent(new Event('online')) })
+    is('the network coming back makes a new player at once', [await video(), await page.evaluate(() => window.ytMade)], [true, 5])
+    await page.evaluate(() => { window.dispatchEvent(new Event('online')); window.fake.skip(1) })
+    await sleep(1500)
+    is('a working player is kept', [await video(), await page.evaluate(() => window.ytMade)], [true, 5])
+    await close()
+  },
 })
