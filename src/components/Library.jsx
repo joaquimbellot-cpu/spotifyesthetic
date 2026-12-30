@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getAlbumTracks, getLiked, getPlaylistTracks, search } from '../spotify/api.js'
 import { Icon } from './Icons.jsx'
 import { AddButton } from './UpNext.jsx'
@@ -175,6 +175,19 @@ function SongRow({ t, onClick, current, n, up }) {
   )
 }
 
+// The songs of an open list. Drawn again only when the songs, the current song
+// or what is lined up change, not every time the player reports its position.
+const Songs = memo(function Songs({ shown, album, current, onPlay, waiting, onAdd }) {
+  const up = { waiting, add: onAdd }
+  // (an album's songs don't say which album they are from: kept, so each + stays as it is)
+  const list = useMemo(() => (album && shown ? shown.map((t) => ({ ...t, album })) : shown), [shown, album])
+  return blocks(list).map((block, b) => (
+    <div className="block" key={b} style={{ '--rows': block.length }}>
+      {block.map((t, k) => { const i = b * BLOCK + k; return <SongRow key={t.uri + i} up={up} t={t} n={album ? i + 1 : undefined} current={current} onClick={() => onPlay(t)} /> })}
+    </div>
+  ))
+})
+
 function Results({ res, searching, playSong, playCtx, open, current, up }) {
   if (!res) return <p className="muted pad">{searching ? 'Searching…' : ''}</p>
   if (res.error) return <p className="muted pad">{res.error.status ? res.error.message : "Couldn't reach Spotify. Check your internet connection and try again."}</p>
@@ -230,6 +243,10 @@ function Detail({ view, p, me, playCtx, addRecent, up }) {
     if (kind === 'liked') { addRecent({ uri: 'liked', id: 'liked', name: 'Liked Songs', kind: 'liked', sub: 'Your saved songs', image: '' }); playLiked(tracks, t) }
     else playCtx(item, kind, t?.uri)
   }
+  // The same function every time, so the songs stay as they are; it does what playAt does now.
+  const latest = useRef(playAt)
+  latest.current = playAt
+  const playRow = useCallback((t) => latest.current(t), [])
   const shuffle = () => {
     if (kind === 'liked') { playLiked(mixed(tracks)) }
     else { addRecent({ uri: item.uri, id: item.id, name: item.name, image: img(item), kind, sub: kind === 'album' ? names(item) : 'Playlist' }); p.shuffleContext(item.uri, count) }
@@ -255,11 +272,7 @@ function Detail({ view, p, me, playCtx, addRecent, up }) {
         <input className="filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={`Filter ${tracks.length} songs`} aria-label="Filter songs" />
       )}
       <div className="songs">
-        {blocks(shown).map((block, b) => (
-          <div className="block" key={b} style={{ '--rows': block.length }}>
-            {block.map((t, k) => { const i = b * BLOCK + k; return <SongRow key={t.uri + i} up={up} t={kind === 'album' ? { ...t, album: item } : t} n={kind === 'album' ? i + 1 : undefined} current={p.track?.uri} onClick={() => playAt(t)} /> })}
-          </div>
-        ))}
+        <Songs shown={shown} album={kind === 'album' ? item : null} current={p.track?.uri} onPlay={playRow} waiting={up.waiting} onAdd={up.add} />
       </div>
     </section>
   )
