@@ -11,7 +11,8 @@
 //    nudges the player (resume, skip a song that won't load, reconnect) if not;
 //  - after any reconnect, music carries on where it was if it was playing before.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getToken } from './auth.js'
+import { getToken, isLoggedIn } from './auth.js'
+import { isDesktop } from '../config.js'
 import * as sp from './api.js'
 import { pollClock, soundClock } from '../clock.js'
 import { pickImage } from '../util.js'
@@ -47,6 +48,14 @@ function loadSdk() {
 const VOLUME = 'player-volume'
 const savedVolume = () => {
   try { const v = localStorage.getItem(VOLUME); return v !== null && +v >= 0 && +v <= 100 ? +v : 70 } catch { return 70 }
+}
+// While music plays here the desktop app leaves a note, for when its page is loaded
+// again (after a crash, or with Ctrl+R): then the music carries on. The note is gone
+// once the window closes, so opening the app never starts music by itself. (Not in a
+// web browser: that can refuse sound until you press something.)
+const HERE = 'playing-here' // { ids: of the players this app had, at: when it was written }
+const leftPlaying = () => {
+  try { const v = JSON.parse(sessionStorage.getItem(HERE)); return isDesktop() && v && Date.now() - v.at < 60000 ? v : null } catch { return null }
 }
 const REPEAT = ['off', 'context', 'track']
 
@@ -167,10 +176,12 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // back, carry on playing instead of waiting, paused, for a press of Play. It
   // stays set until that worked, through failed requests and further drops:
   // 'tried' from the first try on, when any sign of music settles it.
-  const resumeRef = useRef(false)
+  // Music that played when the page was loaded again counts as that too.
+  const [left] = useState(leftPlaying)
+  const resumeRef = useRef(Boolean(left))
   // Device ids this app's player had before a reconnect (Spotify may still
   // report music "playing" on them for a while).
-  const pastIdsRef = useRef(new Set())
+  const pastIdsRef = useRef(new Set(left?.ids))
   const reconnectRef = useRef(() => {})
   // When you last moved the volume slider: Spotify's own idea of the volume runs
   // a moment behind, and would make the slider jump back.
@@ -240,6 +251,25 @@ export function usePlayer(output, { fallbackContext } = {}) {
     // Was music playing here when the player dropped out?
     // (Or about to again, when it drops out twice in a row.)
     const wasPlayingHere = () => Boolean(resumeRef.current) || ((wantPlayRef.current || askedRef.current) && (Boolean(sdkStateRef.current) || Date.now() - lastLocalAt < 15000))
+
+    // The note for the next page (see leftPlaying). If the music carried on from one,
+    // nothing is written for the first 20 s, except when the page is `ending` in good
+    // order: should playing itself be what crashes it, the next one stays paused.
+    const born = Date.now()
+    const leaveNote = (ending) => {
+      if (!isDesktop()) return
+      const ids = [...pastIdsRef.current, deviceRef.current].filter(Boolean), dev = sRef.current.device?.id
+      const here = isLoggedIn() && wasPlayingHere() && (!dev || ids.includes(dev))
+      if (here && left && !ending && Date.now() - born < 20000) return
+      try {
+        if (here) sessionStorage.setItem(HERE, JSON.stringify({ ids: ids.slice(-5), at: Date.now() }))
+        else sessionStorage.removeItem(HERE)
+      } catch { /* ignore */ }
+    }
+    const pageEnds = () => leaveNote(true)
+    try { sessionStorage.removeItem(HERE) } catch { /* ignore */ } // it is used once
+    window.addEventListener('pagehide', pageEnds)
+    const notes = setInterval(leaveNote, 5000)
 
     // Every new try to connect asks for a token. Only the newest question looks for
     // one (at once, not after the wait the last one had got to), and answers them all:
@@ -326,6 +356,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
         wantPlayRef.current = false
       }
       setS((o) => withModes(o, fromSdk(o, st)))
+      leaveNote()
     }
 
     // Loads Spotify's player. No network yet (the app opened together with the
@@ -476,6 +507,9 @@ export function usePlayer(output, { fallbackContext } = {}) {
     }, 2000)
 
     return () => {
+      pageEnds() // (the screen is rebuilt after an error, or you logged out)
+      window.removeEventListener('pagehide', pageEnds)
+      clearInterval(notes)
       cancelled = true
       clearTimeout(retryTimer)
       clearTimeout(watchdog)

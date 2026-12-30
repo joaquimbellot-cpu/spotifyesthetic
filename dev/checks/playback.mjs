@@ -155,7 +155,152 @@ export default ({ open, sleep, is, until, ready, few }) => {
     }
   }
 
+  // Music plays here, in the desktop app (not with `web`), and the page is loaded
+  // again: `again(what)` does that, with what Spotify then says about the player
+  // that is gone. 'paused' and 'playing' are what it still reports for it, 'nothing'
+  // is no answer, 'phone' is music playing on a phone. The new player gets an id of
+  // its own. With `crash` the old page isn't told that it ends. `now()` is
+  // [sound here, requests to start music].
+  const loadedAgain = async ({ web, ...opt } = {}) => {
+    const h = await open({ position: 40000, index: 2, ...opt })
+    await h.page.addInitScript((web) => {
+      if (!web) window.desktop = { isApp: true }
+      window.addEventListener('pagehide', (e) => { if (window.crash) e.stopImmediatePropagation() })
+      const f = window.fake, st = f.st, { fire, state } = f.Player.prototype
+      f.Player.prototype.state = function () { window.player = this; return state.call(this) }
+      const was = JSON.parse(sessionStorage.getItem('check-was') || 'null'), n = (was?.n || 0) + 1, id = `dev-${n}`
+      window.page = n
+      window.starts = 0
+      f.Player.prototype.fire = function (ev, d) { return fire.call(this, ev, ev === 'ready' ? { device_id: id } : d) }
+      const phone = { id: 'phone', name: 'Phone', type: 'Smartphone' }
+      if (was) {
+        Object.assign(st, { i: was.i, pos: was.pos, at: Date.now(), active: false, paused: was.what === 'paused' || was.what === 'nothing' })
+        if (was.what === 'phone') st.remote = phone
+      }
+      window.toPhone = (paused) => { st.remote = phone; if (paused) { st.pos = f.position(); st.paused = true } document.dispatchEvent(new Event('visibilitychange')) }
+      f.respond = (u, method, init) => {
+        const at = u.pathname.slice(3), body = init.body ? String(init.body) : ''
+        const json = (o) => new Response(JSON.stringify(o))
+        if (at === '/me/player/play' || (at === '/me/player' && method === 'PUT' && JSON.parse(body).play)) window.starts++
+        if (at === '/me/player/devices') return json({ devices: [...(st.listed ? [{ id, name: 'Aesthetic Player', type: 'Computer', is_active: st.active && !st.remote }] : []), ...(st.remote ? [phone] : [])] })
+        if (at !== '/me/player' || method !== 'GET' || st.remote) return null
+        if (!st.active && was?.what === 'nothing') return new Response(null, { status: 204 })
+        return json({ timestamp: st.at, is_playing: !st.paused, progress_ms: f.position(), item: f.track(+f.cur().split(':t').pop()), shuffle_state: false, repeat_state: 'off', context: { uri: st.context }, device: { id: st.active ? id : `dev-${n - 1}`, name: 'Aesthetic Player', type: 'Computer', is_active: true, volume_percent: 70 } })
+      }
+    }, web)
+    const up = () => until(h.page, () => window.fake.st.listed && document.querySelector('[aria-label="Pause"], [aria-label="Play"]'))
+    await h.page.reload()
+    await ready(h.page)
+    await until(h.page, (name) => document.querySelector(`[aria-label="${name}"]`), opt.paused ? 'Play' : 'Pause')
+    return {
+      ...h, up,
+      again: async (what, { crash } = {}) => {
+        await h.page.evaluate(([what, crash]) => { window.crash = crash; sessionStorage.setItem('check-was', JSON.stringify({ n: window.page, i: window.fake.st.i, pos: window.fake.position(), what })) }, [what, crash])
+        await h.page.reload()
+        await up()
+      },
+      sound: () => until(h.page, () => window.fake.st.active && !window.fake.st.remote && !window.fake.st.paused && document.querySelector('[aria-label="Pause"]'), null, 4000),
+      now: async () => { await sleep(2500); return h.page.evaluate(() => [window.fake.st.active && !window.fake.st.remote && !window.fake.st.paused, window.starts]) },
+      place: () => h.page.evaluate(() => [window.fake.cur(), window.fake.position() > 40000]),
+    }
+  }
+
   return {
+    // The page of the desktop app is loaded again (after a crash, or with Ctrl+R).
+    async playsOnAfterReload() {
+      await few(3, [
+        async () => {
+          const { again, sound, place, close } = await loadedAgain()
+          await again('paused')
+          is('music that played carries on when the page is loaded again', [await sound(), await place()], [true, ['spotify:track:t2', true]])
+          await again('playing')
+          is('also when Spotify still thinks the old player plays', await sound())
+          await again('nothing')
+          is('and when Spotify has forgotten about it', await sound())
+          await close()
+        },
+        async () => {
+          const { page, again, sound, now, close } = await loadedAgain()
+          await again('paused', { crash: true })
+          is('music carries on after a crash', await sound())
+          await again('paused', { crash: true })
+          is('but not when that crashes again right away', await now(), [false, 0])
+          is('and no message about it', await page.locator('.toast').count(), 0)
+          await close()
+        },
+        async () => {
+          const { again, now, close } = await loadedAgain()
+          await again('phone')
+          is('music that plays on another device by then stays there', await now(), [false, 0])
+          await close()
+        },
+        async () => {
+          const { page, sound, close } = await loadedAgain()
+          await page.evaluate(() => {
+            const now = window.player.state()
+            now.track_window.current_track = { ...now.track_window.current_track, uri: 'spotify:track:t9', name: { not: 'a name' } }
+            window.player.fire('player_state_changed', now)
+          })
+          const broke = await until(page, () => document.querySelector('.oops'))
+          await page.evaluate(() => { window.fake.setPos(window.fake.position()); Object.assign(window.fake.st, { active: false, paused: true }) })
+          is('music carries on after the screen had to be rebuilt', [broke, await sound()], [true, true])
+          await close()
+        },
+      ])
+    },
+    async staysPausedAfterReload() {
+      await few(3, [
+        async () => {
+          const { page, again, now, close } = await loadedAgain()
+          await page.evaluate(() => { document.querySelector('[aria-label="Pause"]').click() })
+          await again('paused')
+          is('paused just before the page is loaded again: stays paused', await now(), [false, 0])
+          await close()
+        },
+        async () => {
+          const { page, again, now, close } = await loadedAgain()
+          await page.evaluate(() => { document.querySelector('[aria-label="Pause"]').click() })
+          await until(page, () => window.fake.st.paused)
+          await again('paused', { crash: true })
+          is('paused just before a crash: stays paused', await now(), [false, 0])
+          await close()
+        },
+        async () => {
+          const { page, again, now, close } = await loadedAgain()
+          await page.evaluate(() => window.toPhone())
+          await sleep(600)
+          await page.evaluate(() => window.toPhone(true))
+          await until(page, () => document.querySelector('[aria-label="Play"]'))
+          await again('paused')
+          is('moved to a phone and paused there: does not start here', await now(), [false, 0])
+          await close()
+        },
+        async () => {
+          const { page, again, now, close } = await loadedAgain()
+          await page.evaluate(() => {
+            window.addEventListener('pagehide', () => { const v = JSON.parse(sessionStorage.getItem('playing-here')); if (v) sessionStorage.setItem('playing-here', JSON.stringify({ ...v, at: v.at - 120000 })) })
+          })
+          await again('paused')
+          is('music from minutes ago does not start by itself', await now(), [false, 0])
+          await close()
+        },
+        async () => {
+          const { page, up, now, close } = await loadedAgain()
+          await page.evaluate(() => { const t = localStorage.getItem('sp-token'); localStorage.removeItem('sp-token'); window.dispatchEvent(new Event('sp-logout')); sessionStorage.setItem('check-was', JSON.stringify({ n: 1, i: 2, pos: 40000, what: 'paused' })); setTimeout(() => localStorage.setItem('sp-token', t), 200) })
+          await sleep(400)
+          await page.reload()
+          await up()
+          is('nor after logging out', await now(), [false, 0])
+          await close()
+        },
+        async () => {
+          const { page, again, now, close } = await loadedAgain({ web: true })
+          await again('paused')
+          is('in a web browser it waits for a press of Play', [await now(), await page.locator('.toast').count()], [[false, 0], 0])
+          await close()
+        },
+      ])
+    },
     // A podcast or an advert on another device comes without a song. The one before it
     // must not stay on as if it were still playing.
     async podcastElsewhere() {
