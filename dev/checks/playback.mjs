@@ -285,6 +285,61 @@ export default ({ open, sleep, is, until, ready }) => {
         },
       ].map((f) => f()))
     },
+    // A stall the song got over is done with: the next one is not counted on top of it.
+    async stallsFarApart() {
+      // A long song on repeat, with the app's clock running ten times as fast.
+      // `stall()` stops the in-app player without a word and waits for what the app
+      // does about it. `on(s)` waits until the watchdog, which `window.looks` keeps
+      // track of, has seen the song play on for that many of its seconds since.
+      const repeating = async () => {
+        const h = await open({ position: 30000, repeat: 2, songMs: 3600000 })
+        await h.page.addInitScript(() => {
+          const now = Date.now, start = now(), every = window.setInterval
+          Date.now = () => start + (now() - start) * 10
+          window.looks = []
+          window.setInterval = (fn, ms) => every(ms === 2000 ? () => { window.looks.push([Date.now(), window.fake.position()]); fn() } : fn, ms >= 2000 ? ms / 10 : ms)
+        })
+        await h.page.reload()
+        await ready(h.page)
+        await playing(h.page)
+        const nudges = () => h.page.evaluate(() => window.fake.sdk.filter((x) => x === 'resume' || x === 'next'))
+        let nudged = 0
+        return {
+          ...h, nudges,
+          stall: async () => {
+            const n = (await nudges()).length
+            await h.page.evaluate(() => { window.fake.setPos(window.fake.position()); Object.assign(window.fake.st, { paused: true, loading: false }) })
+            await until(h.page, (n) => window.fake.sdk.filter((x) => x === 'resume' || x === 'next').length > n, n)
+            nudged = await h.page.evaluate(() => Date.now())
+          },
+          // (the app leaves it alone for 5 s after doing something)
+          on: (s) => until(h.page, ([from, ms]) => {
+            const seen = window.looks.filter((l) => l[0] > from)
+            return seen.length && seen.at(-1)[1] - seen[0][1] > ms
+          }, [nudged + 5000, s * 1000]),
+        }
+      }
+      await Promise.all([
+        async () => {
+          const { page, nudges, stall, on, close } = await repeating()
+          for (let i = 0; i < 4; i++) { await stall(); await on(18) }
+          is('a repeated song that stalls now and then is resumed every time', await nudges(), ['resume', 'resume', 'resume', 'resume'])
+          is('and stays on, with no message', await page.evaluate(() => [window.fake.cur(), window.fake.st.paused, document.body.innerText.includes('Playback stopped')]), ['spotify:track:t0', false, false])
+          await stall(); await stall()
+          is('one that stalls again straight away is still skipped', (await nudges()).slice(4), ['resume', 'next'])
+          await close()
+        },
+        async () => {
+          const { page, nudges, stall, on, close } = await repeating()
+          await stall()
+          await page.evaluate(() => { window.fake.st.loading = true })
+          await on(18)
+          await stall()
+          is('time spent loading does not count as playing', await nudges(), ['resume', 'next'])
+          await close()
+        },
+      ].map((f) => f()))
+    },
     // Music you do want is still helped along when it stalls.
     async stallsAfterPlay() {
       await Promise.all([

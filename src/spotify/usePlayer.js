@@ -392,7 +392,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
 
     // The watchdog: while you want music playing here, check every 2 s that it
     // really is, and get it going again if it stalled.
-    let stuck = { uri: null, since: 0, tries: 0 }
+    let stuck = { uri: null, since: 0, tries: 0, from: Infinity } // from: playing well since here
     let busyUntil = 0
     const nudge = async (fn) => { busyUntil = Date.now() + 5000; try { await fn() } catch { /* next check tries the next step */ } }
     const watch = setInterval(async () => {
@@ -402,11 +402,19 @@ export function usePlayer(output, { fallbackContext } = {}) {
       if (!st) return
       const uri = sdkUri(st)
       const d = sdkDuration(st)
-      if (uri !== stuck.uri) stuck = { uri, since: 0, tries: 0 }
+      if (uri !== stuck.uri) stuck = { uri, since: 0, tries: 0, from: Infinity }
       // The player can also hang while saying it's playing: its position then
       // runs on past the end of the song.
       const overrun = !st.paused && d && st.position > d + 2500
-      if (!st.paused && !overrun) { stuck.since = 0; return }
+      if (!st.paused && !overrun) {
+        stuck.since = 0
+        // 15 s further into the song: it got over the last stall, so the next one
+        // starts at the first step again. (A repeated song never changes its uri.)
+        if (st.loading || st.position < stuck.from) stuck.from = st.position
+        else if (st.position - stuck.from > 15000) stuck.tries = 0
+        return
+      }
+      stuck.from = Infinity
       if (st.loading) return
       if (!stuck.since) { stuck.since = Date.now(); return }
       // Give the player a few seconds: it pauses briefly between songs on its own.
