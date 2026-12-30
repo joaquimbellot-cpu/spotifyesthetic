@@ -1,12 +1,14 @@
 // Checks the built app against the pretend Spotify: things that broke before,
 // and the features that are easy to break. Developers only.
 //   npm run build && node dev/check.mjs [name…]
-import { open, sleep } from './harness.mjs'
+import { readdirSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
+import { closing, open as launch, over, sleep } from './harness.mjs'
 import { arrange } from '../src/upnext.js'
-import { USUAL, readLyricsfile, wordLines } from '../src/lyrics.js'
-import { buildSong, placeAt, splitLines } from '../src/sung.js'
-import { soundClock } from '../src/clock.js'
-import { STYLES, contrast, lookFor, luminance } from '../src/lyricStyles.js'
+import { pickLyrics, readLyricsfile, wordLines } from '../src/lyrics.js'
+import { TOUCH, buildSong, placeAt, splitLines } from '../src/sung.js'
+import { pollClock, soundClock } from '../src/clock.js'
+import { RISE, STYLES, contrast, lookFor, luminance, styleOf } from '../src/lyricStyles.js'
 import { effectsFor, languageOf } from '../src/effects.js'
 import { opposites } from '../src/opposites.js'
 import { bare, strengths } from '../src/strong.js'
@@ -15,23 +17,43 @@ import { H, N, W, backdrop, toLab } from '../src/backdrop.js'
 
 const results = []
 const is = (name, got, want = true) => {
+  if (over()) return // (a job still running after its group failed)
   const ok = typeof want === 'function' ? want(got) : JSON.stringify(got) === JSON.stringify(want)
   results.push(ok)
   console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : `\n    got ${JSON.stringify(got)}${typeof want === 'function' ? '' : `, wanted ${JSON.stringify(want)}`}`}`)
 }
 const apiCalls = (page, method, path = '') => page.evaluate(([m, p]) => window.fake.calls.filter((c) => c.host === 'api.spotify.com' && c.method === m && c.path.startsWith(p)).length, [method, path])
 const until = (page, fn, arg, timeout = 12000) => page.waitForFunction(fn, arg, { timeout, polling: 50 }).then(() => true, () => false)
-const ready = (page) => until(page, () => window.fake.st.listed && document.querySelector('.list .row'))
-// Runs jobs a few at a time: every one of them opens a browser.
+// For a wait that the next steps need: if it never comes true, the group fails.
+const must = async (page, fn, arg, timeout) => { if (!(await until(page, fn, arg, timeout))) throw new Error(`waited in vain for ${fn}`); return true }
+const ready = (page, timeout) => must(page, () => window.fake.st.listed && document.querySelector('.list .row'), null, timeout)
+// Runs jobs a few at a time.
 const few = async (n, jobs) => { const list = [...jobs]; await Promise.all(Array.from({ length: n }, async () => { while (list.length) await list.shift()() })) }
+// Only this many browsers at once, however many jobs and groups want one: more than
+// the processor can take makes the checks about timing fail. Never less than 2: a
+// group may hold one while it opens another.
+const BROWSERS = Math.max(2, availableParallelism() - 1)
+let free = BROWSERS
+const waiting = []
+const giveBack = () => { const next = waiting.shift(); if (next) next(); else free++ }
+const open = async (options) => {
+  if (free) free--
+  else await new Promise((r) => waiting.push(r))
+  try {
+    const app = await launch(options), close = app.close
+    let closed
+    app.close = () => (closed ??= close().finally(giveBack))
+    return app
+  } catch (e) { giveBack(); throw e }
+}
 const drag = async (page, box, from, to) => {
   await page.mouse.move(box.x + from, box.y + 11); await page.mouse.down()
   for (let i = 1; i <= 25; i++) { await page.mouse.move(box.x + from + ((to - from) * i) / 25, box.y + 11); await sleep(15) }
   await page.mouse.up()
 }
 
-// How far from its moment (0.2 s and `lead` before it is sung) each word lights up
-// on the lyrics screen, by the pretend Spotify's own sound. Smallest first.
+// How far from its moment (`lead` before it is sung) each word lights up on the
+// lyrics screen, by the pretend Spotify's own sound. Smallest first.
 async function litOff(page, ms, lead) {
   const seen = await page.evaluate(async (time) => {
     const out = [], had = new Map(), end = performance.now() + time
@@ -52,10 +74,12 @@ async function litOff(page, ms, lead) {
     const near = Math.round((at - 1000) / 3000), l = [near - 1, near, near + 1].find((n) => n >= 0 && L[n % 8] === text)
     let t = 1000 + l * 3000
     for (let j = 0; j < k; j++) t += 140 + ((j * 7 + l * 3) % 5) * 90
-    return Math.round(at - (t - USUAL - lead))
+    return Math.round(at - (t - lead))
   })
   return off.sort((a, b) => a - b)
 }
+
+const EDIT = styleOf('edit').lead
 
 const CHECKS = {
   // The computer starts without a network: everything loads once it's there.
@@ -115,12 +139,12 @@ const CHECKS = {
   // Every word comes in when the lyrics file says it is sung.
   async words() {
     const { page, errors, close } = await open({ position: 500, settings: { vibe: false } })
-    await page.waitForSelector('.sung')
+    await page.waitForSelector('.sung .wait')
     const seen = await page.evaluate(async () => {
       const out = [], had = new Map()
       const end = performance.now() + 9000
       while (performance.now() < end) {
-        const line = document.querySelector('.sung')
+        const line = document.querySelector('.sung:not(.out)')
         const words = [...(line?.querySelectorAll('.w') || [])]
         const on = words.filter((w) => !w.classList.contains('wait')).length
         const id = words.map((w) => w.textContent).join(' ')
@@ -138,29 +162,29 @@ const CHECKS = {
       if (l < 1) continue // (the app opened in the middle of the first line)
       let t = 1000 + l * 3000
       for (let j = 0; j < k; j++) t += 140 + ((j * 7 + l * 3) % 5) * 90
-      if (at > 1200) off.push(at - (t - USUAL - 80)) // words start 80 ms early, so they are readable on time
+      if (at > 1200) off.push(at - (t - TOUCH - RISE.plain)) // so that they can be read just before they are sung
     }
     off.sort((a, b) => a - b)
     is(`${off.length} words came in on time (middle ${Math.round(off[off.length >> 1])} ms, worst ${Math.round(off.at(-1))} ms)`, off, (x) => x.length > 15 && x[0] > -60 && x[x.length >> 1] < 60 && x.at(-1) < 200)
     await page.keyboard.press(' '); await sleep(300)
-    const count = () => page.evaluate(() => document.querySelectorAll('.sung .w:not(.wait)').length)
+    const count = () => page.evaluate(() => document.querySelectorAll('.sung:not(.out) .w:not(.wait)').length)
     const a = await count(); await sleep(900)
     is('words wait while the music is paused', await count(), a)
     await page.locator('.lyrics').hover(); await page.getByText('Timing').click()
-    const said = () => page.locator('.vtnudge .by').innerText(), kept = () => page.evaluate(() => localStorage.getItem('lyrics-nudge'))
-    is('a song starts with its words 0.2 s early', [await said(), await kept()], ['0.2 s earlier', null])
+    const said = () => page.locator('.vtnudge .by').innerText()
+    is('a song starts without any change to its timing', await said(), 'On time')
     await page.getByText('Earlier', { exact: true }).click(); await page.getByText('Earlier', { exact: true }).click()
-    is('timing can be moved for one song', [await said(), await kept()], ['0.4 s earlier', '{"spotify:track:t0":400}'])
-    for (let n = 0; n < 4; n++) await page.getByText('Later', { exact: true }).click()
-    is('right on time is remembered too', [await said(), await kept()], ['On time', '{"spotify:track:t0":0}'])
+    is('timing can be moved for one song', await said(), '0.2 s earlier')
+    for (let n = 0; n < 3; n++) await page.getByText('Later', { exact: true }).click()
+    is('the other way too', await said(), '0.1 s later')
     is('no errors with timed words', errors, [])
     await close()
   },
   async plainLyrics() {
     const { page, errors, close } = await open({ position: 4500, words: false })
-    is('songs without word timing still show lyrics line by line', await until(page, () => document.querySelector('.lyrics .cur')?.innerText.length > 5 && !document.querySelector('.sung')))
+    is('songs without word timing still show lyrics line by line', await until(page, () => document.querySelector('.lyrics .sung')?.innerText.length > 5 && !document.querySelector('.sung:not(.out) .wait')))
     // A moment without network is not "no lyrics", and the next song's are fetched ahead.
-    is("the next song's lyrics are fetched ahead", await until(page, () => window.fake.calls.filter((c) => c.host === 'lrclib.net').length === 2))
+    is("the next song's lyrics are fetched ahead", await until(page, () => window.fake.calls.filter((c) => c.host === 'lrclib.net').length === 4)) // (each time its own entry and a search)
     await page.evaluate(() => { window.fake.respond = (u) => { if (u.hostname === 'lrclib.net') throw new TypeError('offline') } })
     await page.keyboard.press('ArrowRight'); await sleep(300); await page.keyboard.press('ArrowRight'); await sleep(700)
     await page.evaluate(() => { window.fake.respond = null })
@@ -249,23 +273,25 @@ const CHECKS = {
     is('they grow back when the mouse goes to the edge of the screen', await big())
     await sleep(800)
     is('and hold still while you choose', await page.evaluate(() => document.querySelector('.queue .list').getAnimations({ subtree: true }).length), 0)
-    await page.mouse.move(720, 700); await small(); await sleep(900)
+    // (in steps, across the list: that is how they notice that the mouse has left)
+    await page.mouse.move(720, 700, { steps: 10 }); await must(page, () => document.querySelector('.queue.small')); await sleep(900)
     const pick = (await seen())[5]
-    await page.mouse.move(pick.x, pick.y); await page.mouse.down(); await page.mouse.up()
+    // Clicked while still small: a mouse moved there first would make them big.
+    await page.locator('.queue .row', { hasText: pick.name }).dispatchEvent('click'); await page.mouse.move(pick.x, pick.y)
     is('clicking a small cover plays that song', await until(page, (n) => document.querySelector('.card b').textContent === n, pick.name, 3000))
     await sleep(2200)
     is('the list stays big while the mouse is on it', await page.locator('.queue.small').count(), 0)
     // Somewhere else in a long list: it stays there, until the next song.
-    await page.getByRole('button', { name: 'Everything I like' }).click(); await until(page, () => document.querySelectorAll('.list .row').length === 500)
+    await page.getByRole('button', { name: 'Everything I like' }).click(); await must(page, () => document.querySelectorAll('.list .row').length === 500)
     await page.mouse.move(150, 500); await page.mouse.wheel(0, 9000); await sleep(500)
     const place = () => page.evaluate(() => Math.round(document.querySelector('.queue .list').scrollTop))
     const at = await place()
     is('only the songs on the screen are set to float', await page.locator('.queue [data-near]').count(), (n) => n > 5 && n < 16)
-    await page.mouse.move(720, 700); await small(); await sleep(900)
+    await page.mouse.move(720, 700); await must(page, () => document.querySelector('.queue.small')); await sleep(900)
     is('scrolled away from the playing song: the list stays where you were', [await place(), (await seen()).length], [at, 7])
     is('and only what you see moves', await page.evaluate(() => document.querySelector('.queue .list').getAnimations({ subtree: true }).filter((a) => a.animationName === 'drift').length), 7)
     // The keyboard.
-    do await page.keyboard.press('Tab'); while (!(await page.evaluate(() => document.activeElement.closest('.queue'))))
+    for (let k = 0; k < 60; k++) { await page.keyboard.press('Tab'); if (await page.evaluate(() => document.activeElement.closest('.queue'))) break }
     is('Tab brings the list back too', await big())
     await page.evaluate(() => document.activeElement.blur())
     // Gone, and back.
@@ -367,7 +393,7 @@ const CHECKS = {
     // Nothing played yet, and Spotify has nothing to carry on with.
     const idle = await open({ liked: 130, playing: false, settings: { playlist: 'liked' } })
     await ready(idle.page)
-    await until(idle.page, () => document.querySelectorAll('.list .row').length === 130)
+    await must(idle.page, () => document.querySelectorAll('.list .row').length === 130)
     await idle.page.evaluate(() => { window.fake.respond = (u, m) => (u.pathname === '/v1/me/player' && m === 'PUT' ? new Response(JSON.stringify({ error: { status: 404, message: 'Device not found' } }), { status: 404, headers: { 'content-type': 'application/json' } }) : null) })
     await idle.page.keyboard.press('Space')
     is('play starts Liked Songs when nothing was playing', await until(idle.page, () => window.fake.st.uris.length === 100 && !window.fake.st.paused, null, 8000))
@@ -376,6 +402,29 @@ const CHECKS = {
     await idle.close()
   },
   // Aesthetic mode's background: colour everywhere, also with a black cover.
+  // The ring of light around Aesthetic mode, and its setting.
+  async ring() {
+    const { page, close, errors } = await open({ settings: { video: false } })
+    await ready(page)
+    const ring = page.locator('.ringlight'), pick = async (name) => { await page.evaluate(() => [...document.querySelectorAll('.tool')].at(-1).click()); await page.locator('.dlg').getByRole('button', { name, exact: true }).click(); await page.getByRole('button', { name: 'Done' }).click() }
+    const line = () => ring.evaluate((x) => getComputedStyle(x).boxShadow)
+    is('ring: there from the start, also with older settings', await ring.count(), 1)
+    is('ring: goes around the whole screen and lets clicks through', await ring.evaluate((x) => { const r = x.getBoundingClientRect(); return [r.x, r.y, r.width === innerWidth, r.height === innerHeight, getComputedStyle(x).pointerEvents] }), [0, 0, true, true, 'none'])
+    const white = await line()
+    await pick("Song's colour"); await sleep(1000)
+    is('ring: takes the song’s colour', (await line()) !== white)
+    await pick('Off')
+    is('ring: can be turned off', await ring.count(), 0)
+    await page.reload(); await ready(page)
+    is('ring: and stays off', await ring.count(), 0)
+    await pick('White')
+    is('ring: and back on', await ring.count(), 1)
+    await page.keyboard.press('f'); await sleep(300)
+    is('ring: not in Focus mode', await ring.count(), 0)
+    is('ring: no errors', errors, [])
+    await close()
+  },
+
   async colours() {
     // A cover of one colour, with a mark of another one in the middle.
     const cover = (all, mark) => { const d = new Uint8ClampedArray(N * N * 4); for (let i = 0; i < N * N; i++) d.set([...(mark && Math.hypot((i % N) - N / 2, Math.floor(i / N) - N / 2) < 1.5 ? mark : all), 255], i * 4); return d }
@@ -448,23 +497,30 @@ const CHECKS = {
     is('no errors with the colours', errors, [])
     await close()
   },
-  // The cover grows into the whole background, and back into the card.
+  // The cover grows into a wide window with black around it, and back into the card.
   async bigCover() {
     const { page, errors, close } = await open()
     await ready(page)
-    const art = () => page.evaluate(() => { const a = document.querySelector('.bigart .art')?.getBoundingClientRect(); return a ? [a.x, a.y, a.width].map(Math.round) : null })
+    const art = () => page.evaluate(() => { const a = document.querySelector('.bigart .art')?.getBoundingClientRect(); return a ? [a.x, a.y, a.width, a.height].map(Math.round) : null })
+    const inside = (a) => a && a[2] > 900 && a[2] < 1200 && Math.abs(a[0] * 2 + a[2] - 1440) < 3 && Math.abs(a[1] * 2 + a[3] - 900) < 3
     const card = await page.evaluate(() => { const i = document.querySelector('.card img'); return i.offsetWidth })
     // How wide it is the first time it can be seen.
     const start = page.evaluate(() => new Promise((done) => { const look = () => { const a = document.querySelector('.bigart .art'); if (a) done(Math.round(a.getBoundingClientRect().width)); else requestAnimationFrame(look) }; look() }))
     await page.locator('.card').click()
     is('the cover starts from the card', await start, (w) => w >= card && w < 1100)
     await sleep(800)
-    is('and ends up filling the whole screen', await art(), (a) => a[0] <= 0 && a[1] <= 0 && a[2] >= 1440)
+    is('and ends up in the middle, with room around it', await art(), inside)
+    is('what is around it is black', await page.evaluate(() => { const d = document.querySelector('.bigart .dark'), r = d.getBoundingClientRect(), c = getComputedStyle(d); return [r.width === innerWidth, r.height === innerHeight, c.backgroundColor, c.opacity] }), [true, true, 'rgb(0, 0, 0)', '1'])
+    is('title and buttons are over the picture', await page.evaluate(() => { const a = document.querySelector('.bigart .art').getBoundingClientRect(), b = document.querySelector('.bar').getBoundingClientRect(); return b.top > a.top && b.bottom < a.bottom && b.left > a.left && b.right < a.right }))
+    const ring = page.getByRole('button', { name: 'Ring of light' }), rings = []
+    for (let i = 0; i < 3; i++) { await ring.click(); rings.push(await page.evaluate(() => document.querySelector('.ringlight')?.className || 'off')) }
+    is('its button goes through the rings of light', rings, ['ringlight song', 'off', 'ringlight warm'])
     is('the clock, songs, lyrics and buttons stay', await page.evaluate(() => ['.clock b', '.queue', '.lyrics', '.bar'].every((x) => { const r = document.querySelector(x).getBoundingClientRect(); return document.querySelector('#aes').contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })))
+    const before = await page.evaluate(() => document.querySelector('.bigart img').src)
     await page.keyboard.press('ArrowRight'); await sleep(1500)
-    is('the next song brings its own cover', await page.evaluate(() => [document.querySelectorAll('.bigart img').length, document.querySelector('.bigart img').src === document.querySelector('.card img').src || document.querySelector('.bigart img').src.length > 0]), [1, true])
+    is('the next song brings its own cover', await page.evaluate((was) => { const f = window.fake; const src = document.querySelector('.bigart .sharp').src; return [document.querySelectorAll('.bigart .cover1').length, src === f.track(f.st.i).album.images[0].url, src !== was] }, before), [1, true, true])
     await page.reload(); await ready(page); await sleep(1100)
-    is('it stays big after a restart', await art(), (a) => a && a[2] >= 1440)
+    is('it stays big after a restart', await art(), inside)
     await page.getByLabel('Make the cover small again').click(); await sleep(900)
     is('one more click and it is the card again', [await art(), await page.evaluate(() => getComputedStyle(document.querySelector('.card')).visibility)], [null, 'visible'])
     await page.locator('.card').click(); await sleep(150); await page.keyboard.press('Escape'); await sleep(900)
@@ -531,7 +587,7 @@ const CHECKS = {
         const { page, close } = await open({ context: 'spotify:playlist:p2', settings: { playlist: 'p0' } })
         await ready(page); await page.mouse.move(720, 700); await page.waitForSelector('.queue.small', { timeout: 12000 })
         const vis = (v) => page.evaluate((x) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange')) }, v)
-        await vis('hidden'); await until(page, () => document.querySelector('.view').hidden, null, 20000)
+        await vis('hidden'); await must(page, () => document.querySelector('.view').hidden, null, 20000)
         await page.evaluate(() => window.fake.skip(1)); await sleep(500); await vis('visible'); await sleep(900)
         is('and with music from somewhere else the small covers are still there', await page.evaluate(() => [...document.querySelectorAll('.list .row')].filter((r) => +getComputedStyle(r).opacity > 0.05).length), 7)
         await close()
@@ -539,9 +595,9 @@ const CHECKS = {
       async () => {
         // Minimized for a while, and another song far down the list plays meanwhile.
         const { page, close } = await open({ context: 'spotify:playlist:p2', settings: { playlist: 'p2' } })
-        await until(page, () => document.querySelectorAll('.list .row').length === 500); await page.mouse.move(720, 700); await page.waitForSelector('.queue.small', { timeout: 12000 })
+        await must(page, () => document.querySelectorAll('.list .row').length === 500); await page.mouse.move(720, 700); await page.waitForSelector('.queue.small', { timeout: 12000 })
         const vis = (v) => page.evaluate((x) => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange')) }, v)
-        await vis('hidden'); await until(page, () => document.querySelector('.view').hidden, null, 20000)
+        await vis('hidden'); await must(page, () => document.querySelector('.view').hidden, null, 20000)
         await page.evaluate(() => window.fake.start(window.fake.st.uris, 300, window.fake.st.context)); await sleep(800); await vis('visible'); await sleep(900)
         is('back from being minimized, the playing song is in sight', await page.evaluate(() => { const r = document.querySelector('.row.on').getBoundingClientRect(), l = document.querySelector('.list').getBoundingClientRect(); return r.top > l.top && r.bottom < l.bottom }))
         await close()
@@ -577,7 +633,7 @@ const CHECKS = {
     is('size and font change', await until(page, () => { const l = document.querySelector('.lystage .ls'); return l.style.getPropertyValue('--size') === '0.6' && getComputedStyle(l.querySelector('.line')).fontFamily.startsWith('Caveat') }))
     is('the text still has a size', await wide(), (x) => x > 40)
     await page.getByRole('tab', { name: 'Timing' }).click(); await page.getByRole('button', { name: 'Earlier', exact: true }).click()
-    is('timing can be moved here too', await page.evaluate(() => localStorage.getItem('lyrics-nudge')), '{"spotify:track:t0":300}')
+    is('timing can be moved here too', await page.locator('.lybody .by').innerText(), '0.1 s earlier')
     await page.reload(); await page.waitForSelector('#lyr .ls')
     is('all of it is remembered', await page.evaluate(() => { const l = document.querySelector('.ls'); return [l.className.includes('ls-poster'), l.style.getPropertyValue('--size'), l.style.getPropertyValue('--k')] }), [true, '0.6', '#ff4d4d'])
     await page.keyboard.press('s'); await page.keyboard.press('Escape')
@@ -629,7 +685,7 @@ const CHECKS = {
           // (The third line is still going when the next one starts.)
           const l = song.findIndex((x) => x.text === text)
           const at = Math.round(Math.min(song[l].words.at(-1).t + 60, (song[l + 1]?.time ?? Infinity) - 500))
-          const { i, k } = placeAt(parts, at + USUAL + st.lead, st.early)
+          const { i, k } = placeAt(parts, at + st.lead, st.early)
           let want = parts[i].words.slice(0, k).map((w) => w.text)
           if (st.id === 'deep') want = want.slice(-1)
           await page.evaluate((ms) => { window.fake.setPos(ms); window.fake.emit() }, at)
@@ -682,7 +738,7 @@ const CHECKS = {
   // The keyboard and the mouse on the lyrics screen.
   async lyricKeys() {
     const { page, errors, close } = await open({ position: 33300, latency: 600, settings: { mode: 'lyr', lyStyle: 'wall', video: false } })
-    await ready(page); await page.waitForSelector('#lyr .lr.now')
+    await must(page, () => window.fake.st.listed); await page.waitForSelector('#lyr .lr.now') // (no song list on this screen)
     const click = async (sel, x) => { const b = await page.locator(sel).boundingBox(); await page.mouse.click(b.x + b.width * x, b.y + b.height / 2) }
     const paused = () => page.evaluate(() => window.fake.st.paused)
     const panel = () => page.locator('.lypanel').count()
@@ -710,7 +766,7 @@ const CHECKS = {
     await sleep(900) // (until the wall has scrolled into place)
     const row = await page.locator('.lr.now + .lr').boundingBox()
     await page.mouse.move(row.x + 60, row.y + row.height / 2)
-    await until(page, () => document.querySelector('#lyr.idle'))
+    await must(page, () => document.querySelector('#lyr.idle'))
     const jumps = () => page.evaluate(() => window.fake.sdk.filter((x) => x === 'seek').length)
     const before = await jumps()
     await page.mouse.down(); await page.mouse.up(); await sleep(300)
@@ -725,33 +781,33 @@ const CHECKS = {
     is('holding the space bar only pauses', [await paused(), await saved() === was], [true, true])
     await page.keyboard.press(' '); await sleep(700)
     // A button reached with Tab is let go when it fades.
-    await page.keyboard.press('Tab'); await until(page, () => document.querySelector('#lyr.idle')); await page.keyboard.press(' '); await sleep(700)
+    await page.keyboard.press('Tab'); await must(page, () => document.querySelector('#lyr.idle')); await page.keyboard.press(' '); await sleep(700)
     is('once the buttons have faded the space bar pauses again', [await paused(), await panel()], [true, 0])
     await page.keyboard.press(' '); await sleep(700)
     // A finger wakes the buttons without pressing the one that was under it.
     const cdp = await page.context().newCDPSession(page)
     const tap = async (sel) => { const b = await page.locator(sel).boundingBox(); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] }); await sleep(60); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(700) }
     for (const sel of ['.lybar .like', '.lybar .prog input', '.lytop .x']) {
-      await until(page, () => document.querySelector('#lyr.idle'))
+      await must(page, () => document.querySelector('#lyr.idle'))
       const n = await jumps(); await tap(sel)
       is(`a tap on the hidden ${sel} only wakes the buttons`, [await paused(), await jumps() - n, await page.locator('#lyr:not(.idle)').count()], [false, 0, 1])
     }
     // The three bubbles that stay work at the first tap.
-    await until(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep .pp')
+    await must(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep .pp')
     is('a tap on the pause bubble pauses at once', await paused())
-    await tap('.lykeep .pp'); await until(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep button:last-child')
+    await tap('.lykeep .pp'); await must(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep button:last-child')
     is('and one on the skip bubble skips', [await paused(), await page.evaluate(() => window.fake.st.i)], [false, 1])
-    await until(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep button:first-child'); await sleep(700)
+    await must(page, () => document.querySelector('#lyr.idle')); await tap('.lykeep button:first-child'); await sleep(700)
     is('and one on the back bubble goes back', await page.evaluate(() => window.fake.st.i), 0)
     // The title of the next song stays put while its lyrics come in.
     await page.keyboard.press('s'); await page.getByRole('button', { name: 'Edit', exact: true }).click(); await page.keyboard.press('s')
     await page.evaluate(() => { window.fake.sdk.length = 0; const seen = new Set(); window.titles = seen; const t = setInterval(() => { const e = document.querySelector('.intro'); if (e?.innerText.includes('Night Swim')) seen.add(e); if (document.querySelector('.ls-edit .wd.on') && seen.size) clearInterval(t) }, 8) })
-    await page.keyboard.press('ArrowRight'); await until(page, () => window.titles.size && document.querySelector('.ls-edit .wd.on'))
+    await page.keyboard.press('ArrowRight'); await must(page, () => window.titles.size && document.querySelector('.ls-edit .wd.on'))
     is('a new song shows its title once', await page.evaluate(() => window.titles.size), 1)
     await page.mouse.move(300, 300); await page.getByRole('button', { name: 'Full screen' }).click()
     const full = () => page.evaluate(() => Boolean(document.fullscreenElement))
     is('the button makes it full screen', await until(page, () => document.fullscreenElement))
-    await page.keyboard.press('k'); await sleep(400)
+    await page.keyboard.press('k'); await until(page, () => !document.fullscreenElement && document.querySelector('#aes'))
     is('leaving the lyrics leaves full screen', [await full(), await page.locator('#aes').count()], [false, 1])
     is('no errors with keys and mouse', errors, [])
     await close()
@@ -776,7 +832,7 @@ const CHECKS = {
     }
     is('the buttons never cover the clock', over, [])
     const calm = await open({ width: 800, height: 560, settings: { video: false } })
-    await ready(calm.page); await calm.page.evaluate(() => document.fonts.ready); await until(calm.page, () => !document.querySelector('.conn'))
+    await ready(calm.page); await calm.page.evaluate(() => document.fonts.ready); await must(calm.page, () => !document.querySelector('.conn'))
     is('and stay on one row in the smallest window', await calm.page.evaluate(() => document.querySelector('.tools').offsetHeight), (x) => x < 60)
     await calm.close()
     // Lines in two directions, as in plain text: the English part from left to right, the Hebrew one from right to left.
@@ -808,37 +864,60 @@ const CHECKS = {
   // Words light up when they're sung, in a style that waits for the first word
   // and in one that shows the line early.
   async lyricTiming() {
-    await Promise.all([['edit', 80], ['sing', 0]].map(async ([id, lead]) => {
+    await Promise.all(['edit', 'sing'].map(async (id) => {
       const { page, close } = await open({ position: 500, settings: { mode: 'lyr', lyStyle: id, video: false } })
-      await page.waitForSelector('.ls')
-      const seen = await page.evaluate(async () => {
-        const out = [], had = new Map(), end = performance.now() + 9000
-        while (performance.now() < end) {
-          const words = [...document.querySelectorAll('.ls .line:not(.out) .wd')]
-          const id = words.map((w) => w.textContent).join(' '), on = words.filter((w) => w.classList.contains('on')).length
-          for (let k = had.get(id) || 0; k < on; k++) out.push([id, k, window.fake.position()])
-          had.set(id, on)
-          await new Promise((r) => setTimeout(r, 8))
-        }
-        return out
-      })
-      const L = ['The lamps along the river start to glow', 'I count the windows on the way back home', 'Your coat is still hanging by the door', 'And every road is quiet in the rain']
-      const off = []
-      for (const [text, k, at] of seen) {
-        const l = L.indexOf(text)
-        if (l < 1) continue
-        let t = 1000 + l * 3000
-        for (let j = 0; j < k; j++) t += 140 + ((j * 7 + l * 3) % 5) * 90
-        off.push(at - (t - USUAL - lead))
-      }
-      off.sort((a, b) => a - b)
-      is(`${id}: ${off.length} words lit on time (middle ${Math.round(off[off.length >> 1])} ms, worst ${Math.round(off.at(-1))} ms)`, off, (x) => x.length > 15 && x[0] > -60 && x[x.length >> 1] < 60 && x.at(-1) < 200)
+      await page.waitForSelector('.ls .wd')
+      const off = await litOff(page, 9000, styleOf(id).lead)
+      is(`${id}: ${off.length} words lit on time (middle ${off[off.length >> 1]} ms, worst ${off.at(-1)} ms)`, off, (x) => x.length > 15 && x[0] > -60 && x[x.length >> 1] < 60 && x.at(-1) < 200)
       await page.keyboard.press(' '); await sleep(300)
-      const count = () => page.evaluate(() => document.querySelectorAll('.ls .wd.on').length)
+      // (not those of the line before, which is taken away once it has faded)
+      const count = () => page.evaluate(() => document.querySelectorAll('.ls .line:not(.out) .wd.on').length)
       const a = await count(); await sleep(900)
       is(`${id}: words wait while the music is paused`, await count(), a)
       await close()
     }))
+  },
+  // A song that only has a time for each line: the whole line comes in when it
+  // starts, and nothing pretends to know when each word is sung.
+  async lyricWholeLines() {
+    await few(3, STYLES.map((st) => async () => {
+      const { page, errors, close } = await open({ position: 2500, words: false, settings: { mode: 'lyr', lyStyle: st.id, video: false } })
+      await page.waitForSelector('.ls .wd', { state: 'attached' })
+      // When the first and the last word of each line light up.
+      const seen = await page.evaluate(async (id) => {
+        const out = new Map(), end = performance.now() + 7200
+        const now = { chat: '.bub:last-child', type: '.lr:has(.cursor)', wall: '.lr.now', deep: '.grp:last-child' }[id] || (id === 'stars' ? '.sky:not(.out)' : '.line:not(.out)')
+        while (performance.now() < end) {
+          const all = [...document.querySelectorAll(`.ls ${now} .wd`)], on = all.filter((w) => w.classList.contains('on')).length
+          const text = all.map((w) => w.textContent.replace(/\W/g, '')).join(''), o = out.get(text) || {}
+          if (on) o.first ??= window.fake.position()
+          if (on && on === all.length) o.last ??= window.fake.position()
+          out.set(text, o)
+          await new Promise((r) => setTimeout(r, 8))
+        }
+        return [...out.values()].filter((o) => o.last).slice(1) // (not the one it started in)
+      }, st.id)
+      const off = seen.map(({ first, last }) => { const line = 1000 + Math.round((first - 1000) / 3000) * 3000; return [first - line + st.lead, last - line].map(Math.round) })
+      is(`${st.name}: a line without word times is there at once (${off.map((x) => x.join('–')).join(', ')} ms)`, off, (x) => x.length >= 1 && x.every(([a, b]) => a > -60 && a < 90 && b > -350 && b < 420))
+      if (errors.length) is(`${st.name}: no errors`, errors, [])
+      await close()
+    }))
+  },
+  // Every timing setting is back at zero when the app starts.
+  async timingStartsAtZero() {
+    const { page, errors, close } = await open({ position: 4500, settings: { mode: 'lyr', lyricsDelay: 0.6, videoOffset: -2, lySize: 80, video: false } })
+    await page.waitForSelector('#lyr .ls .wd.on')
+    const kept = () => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('player-settings')); return [s.lyricsDelay, s.videoOffset, s.lySize, localStorage.getItem('lyrics-nudge')] })
+    const shown = async () => { await page.keyboard.press('s'); await page.getByRole('tab', { name: 'Timing' }).click(); return page.locator('.lybody .step b').allInnerTexts() }
+    is('timing kept by an older version is set back to zero', await shown(), ['On time', '0s'])
+    await page.getByRole('button', { name: 'Later', exact: true }).click(); await page.getByLabel('Lyrics later').click(); await sleep(200)
+    is('it can be changed', await page.locator('.lybody .step b').allInnerTexts(), ['0.1 s later', '+0.1s'])
+    is('but isn’t saved, and the rest is', await kept(), [null, null, 80, null])
+    await page.evaluate(() => localStorage.setItem('lyrics-nudge', '{"spotify:track:t0":400}'))
+    await page.reload(); await page.waitForSelector('#lyr .ls .wd.on')
+    is('the next time the app starts it is zero again', [await shown(), await kept()], [['On time', '0s'], [null, null, 80, null]])
+    is('no errors with timing', errors, [])
+    await close()
   },
   // The lyrics follow the sound, not the player's state, which is up to a quarter
   // of a second behind it and counts on when the sound gets stuck.
@@ -848,40 +927,72 @@ const CHECKS = {
     await Promise.all([
       async () => {
         const { page, errors, close } = await start({ behind: 250 })
-        is('words follow the sound, not the state that is a quarter second behind', await litOff(page, 5000, 80), onTime)
+        is('words follow the sound, not the state that is a quarter second behind', await litOff(page, 5000, EDIT), onTime)
         await page.evaluate(() => { window.stuck = window.fake.hang(2500) }); await sleep(1100)
         const lit = () => page.evaluate(() => document.querySelector('.ls').innerText + document.querySelectorAll('.ls .wd.on').length)
         const was = await lit(); await sleep(1300)
         is('they wait while the sound is stuck', await lit(), was)
         await page.evaluate(() => window.stuck); await sleep(900)
-        is('and are on time again after that', await litOff(page, 5000, 80), onTime)
+        is('and are on time again after that', await litOff(page, 5000, EDIT), onTime)
         // Two jumps in a row from another device, the first never heard.
         await page.evaluate(() => { const f = window.fake; f.st.stuck = Date.now(); f.setPos(120000); f.emit() }); await sleep(600)
         await page.evaluate(() => { const f = window.fake; f.setPos(60000); f.st.stuck = 0; f.emit() }); await sleep(600)
-        is('and after two jumps, one right after the other', await litOff(page, 4000, 80), onTime)
+        is('and after two jumps, one right after the other', await litOff(page, 4000, EDIT), onTime)
         is('no errors while following the sound', errors, [])
         await close()
       },
       async () => {
         const { page, close } = await start({ behind: 250 })
         await page.evaluate(() => { window.fake.setPos(90000); window.fake.emit() }); await sleep(700)
-        is('on time after a jump made on another device', await litOff(page, 5000, 80), onTime)
+        is('on time after a jump made on another device', await litOff(page, 5000, EDIT), onTime)
         await page.keyboard.press(' '); await sleep(700); await page.keyboard.press(' '); await sleep(500)
-        is('and after a pause', await litOff(page, 5000, 80), onTime)
+        is('and after a pause', await litOff(page, 5000, EDIT), onTime)
         await close()
       },
       // A player that doesn't send those messages: its state has to do.
       async () => {
         const { page, close } = await start({ progress: false, behind: 100 })
-        // (now and then the app hears the exact place from the Web API too)
-        is('without its messages the state is followed', await litOff(page, 5000, 80), (x) => x.length > 5 && x[0] > -60 && x.at(-1) < 150)
+        await sleep(900) // (the first time it waits a second for them)
+        is('without its messages the state is followed', await litOff(page, 5000, EDIT), (x) => x.length > 5 && x[0] > -60 && x.at(-1) < 150)
+        await close()
+      },
+      // A song that takes a while to load says that it plays all that time.
+      async () => {
+        const { page, close } = await start({ load: 900, behind: 200 })
+        await page.evaluate(() => { window.first = null; const n = document.querySelector('.ls'); const id = setInterval(() => { if (document.querySelector('.ls .wd.on') && window.fake.cur().endsWith('t1')) { window.first = [window.fake.st.loading, window.fake.position()]; clearInterval(id) } }, 8) })
+        await page.keyboard.press('ArrowRight'); await must(page, () => window.first)
+        is('lyrics wait for a song that is still loading', await page.evaluate(() => window.first), ([loading, at]) => !loading && Math.abs(at - (1000 - EDIT)) < 90)
+        is('and are on time after that', await litOff(page, 5000, EDIT), onTime)
+        await close()
+      },
+      // Moved to a phone, and nobody tells the in-app player.
+      async () => {
+        const { page, close } = await start({})
+        await page.evaluate(() => { const f = window.fake, was = f.Player.prototype.state; f.Player.prototype.state = function () { const r = f.st.remote; f.st.remote = null; const s = was.call(this); f.st.remote = r; return s }; f.st.remote = { id: 'phone', name: 'Phone', type: 'Smartphone' } })
+        await sleep(11000)
+        is('lyrics go on when the music moves to another device', await litOff(page, 5000, EDIT), onTime)
         await close()
       },
       // Playing on another device: Spotify's answer is as old as the way back takes.
       async () => {
         const { page, close } = await start({ remote: { id: 'phone', name: 'Phone', type: 'Smartphone' }, settings: { mode: 'lyr', lyStyle: 'edit', video: false, output: 'spotify' }, latency: 40 })
         await sleep(1500)
-        is('on another device too', await litOff(page, 5000, 80), onTime)
+        is('on another device too', await litOff(page, 5000, EDIT), onTime)
+        // An answer that was on its way when you moved to another place in the song.
+        await page.evaluate(() => {
+          const f = window.fake, real = window.fetch; let once = true
+          window.fetch = async (...a) => { const r = await real(...a); if (once && String(a[0]).includes('/me/player?')) { once = false; window.asked = true; await new Promise((x) => setTimeout(x, 1500)) } return r }
+          window.back = 0
+          window.watch = () => { let top = 0; const id = setInterval(() => { const v = +document.querySelector('.prog input').value; if (v < top - 2) window.back++; top = Math.max(top, v) }, 20); setTimeout(() => clearInterval(id), 4000) }
+        })
+        await must(page, () => window.asked)
+        await page.mouse.move(500, 500); await page.evaluate(() => { const i = document.querySelector('.prog input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, i.max * 0.6); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })) })
+        await sleep(200); await page.evaluate(() => window.watch()); await sleep(4200)
+        is('an old answer does not undo a seek', await page.evaluate(() => window.back), 0)
+        // The next song starts by itself: its lyrics were fetched before, and start on time.
+        await page.evaluate(() => { window.fake.setPos(window.fake.track(0).duration_ms - 11000) }); await sleep(8500 + 2200)
+        await sleep(1500)
+        is('the next song is on time on another device', await litOff(page, 5000, EDIT), onTime)
         await close()
       },
     ].map((f) => f()))
@@ -946,6 +1057,7 @@ const CHECKS = {
     const chat = async () => {
       const { page, errors, close } = await open({ lines, paused: true, position: 1150, settings: { mode: 'lyr', lyStyle: 'chat', video: false } })
       await page.waitForSelector('#lyr .bub')
+      await page.evaluate(() => document.fonts.ready) // (a font that comes in later changes the bubble's width)
       const n = () => page.evaluate(() => [document.querySelectorAll('.lystage .stick').length, document.querySelectorAll('.lystage .bits i').length])
       is('Messages: nothing happens before the word', await n(), [0, 0])
       // A message arrives whole and keeps its size while its words light up.
@@ -993,7 +1105,7 @@ const CHECKS = {
         const row = [...cx.getImageData(0, 3, cv.width, 1).data].filter((_, k) => k % 4 === 3)
         return [far(at(0.5), want('--k')) < 40, far(at(0.25), want('--a')) < 40, Math.min(...row) > Math.max(...row) * 0.35]
       }), [true, true, true])
-      await page.keyboard.press(' '); await until(page, () => document.querySelector('.lystage .edge.still')); await sleep(1000)
+      await page.keyboard.press(' '); await must(page, () => document.querySelector('.lystage .edge.still')); await sleep(1000)
       const b = await at(); await sleep(400)
       is('it waits while the music is paused', await at(), b)
       is('no errors in Neon', errors, [])
@@ -1003,7 +1115,7 @@ const CHECKS = {
       const { page, errors, close } = await open({ lines, paused: true, position: 3000, settings: { mode: 'lyr', lyStyle: 'deep', video: false } })
       const size = async (ms) => { await go(page, ms); await sleep(500); return page.evaluate(() => { const w = document.querySelector('.lystage .grp:last-child'), on = [...w.querySelectorAll('.wd.on')].at(-1); return [on.textContent, w.className, Math.round(parseFloat(getComputedStyle(w).fontSize)), getComputedStyle(w).color] }) }
       await page.waitForSelector('#lyr .wd')
-      const plain = await size(4100), verse = await size(12700)
+      const plain = await size(4300), verse = await size(12810)
       is('Tunnel: the last word of a verse is far bigger, in the highlight colour', [plain, verse], ([a, b]) => a[0] === 'table' && a[1] === 'grp' && b[0] === 'along' && b[1] === 'grp hit h2' && b[2] > a[2] * 1.7 && a[3] !== b[3])
       // Nothing jumps around: the words being sung are always in the middle.
       const mid = []
@@ -1013,7 +1125,7 @@ const CHECKS = {
       await close()
     }
     const versus = async () => {
-      const { page, errors, close } = await open({ lines: ['It felt so wrong and then so right', 'The table and the chair', 'Nothing on the wall'], paused: true, position: 700, width: 1440, height: 900, settings: { mode: 'lyr', lyStyle: 'deep', lySize: 150, video: false } })
+      const { page, errors, close } = await open({ lines: ['It felt so wrong and then so right', 'The table and the chair', 'Nothing on the wall'], paused: true, position: 900, width: 1440, height: 900, settings: { mode: 'lyr', lyStyle: 'deep', lySize: 150, video: false } })
       await page.waitForSelector('#lyr .wd')
       const see = async (ms) => {
         await go(page, ms); await sleep(900)
@@ -1023,7 +1135,7 @@ const CHECKS = {
           return { a: of('v0'), b: of('v1'), now: document.querySelector('.lystage .grp:last-child').textContent.replace(/\u00a0/g, ' ') }
         })
       }
-      const first = await see(1700), wait = await see(2300), both = await see(2800), after = await see(4100)
+      const first = await see(1810), wait = await see(2410), both = await see(2910), after = await see(4210)
       is('Tunnel: the first of two opposites hits by itself, in the other colour', [first.a, first.b], ([a, b]) => a?.text === 'wrong' && a.seen === 1 && a.own && !b)
       is('it waits, dimmed, while the words between are sung', wait, ({ a, b, now }) => now === 'and then so' && a.seen > 0.35 && a.seen < 0.5 && a.mid < 0.45 && !b)
       is('the second one hits, and the first lights up right above it', both, ({ a, b }) => b?.text === 'right' && b.seen === 1 && b.own && a.seen > 0.9 && a.color !== b.color && a.size === b.size && a.mid < b.mid && b.top - a.bottom < a.size * 0.3 && b.mid < 0.62)
@@ -1073,16 +1185,74 @@ const CHECKS = {
     is('clock: right again when it comes back', worst(run(c, 67000, 2000)), 0)
     c.jump(120000); t += 600
     is('clock: moved again before it was heard: right within a second', worst(run(c, 60000, 3000).slice(100)), 0)
+    c.jump(0, true, true)
+    is('clock: the end of the song before says nothing about this one', (run(c, 63000, 1500), c.now()), 0)
+    run(c, 0, 600)
+    is('clock: which is right as soon as it starts', worst(run(c, 600, 2000)), 0)
+    is('clock: started again without telling: right at once', worst(run(c, 0, 2000).slice(10)), 0)
+    c.heard(2000); t += 260; c.heard(2000); t += 200
+    is('clock: messages with the same place mean the sound stands still', c.now(), 2000)
+    const mute = soundClock(() => t)
+    mute.jump(5000); mute.loaded(); t += 700
+    is('clock: waits a moment for the first message ever', mute.now(), 5000)
+    t += 1000
+    is('clock: and gives up when this player sends none', [mute.now(), (mute.jump(9000), mute.now())], [null, null])
+    is('clock: knows whether there is sound', [mute.alive(), c.alive()], [false, false])
+
+    // The Web API's answers: [ms since the start, position, way there and back].
+    const far = pollClock(), at = (x) => x && Math.round(x.position - x.at)
+    const say = (when, off, trip = 100, o) => at(far.heard({ key: 'a', playing: true, pos: when + trip / 2 + off, asked: when, came: when + trip, stamp: 1, ...o }))
+    is('poll: the quickest answer is the one to go by', [say(0, 40, 400), say(2500, 5, 60), say(5000, -80, 300), say(7500, 90, 300)], [40, 5, 5, 5])
+    is('poll: one old answer changes nothing', [say(10000, -1400), say(12500, 10)], [5, 5])
+    is('poll: moved forward: at once', say(15000, 20000), 20000)
+    is('poll: moved back: when Spotify says something changed', say(17500, 3000, 100, { stamp: 2 }), 3000)
+    is('poll: or after three answers that agree', [say(20000, 0, 100, { stamp: 2 }), say(20700, 20, 100, { stamp: 2 }), say(21400, 10, 100, { stamp: 2 })], [3000, 3000, 10])
+    far.jump(60000, 22000) // (38 s further than it was)
+    is('poll: an answer from before a seek is not used', far.heard({ key: 'a', playing: true, pos: 22000, asked: 21950, came: 22100 }), null)
+    is('poll: one that doesn’t know about it yet neither', [say(22400, 10), say(23100, 38010)], [38000, 38010])
+    is('poll: a new song after a seek starts where it says', (far.jump(90000, 24000), at(far.heard({ key: 'b', playing: true, pos: 500, asked: 24900, came: 25000 }))), 500 - 24950)
+    const shut = pollClock(); shut.heard({ key: 'a', playing: false, pos: 5000, asked: 0, came: 100 }); shut.jump(90000, 1000)
+    is('poll: also after a seek while paused', [shut.heard({ key: 'a', playing: false, pos: 5000, asked: 1100, came: 1200 }).position, shut.heard({ key: 'b', playing: true, pos: 500, asked: 1900, came: 2000 }).position], [90000, 500])
+    is('poll: something without a name doesn’t break it', pollClock().heard({ key: undefined, playing: true, pos: 5000, asked: 1000, came: 1200 }).position, 5000)
+    const slow = pollClock(), slowly = (when, off, stamp) => at(slow.heard({ key: 'a', playing: true, pos: when + 200 + off, asked: when, came: when + 400, stamp }))
+    is('poll: a short pause is followed on a slow network too', [slowly(0, 0, 1), slowly(2500, 0, 1), slowly(5000, -300, 2), slowly(7500, -300, 2)], [0, 0, -300, -300])
+    is('poll: one that says it plays but stands still is believed', [9000, 11500, 14000].map((t) => { const x = slow.heard({ key: 'a', playing: true, pos: 9000, asked: t, came: t + 100, stamp: 2 }); return [Math.round(x.position), x.unsure] }).slice(1), [[9000, false], [9000, false]])
+    is('poll: paused is where it says', far.heard({ key: 'a', playing: false, pos: 61000, asked: 26000, came: 26100 }).position, 61000)
   },
   async pieces() {
     const lrc = buildSong([{ time: 0, text: 'one two three' }, { time: 3000, text: '' }, { time: 9000, text: '♪' }, { time: 12000, text: 'four' }])
-    is('no word timing: words are spread over their line', lrc[0].words.map((w) => w.t), (t) => t[0] === 0 && t[1] > 100 && t[2] > t[1] && t[2] < 2700)
+    is('no word timing: the line comes in as a whole', [lrc[0].whole, lrc[0].timed, ...lrc[0].words.map((w) => w.t)], [true, false, 0, 55, 110])
+    is('a line of one word has its moment, but the song no word times', [lrc[3].whole, lrc[3].timed, lrc[3].words[0].d], [false, false, 260])
+    const twin = buildSong([{ time: 1000, text: 'one two' }, { time: 4000, text: 'the same twice' }, { time: 4000, text: 'le même deux fois' }])
+    is('of two lines at the same moment only the last one shows', [3700, 3800, 3999, 4000].map((t) => placeAt(twin, t, true).i), [0, 0, 0, 2])
+    // What people sent in for one song: [id, seconds, how much later its lines come, word times?]
+    const sent = (id, duration, off, words) => {
+      const lines = Array.from({ length: 12 }, (_, k) => ({ at: 5000 + k * 3100 + off + (k * id) % 9, text: `line number ${'abcdefghijkl'[k]} of song` }))
+      const lrcOf = (ms) => `[${String(Math.floor(ms / 60000)).padStart(2, '0')}:${((ms % 60000) / 1000).toFixed(2).padStart(5, '0')}]`
+      return { id, duration, syncedLyrics: lines.map((l) => `${lrcOf(l.at)}${l.text}`).join('\n'), plainLyrics: 'plain', hasWordSync: Boolean(words),
+        lyricsfile: words ? `lines:\n${lines.map((l) => `- text: "${l.text}"\n  start_ms: ${l.at}\n  end_ms: ${l.at + 2000}\n  words:\n${l.text.split(' ').map((w, j) => `  - text: "${w} "\n    start_ms: ${l.at + j * 300}\n    end_ms: ${l.at + j * 300 + 280}\n`).join('')}`).join('')}` : null }
+    }
+    const got = (own, ...found) => { const x = pickLyrics(own, found, 200); return [x.lines[0] && Math.round((x.lines[0].time - 5000) / 100) / 10, Boolean(x.lines[0]?.at), x.plain] }
+    is('lyrics: the song’s own when nobody disagrees', [got(sent(1, 200, 0)), got(sent(1, 200, 0), sent(2, 200, 600))], [[0, false, null], [0, false, null]])
+    is('lyrics: what the others agree on when its own is off', got(sent(1, 200, 700), sent(2, 200, 0), sent(3, 200.4, 80)), ([x, w]) => Math.abs(x) <= 0.1 && !w)
+    is('lyrics: word times from an entry that comes at the same time', [got(sent(1, 200, 0), sent(2, 200, 40, true)), got(sent(1, 200, 0), sent(2, 200, 900, true))], [[0, true, null], [0, false, null]])
+    const both = (id, wordsOff, linesOff) => ({ ...sent(id, 200, linesOff), hasWordSync: true, lyricsfile: sent(id, 200, wordsOff, true).lyricsfile })
+    is('lyrics: a good word file stays when its own line times are the wrong ones', [got(both(1, 0, -1200), sent(2, 200, 30)), got(both(1, 9000, 0), sent(2, 200, 30))], [[0, true, null], [0, false, null]])
+    const inOther = (x, words) => ({ ...x, syncedLyrics: x.syncedLyrics.split('\n').map((l, k) => (k % 2 ? l.replace(/line number . of song/, words) : l)).join('\n') })
+    is('lyrics: a translation never replaces the song’s own words', pickLyrics(sent(1, 200, 700), [inOther(sent(2, 200, 0), 'la même chose en français'), inOther(sent(3, 200, 80), 'la même chose en français')], 200).lines.filter((l) => /français/.test(l.text)).length, 0)
+    const half = (x) => ({ ...x, syncedLyrics: x.syncedLyrics.split('\n').slice(0, 7).join('\n') })
+    is('lyrics: nor one that stops halfway', pickLyrics(sent(1, 200, 700), [half(sent(2, 200, 0)), half(sent(3, 200, 80))], 200).lines.length, 12)
+    is('lyrics: nor another recording of the same length', got(sent(1, 200, 12000), sent(2, 200, 0), sent(3, 200, 80)), ([x]) => x === 12)
+    is('lyrics: another version’s times are not used', [got(null, sent(1, 212, 0)), got(null, sent(1, 201.5, 0))], [[undefined, false, 'plain'], [0, false, null]])
     is('♪ and empty lines count as a break', lrc.map((l) => l.rest), [false, true, true, false])
     const long = buildSong([{ time: 0, text: Array.from({ length: 23 }, (_, k) => `w${k}`).join(' ') }, { time: 9000, text: 'end' }])
     const parts = splitLines(long, 9)
-    is('long lines are split without losing a word', [parts.map((l) => l.words.length), parts.flatMap((l) => l.words.map((w) => w.text)).length, parts.map((l) => l.from)], [[8, 7, 8, 1], 24, [0, 8, 15, 23]])
+    is('long lines are split without losing a word', [parts.map((l) => l.words.length), parts.flatMap((l) => l.words.map((w) => w.text)).length, parts.map((l) => l.from)], [[12, 11, 1], 24, [0, 12, 23]])
+    is('and the second half waits its turn', parts[1].time, (x) => x > 3000 && x < 6000)
+    const sung23 = buildSong([{ time: 0, end: 8000, at: Array.from({ length: 23 }, (_, k) => k * 340), text: long[0].text }, { time: 9000, text: 'end' }]), nines = splitLines(sung23, 9)
+    is('with word times shorter ones', [nines.map((l) => l.words.length), nines.map((l) => l.from)], [[8, 7, 8, 1], [0, 8, 15, 23]])
     let wrong = 0
-    for (let t = 0; t < 10000; t += 37) { const a = placeAt(long, t), b = placeAt(parts, t); if (long[a.i].from + a.k !== parts[b.i].from + b.k) wrong++ }
+    for (let t = 0; t < 10000; t += 37) { const a = placeAt(sung23, t), b = placeAt(nines, t); if (sung23[a.i].from + a.k !== nines[b.i].from + b.k) wrong++ }
     is('and stay on time', wrong, 0)
     const marks = (t) => sungWords(t).map((w) => w.text.replaceAll('\u00a0', ' '))
     is('marks that stand alone stay with their word', [marks("Dis moi que tu m'aimes !"), marks('« Bonjour » - toi'), marks('love you ❤️'), marks('- ...')], [['Dis', 'moi', 'que', 'tu', "m'aimes !"], ['« Bonjour » -', 'toi'], ['love', 'you ❤️'], []])
@@ -1124,7 +1294,28 @@ const CHECKS = {
   },
 }
 
+// More groups live in dev/checks/, one file per part of the app. Each file gives a
+// function that takes the tools above and returns its groups, written like the ones here.
+const tools = { open, sleep, is, until, must, ready, apiCalls, few, drag, litOff }
+const dir = new URL('checks/', import.meta.url)
+for (const file of readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort()) {
+  for (const [name, group] of Object.entries((await import(new URL(file, dir))).default(tools))) {
+    if (CHECKS[name]) throw new Error(`two groups of checks are called ${name}`)
+    CHECKS[name] = group
+  }
+}
+
 const only = process.argv.slice(2)
-await few(3, Object.entries(CHECKS).filter(([k]) => !only.length || only.includes(k)).map(([k, f]) => () => f().catch((e) => is(`${k} ran to the end`, e.message.split('\n')[0], 'yes'))))
+// A name that matches no group would otherwise be skipped without a word.
+const unknown = only.filter((k) => !CHECKS[k])
+if (unknown.length) {
+  console.log(`no group of checks is called ${unknown.join(', ')}. The groups are: ${Object.keys(CHECKS).join(', ')}`)
+  process.exit(1)
+}
+// A group can throw while something it has not awaited yet is still going on, and
+// closing its browser then fails that. It must not end the whole run. (is() says
+// nothing for a group that is over.)
+process.on('unhandledRejection', (e) => is('nothing fails while no check waits for it', String(e?.message ?? e).split('\n')[0], ''))
+await few(3, Object.entries(CHECKS).filter(([k]) => !only.length || only.includes(k)).map(([k, f]) => () => closing(f).catch((e) => is(`${k} ran to the end`, e.message.split('\n')[0], 'yes'))))
 console.log(`${results.filter(Boolean).length} of ${results.length} passed`)
-process.exit(results.every(Boolean) ? 0 : 1)
+process.exit(results.length && results.every(Boolean) ? 0 : 1)

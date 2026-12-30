@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useNearCovers } from '../nearCovers.js'
 import { pickImage } from '../util.js'
 import { Icon } from './Icons.jsx'
 
@@ -20,7 +21,7 @@ export function barPlaylists(playlists, order, hidden) {
 
 // draggable is off so that dragging a cover scrolls the bar.
 const Heart = () => <i className="lk" aria-hidden="true"><Icon name="heart" /></i>
-const Cover = ({ src }) => (src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <i aria-hidden="true" />)
+const Cover = ({ src }) => (src ? <img data-src={src} alt="" draggable={false} /> : <i aria-hidden="true" />)
 
 // The row of playlist pills. Scrolls with the mouse wheel, a trackpad, by
 // dragging, or with the arrows at its ends; the pencil opens the editor.
@@ -29,6 +30,7 @@ export function PlaylistBar({ shown, selected, onSelect, onEdit, covers }) {
   const ref = useRef(null)
   const [ends, setEnds] = useState({ l: false, r: false })
   const drag = useRef(null)
+  useNearCovers(ref)
 
   const measure = () => {
     const el = ref.current
@@ -71,6 +73,12 @@ export function PlaylistBar({ shown, selected, onSelect, onEdit, covers }) {
   const onPointerMove = (e) => {
     const d = drag.current
     if (!d) return
+    // The button was let go outside the bar, so no pointerup came here to end the drag.
+    if (!(e.buttons & 1)) {
+      drag.current = null
+      ref.current.classList.remove('dragging')
+      return
+    }
     const dx = e.clientX - d.x
     if (!d.moved && Math.abs(dx) > 5) {
       d.moved = true
@@ -141,7 +149,8 @@ export function PlaylistBarEditor({ playlists, order, hidden, onSave, onClose })
     return n
   })
   const flip = (id) => setOff((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n })
-  const save = () => { onSave(list, [...off].filter((id) => byId.has(id))); onClose() }
+  // Before the playlists have loaded there is nothing to save, only your settings to lose.
+  const save = () => { if (playlists.length) onSave(list, [...off].filter((id) => byId.has(id))); onClose() }
   const reset = () => { setList(playlists.map((pl) => pl.id)); setOff(new Set()) }
   const shownCount = list.filter((id) => !off.has(id)).length
 

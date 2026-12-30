@@ -4,7 +4,7 @@
 //
 // Every word is a span that gets the class "on" when it is sung; the style's
 // CSS animation does the rest, with opacity and transform only.
-import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef } from 'react'
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { splitLines, useSung } from '../sung.js'
 import { letters } from '../words.js'
 import { effectsFor, languageOf } from '../effects.js'
@@ -49,15 +49,29 @@ function useFit(ref, dep) {
   }, [dep, look])
 }
 function onResize(box, run) {
-  const ro = new ResizeObserver(run)
+  // The observer also reports once as it starts, and there is nothing new to measure then.
+  let width = box.clientWidth, height = box.clientHeight
+  const ro = new ResizeObserver(() => {
+    if (box.clientWidth === width && box.clientHeight === height) return
+    width = box.clientWidth
+    height = box.clientHeight
+    run()
+  })
   ro.observe(box)
   document.fonts?.addEventListener('loadingdone', run)
   return () => { ro.disconnect(); document.fonts?.removeEventListener('loadingdone', run) }
 }
 
-// The current line, and the one before it on its way out.
+// The current line, and the one before it on its way out. That one is taken away
+// once it has gone: a window that was minimised starts its way out all over again.
+const GONE = 500 // the longest way out takes .45s
 function Lines({ s, song, Line, ...rest }) {
-  const show = [s.prev, s.i].filter((i) => i >= 0 && !song[i].rest)
+  const [left, setLeft] = useState(-1) // the current line when the one before had gone
+  useEffect(() => {
+    const id = setTimeout(setLeft, GONE, s.i)
+    return () => clearTimeout(id)
+  }, [s.i])
+  const show = [left === s.i ? -1 : s.prev, s.i].filter((i) => i >= 0 && !song[i].rest)
   return show.map((i) => <Line key={i} line={song[i]} i={i} k={i === s.i ? s.k : s.prevK} out={i !== s.i} {...rest} />)
 }
 
@@ -157,15 +171,25 @@ const WallRow = memo(function WallRow({ line, k, state, onSeek }) {
 function Wall({ s, song, onSeek }) {
   const look = useContext(Look)
   const ref = useRef(null)
+  const unseen = useRef(false)
   useLayoutEffect(() => {
     const el = ref.current
     const run = () => {
       const row = el.children[Math.max(0, s.i)]
       if (!row) return
+      // A window minimised for a while isn't drawn, so there is nothing to measure.
+      if (!el.parentElement.clientHeight) { unseen.current = true; return }
       // A line too tall for the screen: follow the word being sung instead.
       const tall = row.offsetHeight > el.parentElement.clientHeight * 0.55
       const at = (tall && row.querySelectorAll('.wd')[Math.max(0, s.k - 1)]) || row
+      // Back from that, the line is simply there, not scrolled to from where it was.
+      if (unseen.current) el.style.transition = 'none'
       el.style.transform = `translate3d(0,${-(row.offsetTop + (at === row ? 0 : at.offsetTop) + at.offsetHeight / 2)}px,0)`
+      if (unseen.current && s.i >= 0) {
+        unseen.current = false
+        el.offsetHeight // takes the new place in before it may scroll again
+        el.style.transition = ''
+      }
     }
     run()
     return onResize(el.parentElement, run)
@@ -224,7 +248,7 @@ function Chat({ s, song }) {
     newest.current = el.lastElementChild
     if (!was?.isConnected || was === newest.current || !el.animate || calm()) return
     const by = el.offsetHeight - was.offsetTop - was.offsetHeight
-    if (by > 0) el.animate([{ transform: `translate3d(0,${by}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: 650, easing: 'cubic-bezier(.25,.8,.3,1)', composite: 'add' })
+    if (by > 0) el.animate([{ transform: `translate3d(0,${by}px,0)` }, { transform: 'translate3d(0,0,0)' }], { duration: 650, easing: 'cubic-bezier(.25,.8,.3,1)', composite: el.getAnimations().length ? 'add' : 'replace' })
   }, [s.i, song])
   return (
     <>
@@ -356,20 +380,19 @@ const StarLine = memo(function StarLine({ line, i, k, out }) {
     const run = () => {
       // No word wider than its part of the sky.
       el.style.setProperty('--fit', 1)
-      const wide = Math.max(...[...el.querySelectorAll('.wd span')].map((w) => w.offsetWidth))
+      const words = [...el.querySelectorAll('.wd span')]
+      const wide = Math.max(...words.map((w) => w.offsetWidth))
       const fit = Math.min(1, (el.clientWidth / cols) * 0.93 / (wide || 1))
       el.style.setProperty('--fit', fit.toFixed(3))
       const em = parseFloat(getComputedStyle(el).fontSize), gap = em * 0.34
-      const words = el.querySelectorAll('.wd span')
+      // Everything is read before the first line is changed: a read after that lays the page out again.
+      const width = el.clientWidth, height = el.clientHeight, halves = words.map((w) => w.offsetWidth / 2 + em * 0.2)
       for (const ln of el.querySelectorAll('.ln')) {
         const a = at[ln.dataset.a], b = at[ln.dataset.b]
-        const dx = ((b.x - a.x) / 100) * el.clientWidth, dy = ((b.y - a.y) / 100) * el.clientHeight, long = Math.hypot(dx, dy)
+        const dx = ((b.x - a.x) / 100) * width, dy = ((b.y - a.y) / 100) * height, long = Math.hypot(dx, dy)
         // A word hangs below its star. A line that leaves or arrives there stops short of it.
-        const past = (word) => {
-          const half = word.offsetWidth / 2 + em * 0.2
-          return Math.abs(dx / dy) * em * 0.4 < half ? Math.min((em * 1.75) / (Math.abs(dy) / long), half / (Math.abs(dx) / long || 1e-6)) : 0
-        }
-        const from = Math.max(gap, dy > 0 ? past(words[ln.dataset.a]) : 0), to = Math.max(gap, dy < 0 ? past(words[ln.dataset.b]) : 0)
+        const past = (half) => (Math.abs(dx / dy) * em * 0.4 < half ? Math.min((em * 1.75) / (Math.abs(dy) / long), half / (Math.abs(dx) / long || 1e-6)) : 0)
+        const from = Math.max(gap, dy > 0 ? past(halves[ln.dataset.a]) : 0), to = Math.max(gap, dy < 0 ? past(halves[ln.dataset.b]) : 0)
         ln.style.width = `${Math.max(0, long - from - to).toFixed(1)}px`
         ln.style.setProperty('--g', `${from.toFixed(1)}px`)
         ln.style.setProperty('--turn', `${Math.atan2(dy, dx).toFixed(4)}rad`)
@@ -400,11 +423,21 @@ const StarLine = memo(function StarLine({ line, i, k, out }) {
 //   from  how many words the song has before it
 //   side  0 the first of two opposites, 1 the second   twin  where the other one is
 //   between  the words sung between those two: where the second one is
+// A line that comes in as a whole (sung.js) is one group, in a few rows. Nobody
+// knows when its strong words are sung, so they don't hit but have a colour.
+//   rows  which words each row has   n  letters in the longest   top  how large
+//   mark  the words with a colour: 2 the first of two opposites, 1 the others
 const clean = (t) => (/\p{L}\.\p{L}/u.test(t) ? t : t.replace(/^["“«(\[]+|[,.;:…"”»)\]]+$/gu, '')) // “hot,” is hot, a.m. stays a.m.
 function clusters(song) {
   const lang = languageOf(song), pairs = opposites(song, lang), strong = strengths(song, lang, pairs)
   const size = (g) => g.words.reduce((n, w) => n + letters(w.text) + 1, -1)
   const all = song.flatMap((line, i) => {
+    if (line.whole) {
+      const rows = rowsFor(line.words, Math.min(4, Math.ceil(letters(line.text) / 20))), wide = (row) => size({ words: row.map((k) => line.words[k]) })
+      const n = Math.max(...rows.map(wide)), top = [11, 10, 8.6, 7.4][rows.length - 1]
+      const mark = line.words.map((_, k) => (pairs.some(({ a }) => a.i === i && a.k === k) ? 2 : strong[i][k] ? 1 : 0))
+      return [{ from: line.from, words: line.words, hit: 0, i, line, rows, n, top, mark, tall: rows.length * top }]
+    }
     const out = []
     line.words.forEach((w, k) => {
       const g = out.at(-1), hit = strong[i][k]
@@ -419,6 +452,7 @@ function clusters(song) {
     return out
   })
   for (const { a, b } of pairs) {
+    if (song[a.i].whole || song[b.i].whole) continue
     const [x, y] = [a, b].map(({ i, k }) => all.findIndex((g) => g.from === song[i].from + k))
     const words = [x, y].map((n) => ({ ...all[n].words[0], text: clean(all[n].words[0].text) }))
     const wide = Math.max(3, ...words.map((w) => letters(w.text))) // both get the same size
@@ -430,18 +464,19 @@ function clusters(song) {
 
 const FADE = [1, 0.3, 0.16, 0.07, 0], PAIR = [1, 0.45, 0.2, 0.08, 0]
 const TALL = [11, 18, 25] // as --big in the CSS
+const tall = (g) => g.tall || TALL[g.hit]
 // Where every word on screen is: { x, y, em, deep, seen }, from the newest back.
 // The new words are always in the middle. The old ones sink away above them, or
 // below, a whole line the same way, each clear of the one in front of it.
 // The first of two opposites waits above until the second one comes, then lights
 // up again right over it, and they sink away together.
 function places(all, now) {
-  const out = new Map(), hit = all[now].hit, edge = [0, 0].fill(TALL[hit] * 0.46 + 1.4)
+  const out = new Map(), hit = all[now].hit, edge = [0, 0].fill(tall(all[now]) * 0.46 + (all[now].rows ? 3 : 1.4))
   const near = (deep) => 1 + deep * 0.5, x = (g, deep) => (rnd(g.i) - 0.5) * 7 * near(deep)
   const put = (n, deep, seen, down) => {
-    const g = all[n], half = (TALL[g.hit] * 0.46) / near(deep)
+    const g = all[n], half = (tall(g) * 0.46) / near(deep)
     out.set(n, { x: x(g, deep), y: (down ? 1 : -1) * (edge[down] + half) * near(deep), em: 0, deep, seen })
-    edge[down] += half * 2 + 1.2
+    edge[down] += half * 2 + (g.rows ? 2.4 : 1.2)
   }
   out.set(now, { x: 0, y: 0, em: 0, deep: 0, seen: 1 })
   if (all[now].between) put(all[all[now].between].twin, 1, 0.42, 0)
@@ -473,18 +508,21 @@ function Tunnel({ s, song }) {
   const cam = useRef(null)
   useLayoutEffect(() => {
     if (!push || calm()) return
-    cam.current?.animate?.([{ transform: 'none' }, { transform: `scale(${push})`, offset: 0.25 }, { transform: 'none' }], { duration: 600 + hit * 150, easing: 'ease-in-out', composite: 'add' })
+    cam.current?.animate?.([{ transform: 'none' }, { transform: `scale(${push})`, offset: 0.25 }, { transform: 'none' }], { duration: 600 + hit * 150, easing: 'ease-in-out', composite: cam.current.getAnimations().length ? 'add' : 'replace' })
   }, [now, hit, push])
   const some = now < 0 ? [] : [...places(all, now)].sort((a, b) => a[0] - b[0])
   return (
     <div ref={cam} className="frame">
       {some.map(([n, { x, y, em, deep, seen }]) => {
         const g = all[n], w = g.words[0]
+        const word = (x, j) => <W key={j} text={x.text} on={g.from + j <= at} cls={(x.glue ? 'g' : '') + ['', ' k', ' k v'][g.mark?.[j] || 0]} />
         const move = `translate(-50%,-50%) translate3d(calc(var(--u) * ${x.toFixed(1)}),calc(var(--u) * ${y.toFixed(1)}${em ? ` + ${em.toFixed(2)}em` : ''}),calc(var(--u) * ${(-deep * 30).toFixed(1)}))`
         return (
-          <p key={g.from} dir={dir(g.line)} className={`grp${g.hit ? ` hit h${g.hit}` : ''}${g.side >= 0 ? ` vs v${g.side}` : ''}`} style={{ transform: move, opacity: seen, '--n': g.wide || Math.max(g.hit ? 3 : 4, letters(g.words.map((x) => x.text).join(' '))) }}>
+          <p key={g.from} dir={dir(g.line)} className={`grp${g.hit ? ` hit h${g.hit}` : ''}${g.side >= 0 ? ` vs v${g.side}` : ''}`} style={{ transform: move, opacity: seen, '--n': g.wide || (g.rows ? Math.max(6, g.n) : Math.max(g.hit ? 3 : 4, letters(g.words.map((x) => x.text).join(' ')))), '--top': g.top }}>
             {n === now && Array.from({ length: g.hit }, (_, j) => <em key={j} aria-hidden="true" data-w={w.text} style={{ '--j': j }} />)}
-            {inOrder(g.words, (x, j) => <W key={j} text={x.text} on={g.from + j <= at} cls={x.glue ? 'g' : ''} />, gaps(g.words))}
+            {g.rows
+              ? g.rows.map((row, r) => { const ws = row.map((k) => g.words[k]); return <span className="lr" key={r}>{inOrder(ws, (x, j) => word(x, row[j]), gaps(ws), g.line.rtl)}</span> })
+              : inOrder(g.words, word, gaps(g.words))}
           </p>
         )
       })}

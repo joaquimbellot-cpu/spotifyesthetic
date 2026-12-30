@@ -18,7 +18,7 @@ let n = 0
 export function useUpNext(p, shown) {
   const [added, setAdded] = useState([])
   const [removed, setRemoved] = useState([])
-  const [data, setData] = useState(null) // { queue, order, track, context }
+  const [data, setData] = useState(null) // { queue, order, track, context, one: asked while this song repeats }
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState(null)
@@ -35,9 +35,11 @@ export function useUpNext(p, shown) {
   removedRef.current = removed
   // You chose something to play yourself: that one isn't skipped, and from
   // another playlist none of the removed songs count any more.
+  const picked = useRef(null) // the song you chose, until it shows up
   useEffect(() => {
     if (!p.chosen) return
     const { context, uri } = p.chosen
+    picked.current = uri
     removedRef.current = context && uri && context === base.current.context ? removedRef.current.filter((t) => t.uri !== uri) : []
     setRemoved(removedRef.current)
     addedRef.current = addedRef.current.map((a) => (a.gone && a.uri === uri ? { ...a, gone: false } : a))
@@ -45,9 +47,15 @@ export function useUpNext(p, shown) {
   }, [p.chosen])
   useEffect(() => {
     if (!p.track) return
-    const i = addedRef.current.findIndex((a) => same(a, p.track))
-    const r = i < 0 && p.context === base.current.context ? removedRef.current.findIndex((t) => same(t, p.track)) : -1
-    const skip = i >= 0 ? addedRef.current[i].gone : r >= 0
+    let i = addedRef.current.findIndex((a) => same(a, p.track))
+    let r = i < 0 && p.context === base.current.context ? removedRef.current.findIndex((t) => same(t, p.track)) : -1
+    let skip = i >= 0 ? addedRef.current[i].gone : r >= 0
+    if (p.track.uri === picked.current) {
+      picked.current = null
+      // What matched is another copy with the same name: this one plays, and
+      // that one is still skipped when it comes.
+      if (skip) { i = r = -1; skip = false }
+    }
     if (p.context !== base.current.context) { removedRef.current = []; setRemoved([]) }
     else if (r >= 0) { removedRef.current = removedRef.current.filter((_, k) => k !== r); setRemoved(removedRef.current) }
     if (skip) pRef.current.next()
@@ -71,8 +79,12 @@ export function useUpNext(p, shown) {
       // The Web API runs a second or so behind: an answer about the song before
       // this one is no use, ask again shortly.
       if (r.current && now && !same(r.current, now) && tries < 3) { setTimeout(() => my === round.current && load(tries + 1), 1200); return }
+      // While a song repeats, Spotify lists only that song, 20 times, and still
+      // does for a moment after repeat is off again.
+      const one = pRef.current.repeat === 'track'
+      if (!one && r.queue.length > 1 && order?.length !== 1 && r.queue.every((t) => same(t, now)) && tries < 3) { setTimeout(() => my === round.current && load(tries + 1), 1200); return }
       setFailed(false)
-      setData({ queue: r.queue, order, track: now, context })
+      setData({ queue: r.queue, order, track: now, context, one })
     } catch { if (my === round.current) setFailed(true) }
   }, [])
   const nextUri = p.local ? p.upcoming?.uri || 'none' : ''
@@ -91,7 +103,7 @@ export function useUpNext(p, shown) {
   }, [failed, wanted, load])
 
   const list = useMemo(() => {
-    if (!data) return null
+    if (!data || (data.one && p.repeat !== 'track')) return null
     let queue = data.queue
     // The song just changed and Spotify hasn't answered yet: move the list up.
     const at = same(data.track, p.track) ? -1 : queue.findIndex((t) => same(t, p.track))
@@ -139,7 +151,7 @@ export function useUpNext(p, shown) {
       return
     }
     if (!t?.uri || old) return
-    if (!pl.track || !pl.device) {
+    if (!(pl.track || pl.notSong) || !pl.device) { // a song can wait behind a podcast too
       say({ bad: true, text: 'Nothing is playing yet.', act: 'Play it now', run: () => { setNote(null); pRef.current.playTrack(t.uri, t.album?.uri) } })
       return
     }
@@ -159,6 +171,7 @@ export function useUpNext(p, shown) {
 
   // `byHand`: the song was lined up; the same one can also come later in the playlist.
   const remove = useCallback((t, byHand) => {
+    picked.current = null // what you take out after choosing counts again
     const a = byHand && addedRef.current.find((x) => !x.gone && same(x, t))
     if (a) { addedRef.current = addedRef.current.map((x) => (x === a ? { ...a, gone: true } : x)); setAdded(addedRef.current) }
     else { removedRef.current = [...removedRef.current, { ...t, byHand }]; setRemoved(removedRef.current) }
@@ -168,5 +181,5 @@ export function useUpNext(p, shown) {
   const waiting = useMemo(() => new Set(lined.map((a) => a.uri)), [lined])
   // Will this song be skipped? (For the name of the next song on the Next button.)
   const isOut = (t) => Boolean(t) && (added.some((a) => a.gone && same(a, t)) || (!waiting.has(t.uri) && removed.some((x) => same(x, t))))
-  return { list: seen, failed, added: lined, waiting, add, remove, isOut, open, setOpen, note, clearNote: () => setNote(null) }
+  return { list: seen, failed, added: lined, waiting, add, remove, isOut, open, setOpen, note, say, clearNote: () => setNote(null) }
 }

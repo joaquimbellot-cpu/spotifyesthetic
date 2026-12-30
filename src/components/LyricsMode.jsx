@@ -6,10 +6,11 @@ import { LyricStage } from './LyricStage.jsx'
 import { LyricStylePanel } from './LyricStylePanel.jsx'
 import { Night } from './Night.jsx'
 import { VideoBg } from './VideoBg.jsx'
+import { loadCover } from '../cover.js'
 import { AUTO, FONTS, lookFor, styleOf } from '../lyricStyles.js'
 import { buildSong, useSung } from '../sung.js'
-import { useLyrics, useVibe } from '../useLyrics.js'
-import { getPick, readArt, VIBES } from '../vibe.js'
+import { FAILED, useLyrics, useVibe } from '../useLyrics.js'
+import { artOf, getPick, VIBES } from '../vibe.js'
 import { hasYoutubeKey } from '../youtube.js'
 
 const NO_LINES = []
@@ -51,23 +52,19 @@ function useFullscreen() {
     document.addEventListener('fullscreenchange', f)
     return () => document.removeEventListener('fullscreenchange', f)
   }, [])
-  const ours = useRef(false)
+  const ours = useRef(null) // our own request for full screen, which may still be on its way
   const flip = () => {
-    ours.current = !document.fullscreenElement
-    ;(document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())?.catch?.(() => {})
+    if (document.fullscreenElement) { ours.current = null; document.exitFullscreen()?.catch?.(() => {}) }
+    else ours.current = Promise.resolve(document.documentElement.requestFullscreen()).catch(() => {})
   }
   // The other screens have no button to leave it, so it ends with this one.
-  useEffect(() => () => { if (ours.current && document.fullscreenElement) document.exitFullscreen().catch(() => {}) }, [])
+  useEffect(() => () => { ours.current?.then(() => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}) }) }, [])
   return [full, flip]
 }
 
 function useArt(url) {
   const [art, setArt] = useState(null)
-  useEffect(() => {
-    let live = true
-    readArt(url).then((a) => live && setArt(a))
-    return () => { live = false }
-  }, [url])
+  useEffect(() => loadCover(url, (img) => setArt(artOf(img)), () => setArt(null)), [url])
   return art
 }
 
@@ -83,7 +80,7 @@ function Spoken({ song, now, wake }) {
 // changes how the words are shown.
 export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, toAes, liked, toggleLike, windowShown }) {
   const t = p.track
-  const { ly, nudge, changeNudge } = useLyrics(p)
+  const { ly, nudge, changeNudge } = useLyrics(p, set.lyStyle === 'auto')
   const pRef = useRef(p)
   pRef.current = p
   const offset = nudge - set.lyricsDelay * 1000
@@ -99,7 +96,11 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
   const art = useArt(t?.thumb || t?.image)
   const auto = set.lyStyle === 'auto'
   const guess = useVibe(t, ly, auto)
-  const vibe = auto ? (t && getPick(t.uri)) || guess?.vibe : null
+  // Until the guess is for this song, the last shown look stays on: not the last
+  // song's guess, which your own pick may have overruled.
+  const shown = useRef(null)
+  const vibe = auto ? (t && getPick(t.uri)) || (guess && guess.uri === t?.uri ? guess.vibe : shown.current) : null
+  shown.current = vibe
   const style = styleOf(auto ? AUTO[vibe] : set.lyStyle)
   const look = useMemo(() => lookFor(style, set, art), [style, set.lyText, set.lyKey, set.lyBg, set.lyBgColour, art])
   const font = useMemo(() => FONTS.find((f) => f.id === set.lyFont), [set.lyFont])
@@ -125,7 +126,7 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
   const video = look.bg === 'video' && hasYoutubeKey() && windowShown
   let note = null
   if (!t) note = 'Nothing is playing. Press L to pick music.'
-  else if (ly && !song.length) note = ly.plain ? null : 'No lyrics found for this song'
+  else if (ly && !song.length) note = ly.plain ? null : ly.failed ? FAILED : 'No lyrics found for this song'
 
   return (
     <main id="lyr" className={`${idle ? 'idle' : waking ? 'waking' : ''}${panel ? ' withpanel' : ''}`} aria-label="Lyrics" onPointerDownCapture={onPress}>
@@ -133,7 +134,7 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
         {!look.colour && <BgArt src={t?.thumb || t?.image} />}
         {look.bg === 'night' && <Night still={p.paused || !windowShown} />}
         {video && <VideoBg p={p} offsetSec={set.videoOffset} sharp={set.videoSharp} />}
-        {!look.colour && <div className="lyshade" />}
+        {look.bg === 'video' && <div className="lyshade" />}
       </div>
 
       <div className="lystage">
@@ -158,7 +159,7 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
 
       <div className="lybar lyui">
         <div className="ctl"><Shuffle p={p} /></div>
-        <Progress p={p} />
+        <Progress p={p} hidden={idle} />
         <div className="ctl">
           <Repeat p={p} />
           <button className={`like${liked ? ' on' : ''}`} onClick={toggleLike} aria-label="Like" disabled={!t}><Icon name="heart" /></button>

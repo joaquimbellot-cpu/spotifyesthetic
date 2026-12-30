@@ -96,20 +96,23 @@ export function lyricSignals(ly) {
 
 // Album art: average brightness and colourfulness, how warm it is, and its
 // main colours (most vivid first). Reads a 24×24 copy of the cover.
+export function artOf(img) {
+  try {
+    const cv = document.createElement('canvas')
+    cv.width = cv.height = 24
+    const cx = cv.getContext('2d', { willReadFrequently: true })
+    cx.drawImage(img, 0, 0, 24, 24)
+    return artStats(cx.getImageData(0, 0, 24, 24).data)
+  } catch { return null }
+}
+
+// One try only: the song's look waits for this.
 export function readArt(url) {
   return new Promise((resolve) => {
     if (!url) return resolve(null)
     const img = new Image()
     img.crossOrigin = 'anonymous'
-    img.onload = () => {
-      try {
-        const cv = document.createElement('canvas')
-        cv.width = cv.height = 24
-        const cx = cv.getContext('2d', { willReadFrequently: true })
-        cx.drawImage(img, 0, 0, 24, 24)
-        resolve(artStats(cx.getImageData(0, 0, 24, 24).data))
-      } catch { resolve(null) }
-    }
+    img.onload = () => resolve(artOf(img))
     img.onerror = () => resolve(null)
     img.src = url
   })
@@ -142,35 +145,41 @@ const GKEY = 'artist-genres'
 const readG = () => { try { return JSON.parse(localStorage.getItem(GKEY) || '{}') } catch { return {} } }
 const genreMem = new Map()
 
+// Both give null when no answer came (offline, busy), so it is asked again.
 async function spotifyGenres(id) {
   try {
     const a = await api(`/artists/${id}`)
     return Array.isArray(a?.genres) ? a.genres : []
-  } catch { return [] }
+  } catch (e) { return [400, 403, 404].includes(e.status) ? [] : null } // a refusal won't change
 }
 
 async function musicbrainzGenres(name) {
   try {
     const q = new URLSearchParams({ query: `artist:"${name.replace(/"/g, '')}"`, fmt: 'json', limit: '1' })
-    const res = await fetch(`https://musicbrainz.org/ws/2/artist/?${q}`, { headers: { Accept: 'application/json' } })
-    if (!res.ok) return []
+    const res = await fetch(`https://musicbrainz.org/ws/2/artist/?${q}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(30000) })
+    if (!res.ok) return res.status === 429 || res.status >= 500 ? null : []
     const a = (await res.json())?.artists?.[0]
     if (!a || a.score < 90 || a.name.toLowerCase() !== name.toLowerCase()) return []
     return (a.tags || []).filter((t) => t.count > 0).sort((x, y) => y.count - x.count).slice(0, 8).map((t) => t.name)
-  } catch { return [] }
+  } catch { return null }
 }
+
+// The song's look waits for this, so it waits only so long. A later answer is
+// still remembered for the next time.
+const soon = (job) => Promise.race([job, new Promise((r) => setTimeout(r, 4000, []))])
 
 export async function getGenres(track) {
   const id = track?.artistIds?.[0]
   const key = id || track?.artist
   if (!key) return []
-  if (genreMem.has(key)) return genreMem.get(key)
+  if (genreMem.has(key)) return soon(genreMem.get(key))
   const stored = readG()[key]
   if (stored) { genreMem.set(key, stored); return stored }
   const job = (async () => {
-    let g = id ? await spotifyGenres(id) : []
-    if (!g.length && track.artist) g = await musicbrainzGenres(track.artist)
+    const own = id ? await spotifyGenres(id) : []
+    const g = own?.length || !track.artist ? own : await musicbrainzGenres(track.artist)
     // Only remember real answers, so an offline moment is retried next time.
+    if (!g?.length && (!own || !g)) { genreMem.delete(key); return [] }
     if (g.length) try {
       const all = readG()
       all[key] = g
@@ -181,7 +190,7 @@ export async function getGenres(track) {
     return g
   })()
   genreMem.set(key, job)
-  return job
+  return soon(job)
 }
 
 // Turns the signals into energy (0 calm … 1 intense), valence (0 sad … 1 happy)
@@ -280,16 +289,6 @@ export function vibeColors(vibe, art) {
     default: return null
   }
 }
-
-// Words appear one after another; how long each vibe spreads a line over (ms per word, max).
-export const STAGGER = {
-  hype: [35, 320], party: [70, 520], chill: [110, 900], sad: [150, 1300],
-  love: [110, 1000], dark: [30, 260], dreamy: [150, 1300],
-}
-
-// With real word timing, each word's animation starts this many ms before the
-// word is sung, so that it is clearly there (not still fading in) on time.
-export const LEAD = { hype: 60, party: 90, chill: 140, sad: 200, love: 130, dark: 80, dreamy: 180 }
 
 // Your own pick for a song wins over the guess. Kept in localStorage.
 const PICKS = 'vibe-picks'

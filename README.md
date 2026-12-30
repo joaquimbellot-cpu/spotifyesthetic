@@ -12,9 +12,11 @@ In Aesthetic mode the buttons at the top (**Lyrics**, **Focus**, **Style**) disa
 
 Without a music video, the background takes the album cover's colours: strongest at the edges of the screen, and fading into the middle. A black and white cover has no colours to give, so it gets a soft blue, or the clock colour you last picked under **Style**.
 
+A thin **ring of light** glows around the edge of the screen. Under **Style → Ring of light** you can make it white, give it the song's colour, or turn it off.
+
 The clock takes the song's colour too, in a light shade that is easy to read. If you'd rather have one colour that never changes, turn off **Style → Clock colour matches the song** and pick one.
 
-Click the album cover and it grows into the whole background, like on a phone's lock screen. Click the middle of the screen or press **Esc** to make it small again.
+Click the album cover and it grows into a wide window with black around it: the picture, the words being sung, and the buttons low over it. The small screen button there goes through the **Ring of light** (white, the song's colour, off). Click the picture or press **Esc** to make it small again.
 
 The songs at the side of Aesthetic mode float. Leave them alone and they shrink to a few round covers around the song that's playing; move the mouse to the left edge of the screen and they grow back. Press **H** (or the **✕** above them) to take them away completely, and **H** or **Songs** at the top to bring them back. If you'd rather have them big all the time, switch off **Style → Make them small when I'm not using them**.
 
@@ -30,7 +32,7 @@ Press **S** there (or **Lyric style**) to choose how the words are shown, with t
   - In **Tunnel** a strong word, or the last one of a verse, hits harder than the others: about every ten seconds, and best of all right before a small pause in the singing. When a line sets two opposites against each other ("it felt so **wrong**, and then so **right**"), the first one hits in a second colour and waits for the other, and they light up together.
 - **Text**: size, font and capitals.
 - **Colours**: the words, the highlighted word and the background (the album cover, a colour, black, or the music video if you've added a YouTube key). On **Auto** they come from the album cover.
-- **Timing**: the words follow the sound itself and come 0.2 seconds early, just before they are sung, which is easier to follow. Move them earlier or later, for this song or for all of them, and keep the computer's screen on while music plays.
+- **Timing**: the words follow the sound itself and can be read just before they are sung (0.1 seconds). Move them earlier or later, for this song or for all of them (that goes back to zero when you open the app again), and keep the computer's screen on while music plays.
 
 Playing music needs **Spotify Premium**.
 
@@ -69,7 +71,7 @@ More than 5 people? A friend can make their own free developer app (step 2 under
 
 ### Making new installers
 
-Installers are built automatically by GitHub. To publish a new version, go to the repository on GitHub → **Releases → Draft a new release**, type a version like `v1.0.1` as the tag, and click **Publish release**. After about 10 minutes the installers appear on that release.
+Installers are built automatically by GitHub. To publish a new version, first set its number in `desktop/package.json` (like `"version": "1.0.1"`) and push that to main: the release's tag has to be the same number, or nothing is built. Then go to the repository on GitHub → **Releases → Draft a new release**, type a version like `v1.0.1` as the tag, and click **Publish release**. After about 10 minutes the installers appear on that release.
 
 To sign the Windows and Mac versions for in-app sound, create a free account at https://castlabs.com/evs (Widevine "EVS" signing), then in the repository on GitHub go to **Settings → Secrets and variables → Actions** and add two secrets: `EVS_ACCOUNT_NAME` and `EVS_PASSWD`. New releases are then signed automatically.
 
@@ -122,9 +124,9 @@ npm start
 - **Where the sound comes from:** under **Style → Play sound on**, choose **This app** (plays in Chrome) or **Spotify app** (remote-controls the Spotify desktop app, which needs to be open).
 - **Playlists made by others:** Spotify lets apps list the songs of playlists made by people. Some of its own (its mixes, for example) can only be played, not listed.
 - **Up next:** Spotify lets apps add songs to the queue but not remove or reorder them. A song you take out here is hidden and skipped the moment its turn comes, so you may hear a split second of it, and Spotify's own app still lists it. This only works while the player is open. To reorder songs, use Spotify's own app.
-- **Lyrics** come from [LRCLIB](https://lrclib.net), a free database. Some songs won't have any. For about 6 songs in 10 it also knows when every single word is sung, and the words then come in exactly on time; for the rest the app spreads them over the line, a bit on the early side. If a song's words come too early or too late, point at the lyrics, click the little tag that shows above them and press **Earlier** or **Later** (it's remembered for that song). If all songs are early, which happens with wireless headphones, set **Style → Lyrics delay**.
+- **Lyrics** come from [LRCLIB](https://lrclib.net), a free database. Some songs won't have any. For about 6 songs in 10 it also knows when every single word is sung, and the words then come in one by one, exactly on time; for the rest a line comes in as a whole when it starts, the way Spotify shows lyrics. Anybody can send lyrics to LRCLIB, so when several people sent in the same song the app goes by the timing most of them agree on. If a song's words still come too early or too late, point at the lyrics, click the little tag that shows above them and press **Earlier** or **Later**. If all songs are early, which happens with wireless headphones, set **Style → Lyrics delay**. Every timing setting is back at zero the next time you open the app. The lyrics of the last 300 songs you heard are kept on your computer, so they are there at once when you play one again (and looked up again after a week, for the time after that).
 - **Lyrics match each song's vibe** (hype, party, chill, sad, love, dark or dreamy): font, colours and how the words come in. Spotify no longer shares a song's mood or tempo with new apps, so the app guesses from how fast the words come, what they say, the album cover's colours and the artist's genres (from Spotify, or [MusicBrainz](https://musicbrainz.org) when Spotify has none). If a guess is wrong, point at the lyrics, click the little tag that shows above them and pick another look; it's remembered for that song. Turn it off under **Style**.
-- **Music videos** are found on YouTube automatically, once per song (results are remembered). If a video is out of sync, change **Video timing** under **Style**. Putting lyrics over a YouTube video goes against YouTube's embed rules, so keep this app for yourself and don't publish it.
+- **Music videos** are found on YouTube automatically, once per song (results are remembered). If a video is out of sync, change **Video timing** under **Style** (also back at zero the next time). Putting lyrics over a YouTube video goes against YouTube's embed rules, so keep this app for yourself and don't publish it.
 - The free YouTube key allows about 100 new song look-ups a day.
 
 ## For developers: checking changes without a Spotify account

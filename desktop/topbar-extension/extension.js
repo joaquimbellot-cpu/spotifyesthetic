@@ -102,6 +102,8 @@ class TopbarPlayer extends PanelMenu.Button {
     this._stateAt = Date.now()
     this._timers = new Set()
     this._searchSeq = 0
+    this._sent = '' // the text of the search on its way
+    this._entered = '' // Enter was pressed for this text before its results came
 
     // In the bar: a note and the song name.
     const bar = new St.BoxLayout({ style_class: 'panel-status-menu-box ap-bar' })
@@ -254,13 +256,19 @@ class TopbarPlayer extends PanelMenu.Button {
   }
 
   // ----- state -----
+  // One state request at a time: an app that stops answering would otherwise
+  // leave them piling up inside GNOME. One asked for meanwhile runs afterwards.
   async _refresh() {
+    if (this._refreshing) { this._again = true; return }
+    this._refreshing = true
     let s
     try { s = await this._link.request('GET', '/topbar/state') } catch { s = { running: false } }
+    this._refreshing = false
     if (this._destroyed) return
     this._state = s
     this._stateAt = Date.now()
     this._render()
+    if (this._again) { this._again = false; this._refresh() }
   }
 
   _position() {
@@ -339,23 +347,30 @@ class TopbarPlayer extends PanelMenu.Button {
   // ----- search -----
   _onSearchChanged() {
     const q = this._entry.get_text().trim()
-    if (!q) { this._clear('search'); this._showResults([]); return }
+    if (q !== this._entered) this._entered = ''
+    // An emptied box must not be filled, or played from, by an earlier search.
+    if (!q) { this._clear('search'); this._searchSeq++; this._sent = ''; this._showResults([]); return }
     this._later('search', 300, () => this._search(q))
   }
 
   async _search(q) {
     const seq = ++this._searchSeq
+    this._sent = q
     let r
     try { r = await this._link.request('GET', `/topbar/search?q=${encodeURIComponent(q)}`) } catch { r = { ok: false, error: 'Could not reach Aesthetic Player.' } }
     if (this._destroyed || seq !== this._searchSeq) return
+    const wanted = this._entered === q && this._entry.get_text().trim() === q
+    this._sent = this._entered = ''
     if (r.ok === false) { this._error = r.error; this._showResults([]); this._render(); return }
     this._error = ''
     this._showResults(r.tracks || [], q)
+    if (wanted && this._found.length) this._play(this._found[0])
   }
 
   _showResults(tracks, q) {
     this._results.destroy_all_children()
     this._found = tracks
+    this._foundFor = q
     if (q && !tracks.length) this._results.add_child(label('No songs found.', 'ap-empty'))
     for (const t of tracks) {
       const row = new St.BoxLayout({ style_class: 'ap-result-box', x_expand: true })
@@ -373,8 +388,13 @@ class TopbarPlayer extends PanelMenu.Button {
     this._render()
   }
 
+  // Enter plays the first result for the text in the box, searching first if need be.
   _playFirst() {
-    if (this._found?.length) this._play(this._found[0])
+    const q = this._entry.get_text().trim()
+    if (!q) return
+    if (q === this._foundFor) { if (this._found.length) this._play(this._found[0]); return }
+    this._entered = q
+    if (q !== this._sent) { this._clear('search'); this._search(q) }
   }
 
   _play(t) {

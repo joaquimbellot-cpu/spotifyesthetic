@@ -29,14 +29,23 @@ export function Buttons({ p, modes, className = '' }) {
   )
 }
 
-export function Progress({ p }) {
-  useTick(250)
+// `hidden`: nobody can see the bar, so it isn't moved along. It catches up as soon as it shows again.
+export function Progress({ p, hidden }) {
+  useTick(hidden ? null : 250)
   const d = p.track?.duration || 1
   // While you drag, only the slider moves; the music jumps once, where you let go.
   const [drag, setDrag] = useState(null)
   const bar = useRef(null)
   const seek = useRef(null)
-  seek.current = (v) => { setDrag(null); if (p.track) p.seek((v / 1000) * d) }
+  // The song a press on the slider began in. If another one starts while you hold, the rest of that drag means nothing.
+  const held = useRef(null)
+  const stale = () => held.current !== null && held.current !== p.track?.uri
+  seek.current = (v) => {
+    const old = stale()
+    held.current = null
+    setDrag(null)
+    if (p.track && !old) p.seek((v / 1000) * d)
+  }
   useEffect(() => {
     const el = bar.current
     const done = () => seek.current(+el.value) // the browser's own "change": when the slider is let go
@@ -50,16 +59,18 @@ export function Progress({ p }) {
     <div className="prog">
       <span>{fmt(pos)}</span>
       <input ref={bar} type="range" min="0" max="1000" value={Math.round(pct * 10)} style={{ '--p': `${pct}%` }}
-        aria-label="Seek" onChange={(e) => setDrag(+e.target.value)} />
+        aria-label="Seek" onPointerDown={() => { held.current = p.track?.uri }} onKeyDown={() => { held.current = null }}
+        onChange={(e) => { if (!stale()) setDrag(+e.target.value) }} />
       <span>{fmt(d)}</span>
     </div>
   )
 }
 
+// Scaled, not sized: a new width would lay the page out again on every tick.
 export function Line({ p }) {
   useTick(500)
   const pct = p.track ? (p.positionNow() / p.track.duration) * 100 : 0
-  return <div className="fline"><i style={{ width: `${pct}%` }} /></div>
+  return <div className="fline"><i style={{ transform: `scaleX(${pct / 100})` }} /></div>
 }
 
 // Shows while the in-app player is connecting to Spotify, with a way to retry.

@@ -9,6 +9,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const W = 360
+const IDLE_MS = 5 * 60 * 1000
 let tray = null
 let popup = null
 let height = 300
@@ -16,6 +17,10 @@ let hoverTimer = null
 let hiddenAt = 0
 let busy = false // typing a search, or just picked a song
 let leaveTimer = null
+let warmTimer = null
+let idleTimer = null
+let wanted = '' // to be shown as soon as its page has drawn: asked for by a 'hover' or a 'click'
+let quitting = false
 
 function position() {
   const b = tray.getBounds()
@@ -35,8 +40,47 @@ function position() {
 
 const inside = (p, r) => r && p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height
 
-function open() {
-  if (!popup || popup.isVisible()) return
+// The popup is a process of its own: it is only made once it is wanted, and let
+// go after a while closed.
+function make() {
+  if (popup || quitting) return
+  height = 300
+  busy = false
+  const p = popup = new BrowserWindow({
+    width: W, height, show: false, frame: false, resizable: false, movable: false,
+    minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true,
+    alwaysOnTop: true, transparent: true, backgroundColor: '#00000000', hasShadow: false,
+    title: 'Aesthetic Player mini player',
+    webPreferences: { preload: path.join(__dirname, 'tray-preload.cjs'), contextIsolation: true, sandbox: true },
+  })
+  p.loadFile(path.join(__dirname, 'tray-popup.html')).catch(() => {}) // (rejects if let go while loading)
+  p.on('blur', hide)
+  // Ctrl+W or Alt+F4 only puts it away: a closed window can't be shown again.
+  // Quitting must still be able to close it.
+  p.on('close', (e) => { if (!quitting) { e.preventDefault(); hide() } })
+  p.on('closed', () => { if (popup === p) { clearInterval(leaveTimer); popup = null } })
+  p.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  p.webContents.on('will-navigate', (e) => e.preventDefault())
+}
+function drop() {
+  clearInterval(leaveTimer)
+  clearTimeout(idleTimer)
+  wanted = ''
+  popup?.destroy()
+  popup = null
+}
+
+function open(by = 'click') {
+  if (!tray || popup?.isVisible()) return
+  make()
+  if (wanted !== 'click') wanted = by
+  if (popup?.drawn) reveal()
+}
+function reveal() {
+  if (!wanted || !popup) return
+  wanted = ''
+  clearTimeout(idleTimer)
+  popup.used = true
   position()
   popup.show()
   popup.focus()
@@ -52,10 +96,12 @@ function open() {
   }, 150)
 }
 function hide() {
+  wanted = ''
   clearInterval(leaveTimer)
   if (!popup?.isVisible()) return
   hiddenAt = Date.now()
   popup.hide()
+  idleTimer = setTimeout(drop, IDLE_MS)
 }
 function toggle() {
   // A click on the icon also takes focus away from the popup (which hides it);
@@ -78,25 +124,20 @@ function start({ hub, show, icon, window }) {
     { label: 'Quit', click: () => app.quit() },
   ]))
   tray.on('click', toggle)
+  const stopHover = () => { clearTimeout(warmTimer); clearTimeout(hoverTimer) }
   tray.on('mouse-enter', () => {
-    clearTimeout(hoverTimer)
-    hoverTimer = setTimeout(open, 250)
+    stopHover()
+    warmTimer = setTimeout(make, 100) // resting on the icon: load it while the delay runs
+    hoverTimer = setTimeout(() => open('hover'), 250)
   })
-  tray.on('mouse-leave', () => clearTimeout(hoverTimer))
+  tray.on('mouse-leave', () => {
+    stopHover()
+    if (popup && !popup.used && wanted !== 'click') drop() // the pointer was only passing
+  })
 
-  popup = new BrowserWindow({
-    width: W, height, show: false, frame: false, resizable: false, movable: false,
-    minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true,
-    alwaysOnTop: true, transparent: true, backgroundColor: '#00000000', hasShadow: false,
-    title: 'Aesthetic Player mini player',
-    webPreferences: { preload: path.join(__dirname, 'tray-preload.cjs'), contextIsolation: true, sandbox: true },
-  })
-  popup.loadFile(path.join(__dirname, 'tray-popup.html'))
-  popup.on('blur', hide)
+  app.once('before-quit', () => { quitting = true })
   // Closing the main window still quits the app.
-  window()?.once('closed', () => { clearInterval(leaveTimer); popup?.destroy(); popup = null; tray?.destroy(); tray = null })
-  popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  popup.webContents.on('will-navigate', (e) => e.preventDefault())
+  window()?.once('closed', () => { stopHover(); drop(); tray?.destroy(); tray = null })
 
   const fromPopup = (e) => e.sender === popup?.webContents
   ipcMain.handle('tray:get', (e) => (fromPopup(e) ? hub.snapshot() : null))
@@ -109,7 +150,10 @@ function start({ hub, show, icon, window }) {
   ipcMain.on('tray:height', (e, h) => {
     if (!fromPopup(e)) return
     height = Math.max(120, Math.min(Math.round(h), 640))
-    if (popup.isVisible()) position()
+    if (popup.isVisible()) return position()
+    // The first report says the state is drawn; a moment later it is painted too.
+    const p = popup
+    if (!p.drawn) setTimeout(() => { p.drawn = true; if (p === popup) reveal() }, 30)
   })
   ipcMain.on('tray:hide', (e) => { if (fromPopup(e)) hide() })
   ipcMain.on('tray:busy', (e, b) => { if (fromPopup(e)) busy = Boolean(b) })

@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
+import { loadCover } from './cover.js'
 
 export const fmt = (ms) => {
   const s = Math.max(0, Math.floor(ms / 1000))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-// Re-renders the calling component on every animation frame (or every `ms`).
+// Re-renders the calling component on every animation frame (or every `ms`; never for `null`).
 export function useTick(ms = 0) {
   const [, set] = useState(0)
   useEffect(() => {
+    if (ms === null) return
     let id
     if (ms) { id = setInterval(() => set((n) => n + 1), ms); return () => clearInterval(id) }
     const loop = () => { set((n) => n + 1); id = requestAnimationFrame(loop) }
@@ -17,14 +19,26 @@ export function useTick(ms = 0) {
   }, [ms])
 }
 
-export function useStored(key, initial) {
+// Remembered from one time to the next, except for the ones named in `anew`: these
+// are back at their initial value every time the app starts. Another tab may be
+// saving too, so only what changed here is written over what is stored. Those
+// named in `together` only make sense as a set: one changing writes them all.
+const NOTHING = []
+export function useStored(key, initial, anew = NOTHING, together = NOTHING) {
+  const without = (o) => { const x = { ...o }; for (const k of anew) delete x[k]; return x }
+  const read = () => { try { return JSON.parse(localStorage.getItem(key)) } catch { return null } }
   const [v, setV] = useState(() => {
-    try { const raw = localStorage.getItem(key); return raw ? { ...initial, ...JSON.parse(raw) } : initial } catch { return initial }
+    const kept = read()
+    return kept ? { ...initial, ...without(kept) } : initial
   })
-  const first = useRef(true)
+  const last = useRef(v) // as last loaded or saved here
   useEffect(() => {
-    if (first.current) { first.current = false; return }
-    try { localStorage.setItem(key, JSON.stringify(v)) } catch { /* ignore */ }
+    const old = last.current
+    if (v === old) return
+    last.current = v
+    const set = together.some((k) => v[k] !== old[k])
+    const mine = Object.entries(v).filter(([k, x]) => x !== old[k] || (set && together.includes(k)))
+    try { localStorage.setItem(key, JSON.stringify(without({ ...v, ...read(), ...Object.fromEntries(mine) }))) } catch { /* ignore */ }
   }, [key, v])
   return [v, setV]
 }
@@ -68,16 +82,25 @@ export function useWindowShown(after = 15000) {
   return shown
 }
 
+// Calls `back` (which must stay the same function) each time the window is shown
+// or gets the focus again. The desktop app tells; its page can't see this itself.
+export function useComeBack(back) {
+  useEffect(() => {
+    const desk = window.desktop?.onVisibility
+    if (desk) return desk((shown) => { if (shown) back() })
+    const look = () => { if (document.visibilityState === 'visible') back() }
+    window.addEventListener('focus', look)
+    document.addEventListener('visibilitychange', look)
+    return () => { window.removeEventListener('focus', look); document.removeEventListener('visibilitychange', look) }
+  }, [back])
+}
+
 // Average colour of an image, used to tint the glow and accents.
 export function useAccent(url, fallback = '#c6ff3a') {
   const [c, setC] = useState(fallback)
   useEffect(() => {
-    if (!url) return
-    let live = true // a slow cover must not colour the song after it
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => {
-      if (!live) return
+    // Stopped on a new song, so a slow cover can't colour the song after it.
+    return loadCover(url, (img) => {
       try {
         const cv = document.createElement('canvas')
         cv.width = cv.height = 24
@@ -94,11 +117,9 @@ export function useAccent(url, fallback = '#c6ff3a') {
         if (best) {
           const k = 255 / Math.max(...best) * 0.95
           setC(`rgb(${best.map((x) => Math.round(Math.min(255, x * k))).join(',')})`)
-        }
+        } else setC(fallback) // a cover with no colour that is bright enough
       } catch { setC(fallback) }
-    }
-    img.src = url
-    return () => { live = false }
+    }, () => setC(fallback)) // no cover, or one that didn't load: the old song's colour must not stay
   }, [url, fallback])
   return c
 }
@@ -129,6 +150,10 @@ export function useLoad(load) {
     return () => { live = false; clearTimeout(timer); window.removeEventListener('online', online) }
   }, [])
 }
+
+// Is this playlist what plays now, or what you just chose to play? Up next needs
+// all of its songs then, also when its list is no longer on the screen.
+export const playsFrom = (p, uri) => Boolean(uri) && (p.context === uri || p.chosen?.context === uri)
 
 // Spotify takes a limited list of songs at a time: the ones around `uri`.
 export function songsAround(songs, uri) {

@@ -27,9 +27,10 @@ const DIST = path.join(__dirname, '..', 'dist')
 // 5173 matches the Redirect URI already saved in the Spotify dashboard
 // (http://127.0.0.1:5173/callback). If it's busy (on Windows, Hyper-V/WSL often
 // reserve ports around it), any port works too, because Spotify accepts any
-// loopback port for PKCE logins. We try a few fixed ports first and remember the
-// one that worked, because the app's saved login and settings belong to the
-// address (port included): a new random port each launch would log people out.
+// loopback port for PKCE logins. The app's saved login and settings belong to the
+// address (port included), so the first port that ever worked is remembered for
+// good: one launch while another program holds it must not move the app for ever
+// (that looks like being logged out). The port used instead is remembered too.
 const PREFERRED_PORTS = [5173, 27173, 37173, 15173, 45173]
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
@@ -47,7 +48,10 @@ const DONE_PAGE = `<!doctype html><meta charset="utf-8"><title>Aesthetic Player<
 <div><h1 style="font-weight:600">You're connected</h1><p>You can close this tab and go back to Aesthetic Player.</p></div>`
 
 function serve(req, res) {
-  const url = new URL(req.url, origin)
+  // Anything on the computer can send a request here, and whatever this throws
+  // stops the whole app behind an error box. ("//" is no address to new URL.)
+  let url
+  try { url = new URL(req.url, origin) } catch { res.writeHead(400); res.end(); return }
   if (topbar.handle(req, res, url)) return // the top-bar mini player (topbar.cjs)
   // The browser comes back here after the Spotify login: hand the answer to the app window.
   if (url.pathname === '/callback' && loginPending) {
@@ -64,7 +68,8 @@ function serve(req, res) {
   }
   let file
   try { file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname))) } catch { file = '' }
-  if (file !== DIST && !file.startsWith(DIST + path.sep)) { res.writeHead(403); res.end(); return }
+  // (fs.stat throws at once on a zero byte, "%00" in an address.)
+  if (file.includes('\0') || (file !== DIST && !file.startsWith(DIST + path.sep))) { res.writeHead(403); res.end(); return }
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) file = path.join(DIST, 'index.html') // single-page app: unknown paths get the app
     fs.readFile(file, (err2, data) => {
@@ -89,13 +94,16 @@ async function startServer() {
     server.once('listening', ok)
     server.listen(port, '127.0.0.1')
   })
-  let last = 0
-  try { last = JSON.parse(fs.readFileSync(portFile(), 'utf8')).port | 0 } catch { /* first launch */ }
-  const tries = [...new Set([last, ...PREFERRED_PORTS].filter(Boolean)), 0]
+  let saved
+  try { saved = JSON.parse(fs.readFileSync(portFile(), 'utf8')) } catch { /* first launch */ }
+  const home = saved?.port | 0, fallback = saved?.fallback | 0
+  const tries = [...new Set([home, fallback, ...PREFERRED_PORTS].filter(Boolean)), 0]
   for (const port of tries) {
     try {
       const got = await listen(port)
-      if (got !== last) { try { fs.writeFileSync(portFile(), JSON.stringify({ port: got })) } catch { /* ignore */ } }
+      if (got !== home && got !== fallback) {
+        try { fs.writeFileSync(portFile(), JSON.stringify(home ? { port: home, fallback: got } : { port: got })) } catch { /* ignore */ }
+      }
       return got
     } catch (e) {
       console.warn(`Port ${port} unavailable (${e.code || e.message}), trying another`)
@@ -202,7 +210,10 @@ function createWindow() {
   let crashes = []
   win.webContents.on('render-process-gone', (_e, d) => {
     console.error('Player page stopped:', d.reason)
-    if (d.reason === 'clean-exit' || !origin) return
+    if (d.reason === 'clean-exit') return
+    // The page is not playing any more, whether it is loaded again or not.
+    topbar.reset()
+    if (!origin) return
     crashes = crashes.filter((t) => Date.now() - t < 60000).concat(Date.now())
     if (crashes.length <= 3) setTimeout(() => { if (win && !win.isDestroyed()) win.loadURL(origin) }, 800)
   })

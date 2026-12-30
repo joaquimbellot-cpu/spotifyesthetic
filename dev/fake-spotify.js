@@ -10,11 +10,12 @@
   const img = (i) => [640, 300, 64].map((s) => ({ url: `https://i.scdn.co/image/${i}-${s}`, width: s, height: s }))
   const track = (i) => ({
     uri: `spotify:track:t${i}`, id: `t${i}`, type: 'track', duration_ms: SONG_MS,
-    name: i < NAMES.length ? NAMES[i] : `${NAMES[i % NAMES.length]} ${Math.floor(i / NAMES.length) + 1}`,
+    name: opt.names?.[i] ?? (i < NAMES.length ? NAMES[i] : `${NAMES[i % NAMES.length]} ${Math.floor(i / NAMES.length) + 1}`),
     artists: [{ id: `a${i % 5}`, uri: `spotify:artist:a${i % 5}`, name: ARTISTS[i % 5] }],
-    album: { id: `al${i % 40}`, name: `${NAMES[(i * 5) % 12]} LP`, uri: `spotify:album:al${i % 40}`, images: img(i % 40), artists: [{ name: ARTISTS[i % 5] }] },
+    album: { id: `al${i % 40}`, name: `${NAMES[(i * 5) % 12]} LP`, uri: `spotify:album:al${i % 40}`, images: opt.coverless?.includes(i) ? [] : img(i % 40), artists: [{ name: ARTISTS[i % 5] }] },
     // Spotify sends the list of countries with every song (~185 of them).
     available_markets: Array.from({ length: 185 }, (_, k) => String.fromCharCode(65 + (k % 26)) + String.fromCharCode(65 + (k >> 3))),
+    ...opt.tracks?.[i], // a check can give a song another name or artist
   })
   const PLAYLISTS = (opt.playlists || [12, 60, 500, 30, 0, 25, 40, 18]).map((n, i) => ({
     id: `p${i}`, uri: `spotify:playlist:p${i}`, type: 'playlist', snapshot_id: `s${i}`, images: img(i + 20),
@@ -42,16 +43,27 @@
   const BEHIND = opt.behind ?? 180
   let seen = { pos: 0, at: Date.now() }
   const sdkPosition = () => (st.paused ? st.pos : seen.pos + (Date.now() - seen.at))
-  if (opt.progress !== false) setInterval(() => { if (!st.paused && !st.stuck && st.uris.length && st.active && !st.remote) players.forEach((p) => p.fire('progress', { position: position() })) }, 250)
+  // With `opt.load` (ms) a new song first has to load. Its state is there already
+  // then, and says it is playing and counts on.
+  let loads = 0
+  const begin = () => {
+    st.loading = false; st.stuck = 0
+    if (!opt.load || st.paused) return emit()
+    const n = ++loads
+    st.loading = true; st.stuck = st.at
+    emit()
+    setTimeout(() => { if (n !== loads || !st.loading) return; st.loading = false; if (!st.paused) st.at = Date.now(); st.stuck = 0; emit() }, opt.load)
+  }
+  if (opt.progress !== false) setInterval(() => { if (!st.paused && !st.stuck && st.uris.length && st.active && !st.remote) players.forEach((p) => p.fire('progress', { position: position() })) }, 266)
   const urisOf = (ctx) => {
     const [, kind, id] = ctx.split(':')
     if (kind === 'playlist') { const p = PLAYLISTS.find((x) => x.id === id); return Array.from({ length: p?.n || 0 }, (_, k) => `spotify:track:t${p.first + k}`) }
-    if (kind === 'album') return Array.from({ length: 10 }, (_, k) => `spotify:track:t${+id.slice(2) + k * 40}`)
+    if (kind === 'album') return Array.from({ length: opt.longAlbums ? 80 : 10 }, (_, k) => `spotify:track:t${+id.slice(2) + k * 40}`)
     return Array.from({ length: 10 }, (_, k) => `spotify:track:t${k * 5}`)
   }
   // The song playing: an added one (st.now) or the one st.i points at in the playlist or album.
   const cur = () => st.now || st.uris[st.i]
-  const start = (uris, i, ctx) => { st.now = null; st.uris = uris; st.i = Math.max(0, i); st.context = ctx; st.paused = false; setPos(0); emit() }
+  const start = (uris, i, ctx) => { st.now = null; st.uris = uris; st.i = Math.max(0, i); st.context = ctx; st.paused = false; setPos(0); begin() }
   const skip = (d, auto) => {
     if (d > 0 && st.queue.length && !(auto && st.repeat === 2)) st.now = st.queue.shift()
     else if (d < 0 && st.now) st.now = null
@@ -59,7 +71,7 @@
       st.now = null
       if (st.i + d >= st.uris.length) { if (st.repeat === 1) st.i = 0; else { st.i = 0; st.paused = true } } else st.i = Math.max(0, st.i + d)
     }
-    setPos(0); emit()
+    setPos(0); begin()
   }
   setInterval(() => { if (!st.paused && st.uris.length && position() >= SONG_MS) skip(1, true) }, 100)
 
@@ -104,9 +116,9 @@
     if (p === '/me/player/queue' && method === 'GET') return json({ currently_playing: st.uris.length ? trackOf(cur()) : null, queue: (opt.queueLoops === false ? upcoming().slice(0, 20) : reported()).map(trackOf) })
     if (p === '/me/player' && method === 'GET') {
       if (!st.uris.length) return json(null, 204)
-      return json({ is_playing: !st.paused, progress_ms: position(), item: trackOf(cur()), shuffle_state: st.shuffle, repeat_state: ['off', 'context', 'track'][st.repeat], context: st.context ? { uri: st.context } : null, device: st.remote ? { ...st.remote, is_active: true, volume_percent: st.volume } : { id: DEV, name: 'Aesthetic Player', type: 'Computer', is_active: true, volume_percent: st.volume } })
+      return json({ timestamp: Math.round(st.at), is_playing: !st.paused, progress_ms: position(), item: trackOf(cur()), shuffle_state: st.shuffle, repeat_state: ['off', 'context', 'track'][st.repeat], context: st.context ? { uri: st.context } : null, device: st.remote ? { ...st.remote, is_active: true, volume_percent: st.volume } : { id: DEV, name: 'Aesthetic Player', type: 'Computer', is_active: true, volume_percent: st.volume } })
     }
-    if (p === '/me/player' && method === 'PUT') { st.active = true; if (body?.device_ids?.[0] === DEV) st.remote = null; if (body?.play) { st.paused = false; st.at = Date.now() } emit(); return json(null, 204) }
+    if (p === '/me/player' && method === 'PUT') { st.active = true; if (body?.device_ids?.[0] === DEV) st.remote = null; if (body?.play && st.paused) { st.paused = false; st.at = Date.now() } emit(); return json(null, 204) }
     if (p.startsWith('/me/player/')) {
       const cmd = p.slice(11)
       if (!st.listed && !st.remote) return noDevice()
@@ -180,7 +192,7 @@
     fire(ev, d) { (this.l[ev] || []).forEach((f) => f(d)) }
     state() {
       if (!st.uris.length || !st.active || st.remote) return null
-      return { paused: st.paused, loading: false, position: sdkPosition(), duration: SONG_MS, shuffle: st.shuffle, repeat_mode: st.repeat, context: { uri: st.context },
+      return { paused: st.paused, loading: Boolean(st.loading), position: sdkPosition(), duration: SONG_MS, shuffle: st.shuffle, repeat_mode: st.repeat, context: { uri: st.context },
         track_window: { current_track: trackOf(cur()), next_tracks: upcoming().slice(0, 2).map(trackOf), previous_tracks: st.i ? [trackOf(st.uris[st.i - 1])] : [] } }
     }
     async connect() {
@@ -202,7 +214,7 @@
     async setVolume(v) { window.fake.sdk.push('volume'); st.volume = Math.round(v * 100) }
     async getVolume() { return st.volume / 100 }
   }
-  window.fake = { st, calls, sdk: [], Player, track, position, sdkPosition, hang, setPos, skip, emit, cur, upcoming, playlists: PLAYLISTS, offline: Boolean(opt.offline), start }
+  window.fake = { st, calls, sdk: [], Player, fire: (ev, d) => players.forEach((p) => p.fire(ev, d)), track, position, sdkPosition, hang, setPos, skip, emit, cur, upcoming, playlists: PLAYLISTS, offline: Boolean(opt.offline), start }
   if (opt.playing !== false) { const c = opt.context || 'spotify:playlist:p0'; st.uris = urisOf(c); st.context = c; st.i = opt.index || 0; st.paused = Boolean(opt.paused); setPos(opt.position || 0); seen = { pos: Math.max(0, st.pos - (st.paused ? 0 : BEHIND)), at: Date.now() } }
 
   if (opt.loggedIn !== false && !localStorage.getItem('sp-token')) localStorage.setItem('sp-token', JSON.stringify({ access_token: 'fake', refresh_token: 'r', expires_at: Date.now() + 3600e3 }))

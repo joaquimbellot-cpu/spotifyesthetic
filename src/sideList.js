@@ -90,8 +90,9 @@ export function useShrink(ref, { on, hold, wait }) {
 }
 
 // Everything that depends on where the songs are. `songs` changes with every
-// change to the list, `shows` when it's another list (another playlist or tab).
-export function useFloat(ref, { on, small, leaving, current, songs, shows }) {
+// change to the list, `rows` as more of it is put on the screen, `shows` when
+// it's another list (another playlist or tab).
+export function useFloat(ref, { on, small, leaving, current, songs, rows, shows }) {
   const was = useRef({})
   useLayoutEffect(() => {
     const list = listOf(ref.current)
@@ -99,7 +100,7 @@ export function useFloat(ref, { on, small, leaving, current, songs, shows }) {
     const before = was.current
     was.current = { small, current, songs, shows }
     const same = before.current === current && before.songs === songs
-    const all = songsOf(list)
+    let all = songsOf(list)
     const next = list.classList.contains('upn') // Up next: the song that comes first counts, not the one playing
     const playing = next ? null : playingIn(list)
     const top = (x) => x.offsetTop - list.offsetTop
@@ -118,6 +119,8 @@ export function useFloat(ref, { on, small, leaving, current, songs, shows }) {
       else return
       list.scrollTo({ top: to, behavior: smooth && Math.abs(to - list.scrollTop) < h * 2 && !still() ? 'smooth' : 'instant' })
     }
+    // Another list without the playing song starts at its top.
+    if (before.shows !== shows && !mid) list.scrollTop = 0
     if (small || !same) show(on && before.shows === shows)
 
     // Which songs stay when the list is small: that one and a few around it,
@@ -140,6 +143,7 @@ export function useFloat(ref, { on, small, leaving, current, songs, shows }) {
       const old = h
       h = list.clientHeight
       if (h === old || !h || (old && !small)) return
+      all = songsOf(list) // (more of them may be there by now)
       show(false); mark()
     })
     ro.observe(list)
@@ -151,16 +155,38 @@ export function useFloat(ref, { on, small, leaving, current, songs, shows }) {
   useEffect(() => {
     const list = on && listOf(ref.current)
     if (!list) return
-const io = new IntersectionObserver((es) => {
+    const all = songsOf(list)
+    // Only the songs on the screen and a few around it are watched: the browser
+    // checks every watched one on every frame.
+    let watched = new Set(all.filter((x) => x.hasAttribute('data-near')))
+    const io = new IntersectionObserver((es) => {
       for (const e of es) {
+        if (!watched.has(e.target)) continue // (news from before it was let go)
         e.target.toggleAttribute('data-near', e.isIntersecting)
         // (nothing changes in between, or the drifting would make a song at the edge flicker)
         if (e.intersectionRatio < 0.82 || e.intersectionRatio > 0.98) e.target.toggleAttribute('data-edge', e.isIntersecting && e.intersectionRatio < 0.82)
       }
     }, { root: list, threshold: [0, 0.82, 0.99] })
-    for (const x of songsOf(list)) io.observe(x)
-    return () => io.disconnect()
-  }, [on, songs])
+    // The first song that ends below y, found in a few steps however long the list is.
+    const below = (y) => {
+      let a = 0, b = all.length
+      while (a < b) { const m = (a + b) >> 1; if (all[m].offsetTop - list.offsetTop + all[m].offsetHeight > y) b = m; else a = m + 1 }
+      return a
+    }
+    const look = () => {
+      const h = list.clientHeight
+      if (!h) return // nothing has a place now (a minimized window)
+      const now = new Set(all.slice(Math.max(0, below(list.scrollTop) - 4), below(list.scrollTop + h) + 5))
+      for (const x of watched) if (!now.has(x)) { io.unobserve(x); x.removeAttribute('data-near'); x.removeAttribute('data-edge') }
+      watched = now
+      for (const x of now) io.observe(x) // (does nothing for one it has already)
+    }
+    look()
+    list.addEventListener('scroll', look, { passive: true })
+    const ro = new ResizeObserver(look)
+    ro.observe(list)
+    return () => { list.removeEventListener('scroll', look); ro.disconnect(); io.disconnect() }
+  }, [on, songs, rows])
 
   // They float in one after the other, and out again when you hide the list.
   useLayoutEffect(() => {

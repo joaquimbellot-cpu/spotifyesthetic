@@ -72,7 +72,7 @@
 .ls-wall .roll{position:absolute;top:50%;left:0;right:0;transition:transform .6s cubic-bezier(.25,.9,.3,1);font-family:var(--font,Manrope),sans-serif;font-weight:var(--fw,800);font-style:var(--fst,normal);font-size:calc(var(--u) * 5.2);letter-spacing:-.03em;line-height:1.14;text-transform:var(--case,none)}
 .ls-wall .lr{position:relative;overflow-wrap:anywhere;padding:.24em 0;opacity:.24;transform:scale(.94);transform-origin:0 50%;transition:opacity .4s,transform .5s cubic-bezier(.25,.9,.3,1);text-wrap:balance}
 .ls-wall .lr[dir=rtl]{transform-origin:100% 50%}
-.ls-wall .lr.now{opacity:1;transform:none}
+.ls-wall .lr.now{opacity:1;transform:none;will-change:opacity}
 .ls-wall .lr.past{opacity:.13}
 .ls-wall .lr[class*=next]:hover,.ls-wall .lr.past:hover{opacity:.6}
 .ls-wall .wd{display:inline;opacity:1;color:color-mix(in srgb,var(--t) 34%,transparent);transition:color .16s}
@@ -83,6 +83,11 @@
 /* Messages */
 .ls-chat{--own:Manrope;--ownw:700}
 .ls-chat .frame{inset:0;display:block;overflow:hidden;-webkit-mask-image:linear-gradient(transparent 5%,#000 38%);mask-image:linear-gradient(transparent 5%,#000 38%)}
+/* Over the flat black, that colour laid on top looks the same as the mask and is
+   much less work each frame. It waits out a background still fading to black. */
+.ls-chat.on-black .frame:not(.intro){animation:lsBare 0s .9s forwards}
+.ls-chat.on-black .frame:not(.intro)::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(var(--b) 5%,transparent 38%);animation:lsIn 0s .9s both}
+@keyframes lsBare{to{-webkit-mask-image:none;mask-image:none}}
 .ls-chat .thread{position:absolute;left:calc(50cqw - min(43cqw,58cqh));right:calc(50cqw - min(43cqw,58cqh));max-width:none;bottom:17cqh;display:flex;flex-direction:column;gap:calc(var(--u) * .45)}
 .ls-chat .bub{position:relative;max-width:84%;width:fit-content;padding:.46em .9em .5em;border-radius:1.2em;font-family:var(--font,Manrope),sans-serif;font-weight:var(--fw,600);font-style:var(--fst,normal);font-size:calc(var(--u) * 2.9);line-height:1.26;letter-spacing:-.01em;text-transform:var(--case,none);animation:lsBub .55s cubic-bezier(.2,.7,.2,1) both;overflow-wrap:anywhere}
 .ls-chat .you{align-self:flex-start;background:color-mix(in srgb,var(--t) 13%,var(--b));color:var(--t)}
@@ -206,14 +211,18 @@
 /* Tunnel */
 .ls-deep{--own:"Big Shoulders Display";--ownw:700}
 .ls-deep .frame:has(.wd){display:block;perspective:calc(var(--u) * 60);inset:0}
-.ls-deep .grp{position:absolute;left:50%;top:50%;max-width:none;white-space:nowrap;font-family:var(--font,"Big Shoulders Display"),Impact,sans-serif;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,uppercase);line-height:1;font-size:min(calc(var(--u) * 11),calc(80cqw / var(--n) / var(--wide,.5)));transition:transform .7s cubic-bezier(.12,.7,.2,1),opacity .3s ease-out}
-/* will-change: drawn once at its own size, not at the size it comes in from (that took 70 MB) */
-.ls-deep .wd,.ls-deep .hit em{will-change:transform}
+.ls-deep .grp{position:absolute;left:50%;top:50%;max-width:none;white-space:nowrap;font-family:var(--font,"Big Shoulders Display"),Impact,sans-serif;font-weight:var(--fw,700);font-style:var(--fst,normal);text-transform:var(--case,uppercase);line-height:1;text-align:center;font-size:min(calc(var(--u) * var(--top,11)),calc(80cqw / var(--n) / var(--wide,.5)));transition:transform .7s cubic-bezier(.12,.7,.2,1),opacity .3s ease-out}
+/* will-change: drawn once at its own size, not at the size it comes in from (that took 70 MB).
+   Words that have sunk go back to being one picture: separate ones cost an extra pass in every frame */
+.ls-deep .grp,.ls-deep .grp:last-child .wd,.ls-deep .hit .wd,.ls-deep .hit em{will-change:transform}
 /* the words that are next are there already, faintly: one picture for all of them */
-.ls-deep .wd{opacity:.17;animation:lsIn .3s ease-out both}
-.ls-deep .wd.on{animation:lsFly .32s cubic-bezier(.2,.7,.25,1) both}
+.ls-deep .wd{opacity:.17;animation:lsIn .3s ease-out backwards}
+.ls-deep .wd.on{animation:lsFly .32s cubic-bezier(.2,.7,.25,1) backwards}
 .ls-deep.quiet .grp{opacity:0!important}
 @keyframes lsFly{from{opacity:.17;transform:scale(1.1)}}
+/* a line that comes in as a whole: a few rows, its strong words in colour */
+.ls-deep .lr{display:block}
+.ls-deep .wd.k{color:var(--k)}.ls-deep .wd.v{color:var(--v)}
 /* h1 a strong word, h2 the last one of a verse */
 .ls-deep .hit{--h:var(--k);color:var(--h);font-size:min(calc(var(--u) * var(--big)),calc(84cqw / var(--n) / var(--wide,.5)))}
 .ls-deep .h1{--big:18}.ls-deep .h2{--big:25}
@@ -230,6 +239,8 @@
 
 @media(prefers-reduced-motion:reduce){
   .ls *,.ls *::before,.ls *::after{animation:none!important;transition:none!important}
+  /* (that stops the swap on black too; the background does not fade here, so no wait) */
+  .ls-chat.on-black .frame:not(.intro){-webkit-mask-image:none;mask-image:none}
   .ls-sing .wd.on::after{clip-path:none}
   .ls-neon .wd.on::after,.ls-type .wd.on i{opacity:1}
   .ls .line.out,.ls .sky.out{display:none}

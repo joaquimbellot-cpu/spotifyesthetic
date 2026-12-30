@@ -1,7 +1,7 @@
 // Finds the places where a singer sets two opposite words against each other,
 // for Tunnel: "it felt so wrong and then so right", "you're hot, then you're cold".
 import { PAIRS } from './opposites.words.js'
-import { FILLER, SHORT, asides, isSmall, plain } from './strong.js'
+import { SHORT, asides, isFiller, isSmall, moments, plain } from './strong.js'
 
 const set = (s) => new Set(s.split(' '))
 // Words that join two opposites, and little ones that can stand between them.
@@ -78,7 +78,7 @@ const EMPTY = /^(?:(?:no|any)thing?|ok|okay|sure|right|maybe|please|sorry|babe|b
 const IS = set('is was are were be been am im its youre hes shes were theyre thats this es soy eres son somos era est suis sommes sont cest etait e sou sao sei sono siamo ist bin bist sind war')
 const WHEN = set('now tonight today anymore again yet here there like this that')
 function said(all, lang) {
-  const out = [], big = (w) => w && !isSmall(w.text) && !NOT.has(w.b) && !JUST.has(w.b) && !EMPTY.test(w.b) && !FILLER.test(w.b) && w.b.length > 2
+  const out = [], big = (w) => w && !isSmall(w.text) && !NOT.has(w.b) && !JUST.has(w.b) && !EMPTY.test(w.b) && !isFiller(w.b) && w.b.length > 2
   const ends = (w) => w.last || /[,.;!?)]$/.test(w.text)
   const skip = (n) => (all[n] && SMALLER.has(all[n].b) ? n + 1 : n)
   all.forEach((w, n) => {
@@ -106,10 +106,11 @@ const NEXT = 400 // and a moment to breathe before two others
 
 function candidates(song, lang = 'en') {
   let line = -1
+  const at = moments(song)
   const all = song.flatMap((l, i) => {
     if (!l.rest) line++
     // What somebody sings in the background doesn't count, unless it's the whole line.
-    const behind = asides(l.words), heard = l.words.map((w, k) => ({ i, k, line, t: w.t, text: w.text, b: plain(w.text), look: entry(w.text, lang) })).filter((w) => !behind[w.k] || behind.every(Boolean))
+    const behind = asides(l.words), heard = l.words.map((w, k) => ({ i, k, line, t: at[i][k], text: w.text, b: plain(w.text), look: entry(w.text, lang) })).filter((w) => !behind[w.k] || behind.every(Boolean))
     if (heard.length) heard.at(-1).last = true
     return heard
   })

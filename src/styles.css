@@ -12,7 +12,6 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .link{min-height:0;min-width:0;padding:0;color:var(--clock);text-decoration:underline}
 
 /* backgrounds */
-.bg{position:fixed;left:50%;top:50%;width:64px;height:40px;margin:-20px 0 0 -32px;transform:scale(46)}
 .cbg{position:fixed;inset:0;width:100%;height:100%}
 .ytbg{position:fixed;inset:0;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .45s ease}
 .ytbg.on{opacity:1}
@@ -23,6 +22,13 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .glow.many{opacity:.4} /* more colours than one at the edge: let them through */
 .glow.calm{opacity:.42} /* the background has the colour already */
 .glow.calm.many{opacity:.26}
+/* the ring of light: a thin bright line right at the edge that falls softly into the
+   screen, above everything but the windows that open. It stands still, so only
+   laying it over what moves costs something: without a graphics card 3% of one processor core.
+   (Four strips instead of one layer are cheaper, but at 110 or 125% they leave seams.) */
+.ringlight{--line:#fff3dc;--fall:#ffd9a3;position:fixed;inset:0;z-index:5;pointer-events:none;box-shadow:inset 0 0 3px 2px var(--line),inset 0 0 12px 2px color-mix(in srgb,var(--fall) 75%,transparent),inset 0 0 46px 2px color-mix(in srgb,var(--fall) 38%,transparent);animation:ringon 1.2s ease-out}
+.ringlight.song{border-radius:0;--line:color-mix(in srgb,var(--acc) 45%,#fff);--fall:var(--acc)}
+@keyframes ringon{from{opacity:0}}
 
 /* aesthetic layout */
 #aes{--dim:#c8cedc;--soft:.45;position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:16px;padding:18px max(3vw,16px) 26px}
@@ -184,12 +190,15 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 #aes .row.on span{color:#474d5b}
 #aes .row.on+.add{color:#0a0c11}
 #aes .row.on+.add:not(.on):hover{background:rgba(0,0,0,.1)}
-#aes .add{right:8px}
+/* (the + takes clicks only once the song has grown: until then it lies over the cover you're clicking) */
+#aes .add{right:8px;transition:opacity .15s,pointer-events 0s .3s allow-discrete}
 /* the movement: each at its own pace; they hold still while you're choosing */
 #aes [data-near]{animation:drift var(--pace,8s) ease-in-out infinite;--dx:1.5px;--dy:-3.5px}
 #aes [data-near]:nth-child(3n+1){--pace:9.5s;--dx:-2px;--dy:3px}
 #aes [data-near]:nth-child(3n+2){--pace:7s;--dx:1px;--dy:3.5px}
 #aes .busy [data-near],#aes .leaving [data-near]{animation:none}
+/* behind the Library's dark sheet these few pixels can't be seen, so they wait */
+body.libopen #aes [data-near],body.libopen .curwrap{animation-play-state:paused}
 @keyframes drift{25%{translate:var(--dx) var(--dy)}75%{translate:calc(var(--dx)*-1) calc(var(--dy)*-1)}}
 #aes .queue{interpolate-size:allow-keywords} /* so the width can glide between the song's name and a circle */
 #aes [data-near],#aes [data-near] .row{--ease:cubic-bezier(.22,1,.36,1);transition:width .5s var(--ease),padding .5s var(--ease),scale .5s var(--ease),transform .5s var(--ease),opacity .35s,box-shadow .25s}
@@ -199,6 +208,8 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
    the one you point at is still under the mouse when the list has grown. */
 #aes .small{pointer-events:none}
 #aes .small::before{content:"";position:absolute;inset:0 auto 0 calc(-1*var(--edge-l));width:calc(var(--edge-l) + 72px);pointer-events:auto} /* reaching for the edge of the screen is enough */
+/* that strip stays while you're there: if it went away under the mouse, nobody would say that the mouse left */
+#aes .busy:not(.small)::before{content:"";position:absolute;z-index:-1;inset:0 auto 0 calc(-1*var(--edge-l));width:var(--edge-l);pointer-events:auto}
 #aes .small .qhead,#aes .small .plbar{opacity:0;translate:-14px 0}
 #aes .small .row,#aes .small .rowwrap .row{width:50px;padding-right:5px;opacity:0;scale:.4}
 #aes .small .row>div,#aes .small .list>:is(h3,p),#aes .small .add{opacity:0;transition:opacity .12s}
@@ -271,31 +282,69 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 @keyframes lOut{to{opacity:0;transform:translate3d(0,-.4em,0) scale(.97)}}
 .w.s{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-size:1.3em}
 .w.k{color:var(--acc)}
-/* words with their real timing: hidden until sung, over a faint copy of the line */
+/* hidden until sung, over a faint copy of the line */
 .sung .w.wait{animation:none!important;opacity:0}
-.cur.ghost{opacity:.24;text-shadow:none!important;animation:ghostIn .4s .14s ease-out both}
-.lyrics .timed .cur.out{animation-duration:.26s;animation-timing-function:ease-out}
+.cur.ghost{opacity:.24;text-shadow:none!important;animation:ghostIn .3s .06s ease-out both}
+.lyrics .cur.out{animation-duration:.26s;animation-timing-function:ease-out}
+.w:has(+.g){margin-right:0}
 .cur.ghost .w{animation:none!important;transition:opacity .16s}
 .cur.ghost .w.gone{opacity:0}
-@keyframes ghostIn{from{opacity:0}to{opacity:.24}}
+@keyframes ghostIn{from{opacity:0}}
 .mvon .stage{display:none}
 .mvon .lyrics{grid-column:2/4;justify-self:center;text-align:center;max-width:900px}
 .mvon .lyrics .prev{display:none}
 .mvon .lyrics .cur{font-size:clamp(30px,4.8vw,68px);color:#fff;text-shadow:0 3px 18px rgba(0,0,0,.7)}
 .mvon .queue{opacity:.75;transition:opacity .3s}
 .mvon .queue:hover{opacity:1}
-/* the cover as the whole background (click the card; click again or Esc to go back) */
+/* the cover in a wide window with black around it, everything you need low over the
+   picture (click the card; click the picture or Esc to go back) */
+:root{--pw:min(72vw,160vh - 368px,1320px);--ph:calc(var(--pw)*.625)}
 .card[role=button]{cursor:pointer}
 .bigart{position:fixed;inset:0;overflow:hidden;pointer-events:none}
-.bigart .art{--d:max(100vw,100vh);position:absolute;left:calc(50% - var(--d)/2);top:calc(50% - var(--d)/2);width:var(--d);height:var(--d);overflow:hidden}
-.bigart img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.bigart img.in{animation:artin .8s ease both}
+.bigart .dark{position:absolute;inset:0;background:#000}
+.bigart .art{position:absolute;left:calc(50% - var(--pw)/2);top:calc(50% - var(--ph)/2);width:var(--pw);height:var(--ph);border-radius:22px;overflow:hidden;background:#000}
+.bigart .cover1{position:absolute;inset:0}
+.bigart .cover1.in{animation:artin .8s ease both}
+.bigart .cover1.wait{opacity:0}
+.bigart img{position:absolute;top:0;left:calc(50% - var(--ph)/2);width:var(--ph);height:var(--ph);object-fit:cover}
+.bigart .soft{position:absolute;inset:0;filter:blur(16px);transform:scaleY(1.12)} /* (a little taller, so the blur has no dark rim) */
+.bigart .soft img:first-child{transform:translateX(calc(-100% + 1px)) scaleX(-1)}
+.bigart .soft img:last-child{transform:translateX(calc(100% - 1px)) scaleX(-1)}
+.bigart .sharp{-webkit-mask:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
 @keyframes artin{from{opacity:0}}
-.bigart .shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(6,7,11,.7),rgba(6,7,11,.54) 22%,rgba(6,7,11,.3) 42%,rgba(6,7,11,.3) 52%,rgba(6,7,11,.6) 70%,rgba(6,7,11,.72)),linear-gradient(rgba(6,7,11,.6),transparent 30%,transparent 72%,rgba(6,7,11,.6))}
+.bigart .shade{position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);background:linear-gradient(to top,rgba(0,0,0,.8),rgba(0,0,0,.66) max(18%,117px),rgba(0,0,0,.26) max(42%,272px),transparent max(62%,402px))}
+/* more of it behind the words on a light cover (--light: 0 to 1). The words are a number of pixels from the bottom, so this is too. */
+.bigart .shade::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(to top,transparent,rgba(0,0,0,.12) 130px,rgba(0,0,0,.3) 206px,rgba(0,0,0,.47) 290px,rgba(0,0,0,.24) 370px,transparent 460px);opacity:var(--light,0);transition:opacity .8s}
+#aes.big{grid-template-rows:auto minmax(0,1fr) 68px} /* the bar is over the picture; its row stays, so the card keeps its place */
 #aes.big .card{visibility:hidden}
-#aes.big .bar{background:rgba(12,13,18,.62)}
-.unbig{position:absolute;inset:0;border-radius:24px;cursor:zoom-out}
-@media(prefers-reduced-motion:reduce){.bigart img.in{animation:none}}
+#aes.big .stage{z-index:0;perspective:none}
+.unbig{position:fixed;left:calc(50% - var(--pw)/2);top:calc(50% - var(--ph)/2);width:var(--pw);height:var(--ph);border-radius:22px;cursor:zoom-out}
+#aes.big .clock b{font-size:clamp(44px,9vh,84px)}
+#aes.big .clock small{font-size:13px;opacity:.75}
+#aes.big .bar{position:fixed;left:50%;right:auto;bottom:calc(50% - var(--ph)/2 + 16px);width:min(440px,var(--pw) - 40px);transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;padding:0;border:0;border-radius:0;background:none;animation:overart .5s .22s ease both}
+@keyframes overart{from{opacity:0}}
+#aes.big .mid{order:-1;display:block;width:100%;text-align:center}
+#aes.big .mid img{display:none}
+#aes.big .mid b{font-size:20px;line-height:1.25;text-shadow:0 1px 12px rgba(0,0,0,.5)}
+#aes.big .mid small{display:block;font-size:13px;color:rgba(255,255,255,.78);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 10px rgba(0,0,0,.5)}
+#aes.big .prog{color:rgba(255,255,255,.75);margin-top:4px}
+#aes.big .ctl,#aes.big .right{gap:10px;justify-content:center}
+#aes.big :is(.ctl,.right) button{width:40px;height:40px;border-radius:50%;opacity:1;background:rgba(255,255,255,.15);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);transition:background .15s}
+#aes.big :is(.ctl,.right) button:hover{background:rgba(255,255,255,.3)}
+#aes.big .ctl .pp{width:48px;height:48px;background:#fff}
+#aes.big .right button{width:34px;height:34px;min-width:34px;min-height:34px}
+#aes.big .right svg{width:16px;height:16px}
+#aes.big .right>svg{margin:0 -4px 0 4px;opacity:.8}
+#aes.big :is(.like.on,.ctl .mode.on){color:oklch(from var(--acc) max(l,.82) c h)}
+#aes.big .lyrics{position:fixed;left:50%;bottom:calc(50% - var(--ph)/2 + 206px);width:calc(var(--pw)*.76);transform:translateX(-50%);text-align:center}
+#aes.big .lyrics :is(.prev,.next){display:none}
+#aes.big .lyrics{cursor:zoom-out}
+#aes.big .queue:hover{z-index:2} /* narrow windows: over the words and buttons while you are in the list */
+#aes.big .lyrics:has(.vibetag.open){cursor:auto}
+#aes.big .lyrics .curwrap{margin:0;align-items:end}
+#aes.big .lyrics .cur.ghost{opacity:.42}
+#aes.big .lyrics .cur{font-size:calc(clamp(20px,2.3vw,36px)*var(--ly-fs,1));text-shadow:0 2px 18px rgba(0,0,0,.65)}
+@media(prefers-reduced-motion:reduce){.bigart .cover1.in,#aes.big .bar{animation:none}}
 /* lyrics that match the song's vibe (src/vibe.js picks one per song).
    Only opacity and transform animate, so each line stays cheap to draw. */
 /* On the album's own colours a red word on a red cover would be lost: there the
@@ -324,21 +373,21 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .v-party .w.s{color:var(--ly-key)}
 @keyframes vParty{0%{opacity:0;transform:translate3d(0,.7em,0) rotate(var(--tilt,-7deg)) scale(.5)}45%{opacity:1}100%{opacity:1;transform:none}}
 /* chill: soft rounded type that floats up slowly; the line drifts gently */
-.v-chill{font-family:Quicksand,Manrope,sans-serif;line-height:1.2;--ly-fs:1.02;--ly-in:vRise;--ly-dur:1.1s;--ly-ease:cubic-bezier(.2,.8,.2,1);--ly-out:vFade;--ly-odur:.7s}
+.v-chill{font-family:Quicksand,Manrope,sans-serif;line-height:1.2;--ly-fs:1.02;--ly-in:vRise;--ly-dur:.8s;--ly-ease:cubic-bezier(.2,.8,.2,1);--ly-out:vFade;--ly-odur:.45s}
 @keyframes vRise{0%{opacity:0;transform:translate3d(0,.45em,0)}100%{opacity:1;transform:none}}
 /* sad: thin italic serif that falls in slowly, like rain; dimmer neighbours */
-.v-sad{font-family:"Instrument Serif",Georgia,serif;font-style:italic;line-height:1.08;--ly-fs:1.32;--ly-fs2:1.2;--ly-in:vFall;--ly-dur:1.5s;--ly-ease:cubic-bezier(.2,.7,.2,1);--ly-out:vSink;--ly-odur:.9s}
+.v-sad{font-family:"Instrument Serif",Georgia,serif;font-style:italic;line-height:1.08;--ly-fs:1.32;--ly-fs2:1.2;--ly-in:vFall;--ly-dur:.9s;--ly-ease:cubic-bezier(.2,.7,.2,1);--ly-out:vSink;--ly-odur:.6s}
 @keyframes vFall{0%{opacity:0;transform:translate3d(0,-.4em,0)}100%{opacity:1;transform:none}}
 @keyframes vSink{to{opacity:0;transform:translate3d(0,.3em,0)}}
 /* love: warm italic serif that blooms in */
-.v-love{font-family:"Playfair Display",Georgia,serif;font-style:italic;line-height:1.12;--ly-fs:1.12;--ly-fs2:1.1;--ly-in:vBloom;--ly-dur:1s;--ly-ease:cubic-bezier(.2,.9,.3,1.1);--ly-out:vFade;--ly-odur:.6s}
+.v-love{font-family:"Playfair Display",Georgia,serif;font-style:italic;line-height:1.12;--ly-fs:1.12;--ly-fs2:1.1;--ly-in:vBloom;--ly-dur:.75s;--ly-ease:cubic-bezier(.2,.9,.3,1.1);--ly-out:vFade;--ly-odur:.45s}
 @keyframes vBloom{0%{opacity:0;transform:translate3d(0,.25em,0) scale(.82)}100%{opacity:1;transform:none}}
 /* dark: hard mono caps that glitch in, with a split red edge */
 .v-dark{font-family:"Space Mono",ui-monospace,monospace;text-transform:uppercase;letter-spacing:-.02em;line-height:1.1;--ly-fs:.88;--ly-in:vGlitch;--ly-dur:.34s;--ly-ease:steps(5,end)}
 .lyrics.v-dark .cur{text-shadow:2px 0 color-mix(in srgb,var(--ly-key) 80%,transparent),-2px 0 rgba(90,220,255,.35)}
 @keyframes vGlitch{0%{opacity:0;transform:translate3d(-.35em,0,0) skewX(25deg)}40%{opacity:1;transform:translate3d(.18em,0,0) skewX(-12deg)}70%{transform:translate3d(-.06em,0,0)}100%{opacity:1;transform:none}}
 /* dreamy: light, airy, widely spaced type that fades out of a haze */
-.v-dreamy{font-family:"Josefin Sans",Manrope,sans-serif;letter-spacing:.06em;line-height:1.18;--ly-fs:1.08;--ly-in:vHaze;--ly-dur:1.6s;--ly-ease:cubic-bezier(.16,1,.3,1);--ly-out:vFade;--ly-odur:.9s}
+.v-dreamy{font-family:"Josefin Sans",Manrope,sans-serif;letter-spacing:.06em;line-height:1.18;--ly-fs:1.08;--ly-in:vHaze;--ly-dur:1s;--ly-ease:cubic-bezier(.16,1,.3,1);--ly-out:vFade;--ly-odur:.6s}
 @keyframes vHaze{0%{opacity:0;transform:translate3d(0,.2em,0) scale(1.18)}100%{opacity:1;transform:none}}
 @keyframes vFade{to{opacity:0}}
 /* chill and dreamy lines drift a little while they're up (one layer, GPU only) */
@@ -360,7 +409,7 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .vtnudge{display:flex;align-items:center;gap:6px;width:100%}
 .vtnudge .by{min-width:84px;text-align:center}
 .vtnudge span{font-size:12px;font-weight:700;color:#cfd4df;font-variant-numeric:tabular-nums}
-.mvon .vibetag,.mvon .vtnudge{justify-content:center}
+.mvon .vibetag,.mvon .vtnudge,#aes.big :is(.vibetag,.vtpick,.vtnudge){justify-content:center}
 @media(prefers-reduced-motion:reduce){.w,.edit .w,.cur.out,.lyrics .prev,.lyrics .next{animation:none}.cur.out{display:none}.card{transition:none}}
 @media(prefers-reduced-motion:reduce){.lyrics.vb .w,.lyrics.vb .cur.out,.v-chill .curwrap,.v-dreamy .curwrap,.cur.ghost{animation:none}}
 
@@ -404,7 +453,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;heigh
 .ring svg{width:100%;height:100%;transform:rotate(-90deg)}
 .ring circle{fill:none;stroke-width:5}
 .ring .track{stroke:rgba(255,255,255,.06)}
-.ring .prog{stroke:var(--calm);stroke-linecap:round;transition:stroke-dashoffset .3s linear,stroke .6s;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--calm) 45%,transparent))}
+.ring .prog{stroke:var(--calm);stroke-linecap:round;transition:stroke .6s;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--calm) 45%,transparent))}
+.ring .prog.glide{transition:stroke-dashoffset .3s linear,stroke .6s}
 .ring.short .prog,.ring.long .prog{stroke:#8fe3c0}
 .rin{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
 .ring .phase{font-size:14px;font-weight:600;color:#7c8292}
@@ -429,7 +479,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;heigh
 .fnow .ctl{color:#aab0bd}
 .fnow .ctl .pp{background:#22252e;color:#fff}
 .fline{grid-column:1/-1;height:2px;background:#1d2028;border-radius:2px;overflow:hidden}
-.fline i{display:block;height:100%;background:#5d6372}
+.fline i{display:block;height:100%;background:#5d6372;transform-origin:0 0}
 /* focus: playlist on the side; the timer stays centred */
 #foc.withlist{grid-template-columns:minmax(0,300px) minmax(0,1fr) minmax(0,300px);column-gap:24px}
 #foc.withlist .ftop,#foc.withlist .fnow{grid-column:1/-1}
@@ -445,7 +495,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;heigh
 .fqueue .row.on{background:#16181e;border-color:#262a33}
 .fqueue .row.on b{color:var(--calm)}
 @media(max-width:900px){#foc.withlist{display:flex;flex-direction:column;gap:18px;overflow-y:auto}#foc.withlist>*{flex:none}#foc.withlist .fcenter{order:1}.fqueue{order:2;height:340px;align-self:stretch;width:100%}#foc.withlist .fnow{order:3;position:sticky;bottom:0;width:100%;z-index:2}}
-@media(prefers-reduced-motion:reduce){.ring .prog{transition:none}}
+@media(prefers-reduced-motion:reduce){.ring .prog,.ring .prog.glide{transition:none}}
 @media(max-height:640px){.ring{width:min(240px,48vmin)}.task{font-size:16px}}
 
 /* dialog, toast, login */
@@ -489,6 +539,9 @@ body{overflow:auto}
 .bar .right{display:none}
 .bar .ctl{grid-row:2;justify-content:center}
 .card{width:min(240px,70%)}
+:root{--pw:min(100vw - 28px,640px);--ph:min(125vw,100vh - 230px)}
+#aes.big .bar .right{display:flex}
+#aes.big .queue{display:none}
 }
 
 /* library */
@@ -543,6 +596,11 @@ body{overflow:auto}
 .song .st b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .song .st span{display:block;font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .song .dur{color:var(--dim);font-size:13px;font-variant-numeric:tabular-nums}
+/* a long list comes in blocks of songs, and only the blocks near the screen are laid out and painted
+   (not the one with the focus: its ring reaches outside the block) */
+.block{display:flex;flex-direction:column;gap:2px;--row:56px;contain-intrinsic-size:calc(var(--rows)*(var(--row) + 2px) - 2px)}
+.block:not(:focus-within){content-visibility:auto}
+.block:has(.n){--row:52.6px} /* an album's rows have a number and no cover */
 .detail .dhead{display:flex;gap:24px;align-items:flex-end;margin-bottom:20px;flex-wrap:wrap}
 .cover.big{width:clamp(140px,20vw,220px);flex:none}
 .detail h2{font:700 clamp(32px,5vw,56px)/1 "Big Shoulders Display",sans-serif;margin:4px 0 6px;text-wrap:balance}
@@ -565,8 +623,11 @@ kbd{font:600 12px Manrope,sans-serif;background:rgba(255,255,255,.1);border:1px 
 #lyr{position:fixed;inset:0;overflow:hidden;background:#050507}
 #lyr.idle{cursor:none}
 .lybg{position:absolute;inset:0;transition:background-color .8s}
-.lyshade{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,.18),rgba(0,0,0,.62) 90%)}
-.lybg.b-video .lyshade{background:rgba(0,0,0,.45)}
+/* the blurred cover (BgArt.jsx): 2944 by 1840 or more, centred, with the shade over it in the
+   same layer. Under a music video the shade has to lie over the video instead. */
+.bg{position:absolute;inset:0;background:var(--art,none) 50% 50%/max(2944px,100vw,160vh) max(1840px,100vh,62.5vw) no-repeat}
+.lybg:not(.b-video) .bg{background-image:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,.18),rgba(0,0,0,.62) 90%),var(--art,none);background-size:auto,max(2944px,100vw,160vh) max(1840px,100vh,62.5vw)}
+.lyshade{position:absolute;inset:0;background:rgba(0,0,0,.45)}
 /* night (Night.jsx) */
 .night{position:absolute;inset:0;overflow:hidden}
 .night svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-linecap:round}

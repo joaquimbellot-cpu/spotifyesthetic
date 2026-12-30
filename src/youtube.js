@@ -11,6 +11,26 @@ function readCache() {
   try { return JSON.parse(localStorage.getItem(STORE) || '{}') } catch { return {} }
 }
 
+// Reads the cache again just before writing: a copy from before a search would
+// undo what was remembered while it ran.
+function remember(uri, id) {
+  const cache = readCache()
+  cache[uri] = id
+  try { localStorage.setItem(STORE, JSON.stringify(cache)) } catch { /* storage full */ }
+}
+
+export const knownVideo = (uri) => uri in readCache()
+
+// The day and key for which YouTube said the quota is used up. Its days are Californian.
+let spent = null
+const quotaDay = () => `${new Date().toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles' })} ${getYoutubeKey()}`
+export const quotaUsedUp = () => spent === quotaDay()
+
+// YouTube sends titles HTML-escaped, and either side may use curly quotes.
+const ENTITY = { amp: '&', quot: '"', lt: '<', gt: '>', '#39': "'" }
+const plain = (s) => (s || '').replace(/&(amp|quot|lt|gt|#39);/g, (_, e) => ENTITY[e])
+  .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').toLowerCase()
+
 export async function findVideo(track) {
   const KEY = getYoutubeKey()
   if (!KEY || !track) return null
@@ -22,31 +42,34 @@ export async function findVideo(track) {
     videoEmbeddable: 'true', videoCategoryId: '10',
   })
   const res = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`)
-  if (!res.ok) return null
+  if (!res.ok) {
+    const why = res.status === 403 && await res.json().catch(() => null)
+    if (why?.error?.errors?.some((e) => e.reason === 'quotaExceeded')) spent = quotaDay()
+    return null
+  }
+  spent = null
   const data = await res.json()
   const items = data.items || []
   const score = (it) => {
-    const t = (it.snippet.title || '').toLowerCase()
-    const ch = (it.snippet.channelTitle || '').toLowerCase()
+    const t = plain(it.snippet.title)
+    const ch = plain(it.snippet.channelTitle)
     let n = 0
-    if (t.includes(track.name.toLowerCase())) n += 3
+    if (t.includes(plain(track.name))) n += 3
     if (/official (music )?video/.test(t)) n += 3
-    if (ch.includes('vevo') || ch.includes(track.artist.toLowerCase())) n += 2
-    if (/lyric|audio|visuali[sz]er|live|cover|reaction/.test(t)) n -= 4
+    if (ch.includes('vevo') || ch.includes(plain(track.artist))) n += 2
+    // "Alive" and "Discover" are neither live nor covers, but "Liveversion" and "Lyricvideo" are what they say.
+    if (/lyric|\blive(?!s\b)|\bcover|\b(audio|visuali[sz]ers?|reactions?)\b/.test(t)) n -= 4
     return n
   }
   const best = items.sort((a, b) => score(b) - score(a))[0]
   const id = best?.id?.videoId || null
-  cache[track.uri] = id
-  try { localStorage.setItem(STORE, JSON.stringify(cache)) } catch { /* storage full */ }
+  remember(track.uri, id)
   return id
 }
 
 // That video can't be played here: remember the song has no usable video.
 export function forgetVideo(uri) {
-  const cache = readCache()
-  cache[uri] = null
-  try { localStorage.setItem(STORE, JSON.stringify(cache)) } catch { /* storage full */ }
+  remember(uri, null)
 }
 
 let ytReady = null
