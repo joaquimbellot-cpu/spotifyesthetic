@@ -152,24 +152,29 @@ async function spotifyGenres(id) {
 async function musicbrainzGenres(name) {
   try {
     const q = new URLSearchParams({ query: `artist:"${name.replace(/"/g, '')}"`, fmt: 'json', limit: '1' })
-    const res = await fetch(`https://musicbrainz.org/ws/2/artist/?${q}`, { headers: { Accept: 'application/json' } })
+    const res = await fetch(`https://musicbrainz.org/ws/2/artist/?${q}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(30000) })
     if (!res.ok) return []
     const a = (await res.json())?.artists?.[0]
     if (!a || a.score < 90 || a.name.toLowerCase() !== name.toLowerCase()) return []
     return (a.tags || []).filter((t) => t.count > 0).sort((x, y) => y.count - x.count).slice(0, 8).map((t) => t.name)
-  } catch { return [] }
+  } catch (e) { return e.name === 'TimeoutError' ? null : [] } // null: no answer, so ask again
 }
+
+// The song's look waits for this, so it waits only so long. A later answer is
+// still remembered for the next time.
+const soon = (job) => Promise.race([job, new Promise((r) => setTimeout(r, 4000, []))])
 
 export async function getGenres(track) {
   const id = track?.artistIds?.[0]
   const key = id || track?.artist
   if (!key) return []
-  if (genreMem.has(key)) return genreMem.get(key)
+  if (genreMem.has(key)) return soon(genreMem.get(key))
   const stored = readG()[key]
   if (stored) { genreMem.set(key, stored); return stored }
   const job = (async () => {
     let g = id ? await spotifyGenres(id) : []
     if (!g.length && track.artist) g = await musicbrainzGenres(track.artist)
+    if (!g) { genreMem.delete(key); return [] }
     // Only remember real answers, so an offline moment is retried next time.
     if (g.length) try {
       const all = readG()
@@ -181,7 +186,7 @@ export async function getGenres(track) {
     return g
   })()
   genreMem.set(key, job)
-  return job
+  return soon(job)
 }
 
 // Turns the signals into energy (0 calm … 1 intense), valence (0 sad … 1 happy)

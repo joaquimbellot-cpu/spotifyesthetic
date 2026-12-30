@@ -29,4 +29,40 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
       await close()
     }
   },
+
+  // MusicBrainz or Spotify not answering about an artist must not leave the song without its vibe.
+  async silentgenres() {
+    const start = async (silent) => {
+      const h = await open({ settings: { mode: 'aes', video: false }, songMs: 60000 })
+      await h.page.addInitScript((silent) => {
+        // the app's limits ten times shorter for the long one, so the check needn't sit it out
+        const timeout = AbortSignal.timeout.bind(AbortSignal)
+        AbortSignal.timeout = (ms) => timeout(ms / 10)
+        window.fake.respond = (u, method, init) => {
+          if (!(u.hostname + u.pathname).includes(silent)) return
+          return new Promise((_, no) => init.signal?.addEventListener('abort', () => no(init.signal.reason)))
+        }
+      }, silent)
+      await h.page.reload()
+      return h
+    }
+    const vibe = (page) => until(page, () => document.querySelector('.lyrics[class*=" v-"]'), null, 7000)
+    const asked = (page) => page.evaluate(() => window.fake.calls.filter((c) => c.host === 'musicbrainz.org').map((c) => c.q))
+    await Promise.all([
+      (async () => {
+        const { page, close } = await start('musicbrainz.org')
+        is('the song gets its vibe when MusicBrainz never answers', await vibe(page), true)
+        const [first] = await asked(page)
+        await page.keyboard.press('ArrowRight'); await until(page, () => window.fake.calls.filter((c) => c.host === 'musicbrainz.org').length > 1)
+        await page.keyboard.press('ArrowLeft')
+        is('an artist MusicBrainz didn’t answer about is asked again', await until(page, (q) => window.fake.calls.filter((c) => c.host === 'musicbrainz.org' && c.q === q).length > 1, first, 7000), true)
+        await close()
+      })(),
+      (async () => {
+        const { page, close } = await start('/artists/')
+        is('the song gets its vibe when Spotify never says the artist’s genres', await vibe(page), true)
+        await close()
+      })(),
+    ])
+  },
 })
