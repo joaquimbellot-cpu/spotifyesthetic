@@ -171,6 +171,8 @@ jobs:
         if: matrix.target == 'linux' && github.event_name != 'release'
         shell: bash
         run: |
+          # An AppImage needs FUSE 2, which Ubuntu does not ship; without it the app never starts.
+          sudo apt-get install -y -qq libfuse2t64 || echo "::warning title=Linux AppImage check::libfuse2t64 could not be installed"
           app=$(ls desktop/release/*.AppImage | head -n 1)
           chmod +x "$app"
           out="$PWD/smoke-appimage"
