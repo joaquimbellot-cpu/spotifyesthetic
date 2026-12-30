@@ -337,5 +337,56 @@ export default ({ open, sleep, is, until, ready, apiCalls, few }) => {
       is('an album of 10 songs shows 10 and asks once', [await short.page.locator(SONGS).count(), await apiCalls(short.page, 'GET', '/albums/')], [10, 1])
       await short.close()
     },
+
+    // Up next goes by the album's or playlist's own order. A list that stops at
+    // the first 50 songs, or is from before an edit, makes ordinary songs look
+    // lined up by hand, or goes on past the end.
+    async upNextLongAlbum() {
+      const { page, close } = await open({ longAlbums: true })
+      await ready(page)
+      const name = (k) => page.evaluate((k) => window.fake.track(3 + (k - 1) * 40).name, k)
+      const play = (k) => page.evaluate((k) => window.fetch('https://api.spotify.com/v1/me/player/play', { method: 'PUT', body: JSON.stringify({ context_uri: 'spotify:album:al3', offset: { position: k - 1 } }) }), k)
+      const first = async (k) => until(page, (n) => document.querySelector('.upn .row b')?.textContent === n, await name(k), 5000)
+      const lined = () => page.locator('.upn h3', { hasText: 'Lined up' }).count()
+      const shown = async () => {
+        const rows = await page.locator('.upn .row b').allInnerTexts()
+        return [rows.length, rows.at(-1), await lined(), await page.locator('.upn .fin').allInnerTexts()]
+      }
+      await play(45)
+      await page.getByRole('tab', { name: /Up next/ }).click()
+      await first(46); await sleep(1500)
+      is('on song 45 of 80 the album goes on, with no end announced', await shown(), [20, await name(65), 0, []])
+      await play(60)
+      await first(61); await sleep(1500)
+      await page.keyboard.press('ArrowRight')
+      await first(62); await sleep(1500)
+      is('near the end the rest is not lined up, and stops at the last song', await shown(), [19, await name(80), 0, ['The album ends here.']])
+      is('the album’s songs are asked for once', await apiCalls(page, 'GET', '/albums/'), 2)
+      await close()
+    },
+
+    async upNextEditedPlaylist() {
+      const { page, close } = await open({ playlists: [12, 8] })
+      // The list of your playlists only gets through later, when one of them has
+      // already been opened (from search) and then changed.
+      await page.addInitScript(() => { window.fake.respond = (u) => (u.pathname === '/v1/me/playlists' ? new Response('{}', { status: 500 }) : null) })
+      await page.reload()
+      await until(page, () => window.fake.st.listed)
+      await page.keyboard.press('l'); await page.fill('#libq', 'morning coffee')
+      await page.getByLabel('Open Morning coffee').click()
+      await until(page, () => document.querySelectorAll('.songs .song').length === 8)
+      await page.getByLabel('Back').click(); await page.keyboard.press('Escape')
+      await page.evaluate(() => {
+        Object.assign(window.fake.playlists[1], { n: 9, snapshot_id: 'edited' })
+        window.fake.respond = null
+        window.dispatchEvent(new Event('online'))
+      })
+      await until(page, () => document.querySelector('.pls')?.textContent.includes('Morning coffee'))
+      await page.evaluate(() => window.fake.start(Array.from({ length: 9 }, (_, k) => `spotify:track:t${7 + k}`), 1, 'spotify:playlist:p1'))
+      await page.getByRole('tab', { name: /Up next/ }).click()
+      await page.waitForSelector('.upn .row'); await sleep(1500)
+      is('a song added to a playlist elsewhere does not turn the others into lined up ones', [await page.locator('.upn h3', { hasText: 'Lined up' }).count(), await page.locator('.upn .row b').count()], [0, 8])
+      await close()
+    },
   }
 }

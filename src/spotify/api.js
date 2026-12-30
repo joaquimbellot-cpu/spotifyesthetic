@@ -79,6 +79,8 @@ export async function getMyPlaylists() {
     if (!page.next) break
     offset += 50
   }
+  // Songs remembered from before a playlist changed would give Up next the old order.
+  for (const p of out) if (lists.get(p.id)?.version !== p.snapshot_id) lists.delete(p.id)
   return out
 }
 
