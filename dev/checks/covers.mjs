@@ -22,7 +22,7 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     }
     is('filler words are told apart as before', wrong.slice(0, 8), [])
     for (const [lyStyle, word] of [['neon', 'aaaaaaaaaaaaaaaand'], ['deep', 'wooooooooooooooooooooooow']]) {
-      const { page, close } = await open({ words: false, lines: [`and I say ${word} tonight`, 'the end'], paused: true, position: 1500, settings: { mode: 'aes', lyStyle, video: false } })
+      const { page, close } = await open({ words: false, lines: [`and I say ${word} tonight`, 'the end'], paused: true, position: 2000, settings: { mode: 'aes', lyStyle, video: false } })
       await ready(page); await sleep(600)
       await page.evaluate(() => { let last = performance.now(); window.gap = 0; setInterval(() => { const now = performance.now(); window.gap = Math.max(window.gap, now - last); last = now }, 10) })
       await page.keyboard.press('k')

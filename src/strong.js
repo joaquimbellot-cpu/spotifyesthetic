@@ -44,14 +44,6 @@ export const SHORT = /^\W*(?:i|you|he|she|we|they|it|that|there|what|who)['’](
 // These can carry a pause, the other small words can't.
 const ONE = /^(?:me|you|us|it|her|him|toi|moi|ti|mi)$/
 const say = (w) => 170 + 48 * Math.min(letters(w.text), 12) // about how long it takes to say (ms)
-// About when each word of every line is sung. In a line that comes in as a whole
-// (sung.js) that is a guess, good enough to tell what is close together.
-export const moments = (song) => song.map((l, i) => {
-  if (!l.whole) return l.words.map((w) => w.t)
-  const quick = Math.min(0.85, (Math.max(300, (song[i + 1]?.time ?? Infinity) - l.time) * 0.8) / l.words.reduce((n, w) => n + say(w), 0))
-  let t = l.time
-  return l.words.map((w) => { const x = t; t += say(w) * quick; return x })
-})
 const part = (list, p) => [...list].sort((a, b) => a - b)[Math.floor(list.length * p)] ?? Infinity
 
 // Which words are inside brackets: somebody sings those in the background.
@@ -76,7 +68,7 @@ export function asides(words) {
 export function strengths(song, lang = 'en', pairs = []) {
   const out = song.map((l) => Array(l.words.length).fill(0))
   const all = [] // every word: where it is, how strong, how long it can be seen
-  const at = moments(song)
+  const at = song.map((l) => l.words.map((w) => w.t))
   const sung = song.map((_, i) => i).filter((i) => !song[i].rest)
   const pause = (n) => (n + 1 < sung.length ? at[sung[n + 1]][0] - at[sung[n]].at(-1) : Infinity)
   const usual = sung.slice(1).map((_, n) => pause(n)).filter((g) => g > 0).sort((a, b) => a - b)

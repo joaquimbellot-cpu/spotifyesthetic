@@ -1,6 +1,6 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
 // Getting the lyrics: from LRCLIB, and from the shelf of songs played before.
-import { parseLrc, readLyricsfile, getLyrics } from '../../src/lyrics.js'
+import { parseLrc, readLyricsfile, getLyrics, pickLyrics, wordsKnown } from '../../src/lyrics.js'
 import { isFiller } from '../../src/strong.js'
 
 export default ({ open, sleep, is, until }) => {
@@ -11,6 +11,10 @@ export default ({ open, sleep, is, until }) => {
   // The same from the first moment of every page that is opened after this.
   const always = (ctx, how) => ctx.addInitScript((x) => { const t = setInterval(() => { if (!window.fake) return; clearInterval(t); window.fake.respond = x && ((u) => { if (u.hostname === 'lrclib.net' && (x === 'down' || u.pathname.endsWith('/search'))) throw new TypeError('Failed to fetch') }) }, 0); if (window.fake) window.fake.respond = (u) => { if (u.hostname === 'lrclib.net' && (x === 'down' || u.pathname.endsWith('/search'))) throw new TypeError('Failed to fetch') } }, how)
   const shelf = (page) => page.evaluate(async () => { const out = []; for (const n of await caches.keys()) for (const r of await (await caches.open(n)).keys()) out.push(`${n} ${decodeURIComponent(r.url.split('/').pop())}`); return out })
+
+  // Checks that stand in for the network here have to wait for each other.
+  let last = Promise.resolve()
+  const alone = (f) => () => { const mine = last.then(f); last = mine.catch(() => {}); return mine }
 
   return {
     async lyricsOdd() {
@@ -23,6 +27,10 @@ export default ({ open, sleep, is, until }) => {
       is('and far too big ones are left alone', [
         parseLrc(many('[00:01.00] a\n', 1e5)).length, parseLrc(many('[00:01.00] a\n', 2500)).length, parseLrc(`[00:01.00] ${many('la ', 500)}`).length, parseLrc(`${many('[00:01.00]', 100)} ${many('la ', 300)}`).length, parseLrc(many('[00:01.00] a line of a long song\n', 1000)).length,
         readLyricsfile(many('- text: a\n', 1e5)), readLyricsfile(`lines:\n${many('- text: a\n  start_ms: 1\n', 2500)}`)], [0, 0, 0, 0, 1000, null, null])
+      const shout = `${many('a ', 260)}b`, loud = (id, duration, word) => ({ id, duration, syncedLyrics: Array.from({ length: 50 }, (_, k) => `[00:${10 + k}.00]${shout}`).join('\n'), hasWordSync: word, lyricsfile: word ? `lines:\n${Array.from({ length: 50 }, (_, k) => `- text: "${shout}"\n  start_ms: ${10000 + k * 1000}\n  words:\n${many(`  - text: "a "\n    start_ms: ${10000 + k * 1000}\n`, 260)}  - text: "b"\n    start_ms: ${10500 + k * 1000}\n`).join('')}` : null })
+      const own = loud(1, 200), huge = loud(2, 230, true), began = performance.now()
+      pickLyrics(own, [huge], 200)
+      is('nor two with more words than any song', [readLyricsfile(huge.lyricsfile)?.length, performance.now() - began < 700], [50, true])
       is('nor does a long shout', [quick(() => isFiller(`${many('a', 40)}rgh`)), quick(() => isFiller(`${many('oh', 60)}s`)), isFiller(`${many('a', 18)}rgh`), isFiller(many('yeah', 9)), isFiller('ohhhhooo'), isFiller('mmmm'), isFiller('money'), isFiller('')], [true, true, false, true, true, true, false, false])
       is('tags inside a line are not sung', parseLrc('[ar: x]\n[00:01.00] <00:01.00> Hello <00:01.50> there<00:02.00>\n[00:05.00][00:09.50]I <3 [x[y] you\n[00:03.00]'), [
         { time: 1000, text: 'Hello there' }, { time: 3000, text: '' }, { time: 5000, text: 'I <3 you' }, { time: 9500, text: 'I <3 you' }])
@@ -32,8 +40,89 @@ export default ({ open, sleep, is, until }) => {
       is('and still given up when it is something else', ['lines:\n- text:none\n  start_ms: 1', 'lines:\n- text: |\n  start_ms: 1', 'lines: 3', 'lines:\n  hello'].map(readLyricsfile), [null, null, null, null])
     },
 
+    // Word times from what other people sent in for the same song.
+    async lyricsBorrowed() {
+      const say = ['paper boats on silver water', 'we were counting all the windows', 'nobody is home tonight', 'turn the little radio low', 'paper boats on silver water', 'every road is quiet in the rain', 'hold on the night is young', 'say my name again']
+      const beat = [0, 500, 700, 1500, 1700, 2300, 2500] // when the words of a line are sung
+      const stamp = (ms) => `[${String(Math.floor(ms / 60000)).padStart(2, '0')}:${((ms % 60000) / 1000).toFixed(2).padStart(5, '0')}]`
+      // `place(k)` when line k starts, `times(j, k)` when its word j is sung. Without those only the line's.
+      const entry = (id, duration, place, times, lines = say) => ({ id, duration, trackName: 'Song', artistName: 'Someone', plainLyrics: 'x', syncedLyrics: lines.map((l, k) => `${stamp(place(k))}${l}`).join('\n'), hasWordSync: Boolean(times),
+        lyricsfile: times ? `lines:\n${lines.map((l, k) => `- text: "${l}"\n  start_ms: ${place(k)}\n  end_ms: ${place(k) + 3000}\n  words:\n${l.split(' ').map((w, j) => `  - text: "${w} "\n    start_ms: ${place(k) + times(j, k)}\n`).join('')}`).join('')}` : null })
+      const own = entry(1, 200, (k) => 10000 + k * 4000)
+      const words = (r) => r.lines.map((l) => l.bits && l.bits.map((x) => x === null ? null : Math.round(x)))
+      const right = say.map((l) => beat.slice(0, l.split(' ').length))
+      const from = (...found) => pickLyrics(own, found, 200)
+      is('words are borrowed from an entry that is a second late', words(from(entry(2, 200, (k) => 11000 + k * 4000, (j) => beat[j]))), right)
+      is('and from a longer version, put where the line is sung here', [words(from(entry(2, 230, (k) => 31000 + k * 4000 + (k > 3 ? 9000 : 0), (j) => beat[j]))), from(entry(2, 230, (k) => 31000 + k * 4000, (j) => beat[j])).lines.map((l) => l.time)], [right, own.syncedLyrics.split('\n').map((_, k) => 10000 + k * 4000)])
+      // Its lines are twice as long.
+      const pairs = say.flatMap((l, k) => (k % 2 ? [] : [`${l} ${say[k + 1]}`])), n = say.map((l) => l.split(' ').length)
+      is('also when it breaks its lines somewhere else', words(from(entry(2, 205, (k) => 15000 + k * 8000, (j, k) => (j < n[2 * k] ? beat[j] : 4000 + beat[j - n[2 * k]]), pairs))), (got) => got.every((l, k) => l && l.slice(k % 2 ? 1 : 0).every((x, j) => Math.abs(x - right[k][j + (k % 2)]) <= 1)))
+      is('not from one that is sung differently', [words(from(entry(2, 260, (k) => 12000 + k * 4000 + ((k * 7) % 5) * 1300, (j) => beat[j] * 2))).every((x) => !x), wordsKnown(own.syncedLyrics.split('\n').map((text) => ({ text })))], [true, 0])
+      is('nor from other words', words(from(entry(2, 230, (k) => 31000 + k * 4000, (j) => beat[j], say.map((l) => l.replace(/\w+/g, (w) => `${w}x`))))).every((x) => !x), true)
+      // Whole lines in a tenth of a second or so: nobody sings that.
+      const rattle = (j) => j * 20, none = (x) => !x || x.slice(1).every((t) => t === null)
+      is('words that come impossibly fast are not used, a careful file’s are', [words(from(entry(2, 200, (k) => 11000 + k * 4000, rattle))).every(none), words(from(entry(2, 200, (k) => 11000 + k * 4000, rattle), entry(3, 201.5, (k) => 12000 + k * 4000, (j) => beat[j])))], [true, right])
+      is('also when only one line does', words(from(entry(2, 200, (k) => 11000 + k * 4000, (j, k) => (k === 3 ? rattle(j) : beat[j])))).map(none), right.map((_, k) => k === 3))
+      is('a word after the next line has begun would never be seen, so it is not borrowed', words(from(entry(2, 230, (k) => 31000 + k * 4000, (j, k) => (k === 5 && j > 3 ? 4300 + j : beat[j]))))[5].map((x) => x === null), [false, false, false, false, true, true, true])
+      is('nor one after a pause has', words(pickLyrics({ ...own, syncedLyrics: own.syncedLyrics.replace('\n[00:14', '\n[00:12.00]\n[00:14') }, [entry(2, 230, (k) => 31000 + k * 4000, (j) => beat[j] * 1.5)], 200))[0].map((x) => x === null), [false, false, false, true, true])
+      const some = from(entry(2, 230, (k) => 31000 + k * 4000, (j) => beat[j], say.map((l, k) => (k === 2 ? 'nobody was home tonight' : l))))
+      is('a word that isn’t in it stays open, the ones around it don’t', words(some)[2].map((x) => x === null), (x) => x[1] && x.length === 4)
+      // Lines sung again that go all over the place: the more even one is right.
+      const verse = Array.from({ length: 12 }, (_, k) => say[k % 3])
+      const wild = entry(3, 200, (k) => 10000 + k * 4000, (j, k) => Math.round(beat[j] * [1, 0.4, 1.5, 0.6][Math.floor(k / 3)]), verse), even = entry(4, 230, (k) => 31000 + k * 4000, (j) => beat[j], verse)
+      is('careless word times make way for careful ones', words(pickLyrics(wild, [even], 200)).slice(0, 12), verse.map((l) => beat.slice(0, l.split(' ').length)))
+      is('not for ones of another recording', words(pickLyrics(wild, [entry(4, 230, (k) => 31000 + k * 4000 + (k % 4 === 3 ? 2000 : 0), (j) => beat[j], verse)], 200))[4], beat.slice(0, 6).map((x) => Math.round(x * 0.4)))
+      is('but only then', [pickLyrics(even, [wild], 230), pickLyrics(wild, [], 200)].map((r) => r.lines.filter((l) => l.text)[4].at || r.lines.filter((l) => l.text)[4].bits), [beat.slice(0, 6), beat.slice(0, 6).map((x) => Math.round(x * 0.4))])
+    },
+
+    // A search gives 20 entries: when none has the words' times it asks in other ways.
+    lyricsWider: alone(async () => {
+      const real = globalThis.fetch, song = (n, more) => ({ uri: `wide:${n}`, name: 'Paper Boats - Remastered 2011', artist: 'Someone', album: 'Blue', duration: 200000, ...more })
+      const text = Array.from({ length: 12 }, (_, k) => `line number ${'abcdefghijkl'[k]} of song`)
+      const entry = (id, more, words) => ({ id, duration: 200, trackName: 'Paper Boats', artistName: 'Someone', plainLyrics: 'x', syncedLyrics: text.map((l, k) => `[00:${10 + k * 3}.00]${l}`).join('\n'), hasWordSync: Boolean(words),
+        lyricsfile: words ? `lines:\n${text.map((l, k) => `- text: "${l}"\n  start_ms: ${10000 + k * 3000}\n  end_ms: ${12000 + k * 3000}\n  words:\n${l.split(' ').map((w, j) => `  - text: "${w} "\n    start_ms: ${10000 + k * 3000 + j * words}\n`).join('')}`).join('')}` : null, ...more })
+      const full = Array.from({ length: 20 }, (_, k) => entry(100 + k))
+      let asked = [], found = full, wide = [], album = [], ms = 0, fail = null, slow = null
+      globalThis.fetch = async (url) => {
+        const u = new URL(url), q = u.searchParams, what = u.pathname.endsWith('/get') ? 'get' : q.get('q') ? 'q' : q.get('album_name') ? 'album' : 'search'
+        asked.push(what === 'q' ? `q=${q.get('q')}` : what)
+        if (what === 'q' || what === 'album') { await sleep(slow && slow !== what ? 0 : ms); if (fail?.includes(what)) throw new TypeError('Failed to fetch') }
+        return { ok: true, status: 200, json: async () => ({ get: entry(1), search: found, q: wide, album })[what] }
+      }
+      const second = (r) => { const l = r.lines[0]; return (l.at || l.bits)?.[1] ?? null }
+      const look = async (n, more) => { asked = []; const r = second(await getLyrics(song(n, more))); await sleep(10); return [r, asked.slice(2)] }
+      try {
+        wide = [entry(3, null, 250)]
+        is('without word times it searches once more, and has them', await look(1), [250, ['q=Paper Boats Someone']])
+        is('and that is remembered', await look(1), [250, []])
+        wide = [entry(3, { artistName: 'Karaoke Kings' }, 250), entry(4, { trackName: 'Another One' }, 260)]; album = [entry(5, { artistName: 'Someone, Else' }, 270)]
+        is('not from another artist or song; then it searches the album', await look(2), [270, ['q=Paper Boats Someone', 'album']])
+        wide = []; album = []
+        is('nobody has them: the lines are still there', await look(3), [null, ['q=Paper Boats Someone', 'album']])
+        is('and it doesn’t ask again', await look(3), [null, []])
+        ms = 2500; wide = [entry(3, null, 250)]
+        const t = Date.now()
+        is('a slow answer doesn’t hold up the lyrics', [(await look(4))[0], Date.now() - t < 2200], [null, true])
+        await sleep(1300)
+        is('and counts the next time', await look(4), [250, []])
+        ms = 0; fail = ['q', 'album']
+        is('nor does one that fails', (await look(5))[0], null)
+        // The first of the two found something, the second one doesn't come.
+        const half = entry(3, null, 250); half.lyricsfile = half.lyricsfile.split('- text: "line number g')[0] + text.slice(6).map((l, k) => `- text: "${l}"\n  start_ms: ${28000 + k * 3000}\n`).join('')
+        wide = [half]; fail = ['album']
+        is('what the first one found is shown when the second one fails', await look(6), [250, ['q=Paper Boats Someone', 'album']])
+        fail = null; slow = 'album'; ms = 2500
+        is('or is slow', (await look(7))[0], 250)
+        await sleep(1200); slow = null; ms = 0
+        // Fewer than 20: that was everything there is.
+        found = [entry(1), entry(2)]; wide = [entry(3, null, 250)]
+        is('it doesn’t search again when the first search had everything', [await look(8), await look(8)], [[null, []], [null, []]])
+        is('only for a song with something added to its title, which can be the album’s name there', await look(9, { name: 'Paper Boats - Someone Else Remix' }), [250, ['q=Paper Boats - Someone Else Remix Someone']])
+      } finally { globalThis.fetch = real }
+    }),
+
     // Without a browser: one LRCLIB that answers what and when it is told.
-    async lyricsAnswers() {
+    lyricsAnswers: alone(async () => {
       const real = globalThis.fetch, song = (n) => ({ uri: `test:${n}`, name: `Song ${n}`, artist: 'Someone', album: 'x', duration: 200000 })
       const text = (shift) => Array.from({ length: 12 }, (_, k) => `[00:${String(10 + k * 3).padStart(2, '0')}.${String(shift).padStart(2, '0')}] line number ${k} of song`).join('\n')
       const entry = (id, shift, more) => ({ id, duration: 200, syncedLyrics: text(shift), plainLyrics: 'words', ...more })
@@ -82,7 +171,7 @@ export default ({ open, sleep, is, until }) => {
         plan = { get: { body: 'odd' }, search: { body: { odd: true } } }
         is('an answer that makes no sense is no lyrics, not an error', (await getLyrics(song(8))).lines, [])
       } finally { globalThis.fetch = real; Date.now = clock }
-    },
+    }),
 
     async lyricsBack() {
       const { page, errors, close } = await open({ position: 4500, latency: 20 })
@@ -130,24 +219,24 @@ export default ({ open, sleep, is, until }) => {
     async lyricsKept() {
       const { page, ctx, errors, close } = await open({ position: 4500, latency: 20 })
       await words(page)
-      await until(page, async () => (await caches.keys()).length && (await (await caches.open('lyrics-1')).keys()).length >= 1)
-      is('the lyrics are put away for the next time', (await shelf(page))[0], 'lyrics-1 spotify:track:t0')
+      await until(page, async () => (await caches.keys()).length && (await (await caches.open('lyrics-2')).keys()).length >= 1)
+      is('the lyrics are put away for the next time', (await shelf(page))[0], 'lyrics-2 spotify:track:t0')
       await page.evaluate(async () => { await (await caches.open('lyrics-0')).put('/lyrics/old', new Response('{}')) })
       await always(ctx, 'down')
       await page.reload()
       is('a song heard before has its lyrics without asking', [await words(page), await asked(page)], [true, 0])
       is('what an older version kept is thrown away', (await shelf(page)).filter((x) => x.startsWith('lyrics-0')), [])
       // A week later they are still there at once, and LRCLIB is asked again behind them.
-      await page.evaluate(async () => { const box = await caches.open('lyrics-1'), at = '/lyrics/spotify%3Atrack%3At0', o = await (await box.match(at)).json(); o.on -= 8 * 24 * 3600e3; await box.put(at, new Response(JSON.stringify(o))) })
+      await page.evaluate(async () => { const box = await caches.open('lyrics-2'), at = '/lyrics/spotify%3Atrack%3At0', o = await (await box.match(at)).json(); o.on -= 8 * 24 * 3600e3; await box.put(at, new Response(JSON.stringify(o))) })
       await page.reload()
       is('after a week they still are', [await words(page), await asked(page)], [true, 0])
       is('and then it asks again', await until(page, () => window.fake.calls.filter((c) => c.host === 'lrclib.net').length >= 2, null, 9000))
-      is('which never takes them away', [await words(page, 100), (await shelf(page)).includes('lyrics-1 spotify:track:t0')], [true, true])
+      is('which never takes them away', [await words(page, 100), (await shelf(page)).includes('lyrics-2 spotify:track:t0')], [true, true])
       // Only the last few hundred songs.
-      await page.evaluate(async () => { const box = await caches.open('lyrics-1'), old = await (await box.match('/lyrics/spotify%3Atrack%3At0')).text(); for (let n = 0; n < 320; n++) await box.put(`/lyrics/x${n}`, new Response(old)) })
+      await page.evaluate(async () => { const box = await caches.open('lyrics-2'), old = await (await box.match('/lyrics/spotify%3Atrack%3At0')).text(); for (let n = 0; n < 320; n++) await box.put(`/lyrics/x${n}`, new Response(old)) })
       await lrclib(page, null)
       await page.keyboard.press('ArrowRight'); await sleep(200); await page.keyboard.press('ArrowRight'); await words(page)
-      is('no more than 300 songs, the last ones', await until(page, async () => { const all = await (await caches.open('lyrics-1')).keys(); return all.length === 300 && /t2$/.test(all.at(-1).url) }))
+      is('no more than 300 songs, the last ones', await until(page, async () => { const all = await (await caches.open('lyrics-2')).keys(); return all.length === 300 && /t2$/.test(all.at(-1).url) }))
       is('no errors with kept lyrics', errors, [])
       await close()
     },

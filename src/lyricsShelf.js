@@ -1,9 +1,9 @@
 // The lyrics of the songs you played last, kept from one time to the next, so they
 // are there at once when you play a song again.
 
-// Count this up when parseLrc(), wordLines(), pickLyrics() or choose() give another
+// Count this up when parseLrc(), wordLines(), pickLyrics(), choose() or lend() give another
 // result than before: then every song is looked up again.
-const NAME = 'lyrics-1'
+const NAME = 'lyrics-2'
 const MOST = 300 // songs, 3 or 4 KB each
 const SLOW = 500 // ms: asking LRCLIB is quicker than a disk this slow
 

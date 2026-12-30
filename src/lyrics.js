@@ -1,7 +1,8 @@
 // Synced lyrics from LRCLIB (https://lrclib.net), a free community database.
 // Many songs also have the moment every single word is sung ("word timing").
-import { PACKED, sungWords } from './words.js'
+import { PACKED, singable, sungWords } from './words.js'
 import { choose, forget, plain } from './lyricsPick.js'
+import { careless, lend } from './lyricsLend.js'
 import { putAway, takeOut } from './lyricsShelf.js'
 
 // Anybody can send lyrics in, so odd ones must not hold up the app: only searches that
@@ -44,7 +45,7 @@ function scalar(v) {
 // LRCLIB sends word timing as a small YAML (now and then JSON) file:
 //   lines: [{ text, start_ms, end_ms, words: [{ text, start_ms, end_ms }] }]
 // This reads just that shape. Anything it doesn't expect makes it give up
-// (null), and the lyrics then work line by line as they always did.
+// (null), and the words' times are then borrowed or worked out (see picking).
 export function readLyricsfile(src) {
   if (typeof src !== 'string' || src.length > LONGEST) return null
   let lines = []
@@ -97,27 +98,30 @@ export function wordTimes(text, pieces, shown = text.split(/\s+/).filter(Boolean
 
 // The word file as lyrics lines: { time, text, at } where `at` says when each
 // word starts, counted from the start of the line, and `bits` the same for the
-// words of sungWords() where those differ. LRCLIB's word file is made
-// separately from the plain synced lyrics (its own lines, its own times), so
-// it is used whole, never mixed with them. null if it isn't good enough.
+// words of sungWords() where those differ (null in them: not known). LRCLIB's
+// word file is made separately from the plain synced lyrics (its own lines, its
+// own times), so here it is used whole; lend() then only borrows the rhythm of
+// the words, and leaves just `bits`. null if the file isn't good enough.
 const GAP = 5000
 export function wordLines(file) {
   const sung = file?.filter((l) => plain(l.text))
   if (!sung?.length) return null
   const lines = []
   let timed = 0
-  for (const l of [...sung].sort((a, b) => a.start_ms - b.start_ms)) {
-    const text = l.text.trim()
-    const at = wordTimes(text, l.words)
-    const from0 = (x) => Math.max(0, x - l.start_ms)
-    const ws = at && sungWords(text)
+  let over = null // when the line before is over
+  sung.sort((a, b) => a.start_ms - b.start_ms).forEach((l, i) => {
+    const text = l.text.trim(), next = (sung[i + 1]?.start_ms ?? Infinity) - l.start_ms
+    const from0 = (times) => times && singable(times.map((x) => Math.max(0, x - l.start_ms)), next)
+    const at = from0(wordTimes(text, l.words)), ws = at && sungWords(text)
     if (at) timed++
-    const prev = lines.at(-1)
     // Nobody sings for a while: show the ♪ instead of an old line.
-    if (prev?.end && l.start_ms - prev.end > GAP) lines.push({ time: prev.end + 600, text: '' })
-    lines.push({ time: l.start_ms, text, end: Number.isFinite(l.end_ms) ? l.end_ms : null, at: at && at.map(from0), ...(at && ws.some((w, k) => w.tok !== k) ? { bits: wordTimes(text, l.words, ws.map((w) => w.text))?.map(from0) } : null) })
-  }
-  if (lines.at(-1).end) lines.push({ time: lines.at(-1).end + 600, text: '' })
+    if (over && l.start_ms - over > GAP) lines.push({ time: over + 600, text: '' })
+    let end = over = Number.isFinite(l.end_ms) ? l.end_ms : null
+    // Without a time for the last words the line's end says nothing either.
+    if (at?.at(-1) === null) { const k = at.findLastIndex((x) => x !== null); end = null; over = Math.max(over, l.start_ms + at[k] + (at.length - k) * 300) }
+    lines.push({ time: l.start_ms, text, end, at, ...(at && ws.some((w, k) => w.tok !== k) ? { bits: from0(wordTimes(text, l.words, ws.map((w) => w.text))) } : null) })
+  })
+  if (over) lines.push({ time: over + 600, text: '' })
   return timed >= sung.length * 0.5 ? lines : null
 }
 
@@ -155,12 +159,36 @@ function* picking(own, found, seconds) {
     add(x.syncedLyrics, parseLrc)
     yield
   }
-  const lines = all.length ? choose(all) : []
+  let lines = all.length ? choose(all) : []
+  if (lines.length) {
+    // Words without a good time get it from the others, also from another version of the song.
+    if (wordsKnown(lines) < 1 || careless(lines)) {
+      const others = new Map() // (half of them are copies: read once)
+      for (const x of [own, ...found].filter((x) => x?.hasWordSync).sort((a, b) => far(a) - far(b))) {
+        if (others.size > 7 || others.has(x.syncedLyrics)) continue
+        const theirs = read.get(x.lyricsfile) || wordLines(readLyricsfile(x.lyricsfile))
+        others.set(x.syncedLyrics, theirs && theirs !== lines ? { lines: theirs, far: far(x) > SAME } : null)
+        yield
+      }
+      lines = yield* lend(lines, [...others.values()].filter(Boolean))
+    }
+    forget()
+    return { lines, plain: null }
+  }
   forget()
-  if (lines.length) return { lines, plain: null }
   // Another version's times would be wrong all the time, so without any.
   const plain = own?.plainLyrics || [...found].sort((a, b) => far(a) - far(b)).find((x) => x.plainLyrics)?.plainLyrics
   return { lines, plain: plain ? String(plain).slice(0, 5e4) : null }
+}
+// Which part of the words has a moment of its own (0 to 1).
+export function wordsKnown(lines) {
+  let all = 0, known = 0
+  for (const { text, at, bits } of lines) {
+    const times = bits || at
+    all += Math.max(0, (times || sungWords(text)).length - 1)
+    if (times) for (let k = 1; k < times.length; k++) if (Number.isFinite(times[k])) known++
+  }
+  return all ? known / all : 1
 }
 export function pickLyrics(own, found, seconds) {
   const it = picking(own, found, seconds)
@@ -180,7 +208,7 @@ async function pickInTurns(own, found, seconds) {
 }
 
 const wait = (ms, value) => new Promise((r) => setTimeout(r, ms, value))
-const PATIENCE = 1500 // ms to wait for one answer, once the other one has lyrics
+const PATIENCE = 1500 // ms to wait for other answers, once one of them has lyrics
 const cache = new Map() // uri -> { result, sure, on }, sure: LRCLIB answered everything we asked
 function hold(uri, result, sure) {
   cache.delete(uri)
@@ -196,30 +224,65 @@ function remember(uri, result, sure) {
   if (sure && result.lines.length) putAway(uri, result)
 }
 
+// A search gives 20 entries at most, and for a well-known song those can all be ones
+// without the words' times while others have them. So when most words have none, it is
+// searched in other ways too. Those find other songs as well: only the same one counts.
+const FULL = 20, ENOUGH = 0.6
+const enough = (r) => r.lines.length > 0 && wordsKnown(r.lines) >= ENOUGH
+const alike = (a, b) => { const x = plain(a || ''), y = plain(b || ''); return Boolean(x && y) && (x.includes(y) || y.includes(x)) }
+
 // Asks LRCLIB for the song's own entry and for everything a search finds. Gives
 // { first, all }: the lyrics as soon as there is enough to go by, and when the rest
 // is in as well (that counts the next time you play the song).
 function lookUp({ uri, name, artist, album, duration }, again) {
-  const seconds = duration / 1000, limit = again ? GIVE_UP_AGAIN : GIVE_UP
-  let own, found, last // undefined: no answer (yet)
+  const seconds = duration / 1000, limit = again ? GIVE_UP_AGAIN : GIVE_UP, title = shortName(name)
+  let own, found // undefined: no answer (yet)
+  let last, best // which of those it went by the last time, and what came out
+  const ways = [] // the other searches that make sense
+  let wide = false // whether they are done
   const get = ask('get', limit, { track_name: name, artist_name: artist, album_name: album, duration: Math.round(seconds) }).then((x) => { own = x })
-  const search = ask('search', limit, { track_name: shortName(name), artist_name: artist }).then((x) => { found = x || [] })
+  const search = ask('search', limit, { track_name: title, artist_name: artist }).then((x) => {
+    found = x || []
+    // One that isn't full had everything there is, but for a title with something added
+    // ("Song - Live"): that can be the name of the album in there.
+    const full = found.length >= FULL
+    if (full || /\s[-–([]/.test(title)) ways.push({ q: `${title} ${artist}` })
+    if (full && album) ways.push({ track_name: title, artist_name: artist, album_name: album })
+    wide = !ways.length
+  })
   const both = Promise.allSettled([get, search])
   const look = async () => {
-    const sure = own !== undefined && found !== undefined
+    const all = own !== undefined && found !== undefined
     last = [own, found]
-    const result = await pickInTurns(own, found || [], seconds)
+    const result = await pickInTurns(own, found || [], seconds), sure = all && (wide || enough(result))
     remember(uri, result, sure)
     // Offline is not the same as "no lyrics".
-    return sure || result.lines.length ? result : { ...result, failed: true }
+    return (best = all || result.lines.length ? result : { ...result, failed: true })
   }
-  // One of them slow shouldn't hold up the lyrics when the other one has them.
-  const either = Promise.any([
+  const widen = async (result) => {
+    for (const query of ways) {
+      if (enough(result)) break
+      const known = new Set(found.map((x) => x.id)), more = (await ask('search', limit, query)) || []
+      const extra = more.filter((x) => !known.has(x.id) && alike(x.artistName, artist) && alike(x.trackName, title))
+      if (extra.length) { found = [...found, ...extra]; result = await look() }
+    }
+    wide = true
+    if (!enough(result)) remember(uri, result, true)
+    return result
+  }
+  // Something slow shouldn't hold up the lyrics when they are there: one of the first two
+  // answers, or the other searches after them.
+  const patience = Promise.any([
     get.then(() => own?.syncedLyrics || Promise.reject()),
     search.then(() => found.some((x) => x.syncedLyrics && off(x, seconds) <= SAME) || Promise.reject()),
-  ]).then(() => wait(PATIENCE), () => both)
-  const first = Promise.race([both, either]).then(look)
-  return { first, all: Promise.all([first, both]).then(() => (last[0] !== own || last[1] !== found) && look()) }
+  ]).catch(() => both).then(() => wait(PATIENCE))
+  const start = Promise.race([both, patience]).then(look)
+  const all = Promise.all([start, both]).then(async ([result]) => {
+    if (last[0] !== own || last[1] !== found) result = await look()
+    return own === undefined || found === undefined || wide || enough(result) ? result : widen(result).catch(() => best)
+  })
+  const first = start.then((result) => (enough(result) ? result : Promise.race([all, patience.then(() => best)])))
+  return { first, all }
 }
 
 const WEEK = 7 * 24 * 3600e3, WHILE = 5 * 60e3

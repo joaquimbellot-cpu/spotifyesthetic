@@ -879,28 +879,30 @@ const CHECKS = {
       await close()
     }))
   },
-  // A song that only has a time for each line: the whole line comes in when it
-  // starts, and nothing pretends to know when each word is sung.
-  async lyricWholeLines() {
+  // A song that only has a time for each line: its words still come one after the
+  // other, spread over the time the line is sung. Never the whole line at once.
+  async lyricLineTimes() {
     await few(3, STYLES.map((st) => async () => {
       const { page, errors, close } = await open({ position: 2500, words: false, settings: { mode: 'lyr', lyStyle: st.id, video: false } })
       await page.waitForSelector('.ls .wd', { state: 'attached' })
-      // When the first and the last word of each line light up.
+      // When each word of each line lights up.
       const seen = await page.evaluate(async (id) => {
         const out = new Map(), end = performance.now() + 7200
         const now = { chat: '.bub:last-child', type: '.lr:has(.cursor)', wall: '.lr.now', deep: '.grp:last-child' }[id] || (id === 'stars' ? '.sky:not(.out)' : '.line:not(.out)')
         while (performance.now() < end) {
           const all = [...document.querySelectorAll(`.ls ${now} .wd`)], on = all.filter((w) => w.classList.contains('on')).length
           const text = all.map((w) => w.textContent.replace(/\W/g, '')).join(''), o = out.get(text) || {}
-          if (on) o.first ??= window.fake.position()
-          if (on && on === all.length) o.last ??= window.fake.position()
+          o.on ||= []
+          while (o.on.length < on) o.on.push(window.fake.position())
+          o.all = o.on.length === all.length
           out.set(text, o)
           await new Promise((r) => setTimeout(r, 8))
         }
-        return [...out.values()].filter((o) => o.last).slice(1) // (not the one it started in)
+        return [...out.values()].filter((o) => o.all && o.on.length > 1).slice(1).map((o) => o.on) // (not the one it started in)
       }, st.id)
-      const off = seen.map(({ first, last }) => { const line = 1000 + Math.round((first - 1000) / 3000) * 3000; return [first - line + st.lead, last - line].map(Math.round) })
-      is(`${st.name}: a line without word times is there at once (${off.map((x) => x.join('–')).join(', ')} ms)`, off, (x) => x.length >= 1 && x.every(([a, b]) => a > -60 && a < 90 && b > -350 && b < 420))
+      // Those of one picture: how long it takes from the first to the last, and how many come at the same moment.
+      const took = seen.map((on) => [on.length, Math.round(on.at(-1) - on[0]), on.filter((t, k) => k && t - on[k - 1] < 60).length])
+      is(`${st.name}: without word times the words still come one by one (${took.map(([n, ms]) => `${n} in ${ms} ms`).join(', ')})`, took, (x) => x.length >= 1 && x.every(([n, ms, same]) => ms > (n - 1) * 110 && ms < 2900 && !same))
       if (errors.length) is(`${st.name}: no errors`, errors, [])
       await close()
     }))
@@ -1223,8 +1225,25 @@ const CHECKS = {
   },
   async pieces() {
     const lrc = buildSong([{ time: 0, text: 'one two three' }, { time: 3000, text: '' }, { time: 9000, text: '♪' }, { time: 12000, text: 'four' }])
-    is('no word timing: the line comes in as a whole', [lrc[0].whole, lrc[0].timed, ...lrc[0].words.map((w) => w.t)], [true, false, 0, 55, 110])
-    is('a line of one word has its moment, but the song no word times', [lrc[3].whole, lrc[3].timed, lrc[3].words[0].d], [false, false, 260])
+    const gaps = (l) => l.words.slice(1).map((w, k) => w.t - l.words[k].t)
+    is('no word timing: the words come one after the other, at the pace of singing', [lrc[0].timed, lrc[0].words[0].t, gaps(lrc[0]).every((x) => x > 200 && x < 700)], [false, 0, true])
+    // Its translation at the same moment, in every line.
+    const verse = Array.from({ length: 8 }, (_, k) => ({ time: k * 3000, text: 'I remember all the beautiful things you said' })), doubled = buildSong(verse.flatMap((l) => [{ time: l.time, text: 'and the same words again in another language here' }, l]))
+    is('a second line at the same moment doesn’t make the words go faster', doubled.filter((_, k) => k % 2).map((l) => gaps(l).map(Math.round)), buildSong(verse).map((l) => gaps(l).map(Math.round)))
+    const fast = (at) => buildSong([{ time: 0, text: 'one two three four five', at, end: 200 }, { time: 3000, text: 'six' }])[0]
+    is('words that come impossibly fast are timed like ones without a time', [fast([0, 30, 60, 90, 120]), fast([0, 400, 700, 1100, 1300])].map((l) => [l.timed, l.words.at(-1).t > 1000, gaps(l).every((x) => x > 150)]), [[false, true, true], [true, true, true]])
+    // (Only the first of them is right.)
+    const part = buildSong([{ time: 0, text: 'one two three four five six seven', bits: [0, 400, 430, 460, 490, 520, 2400] }, { time: 3000, text: 'eight' }])[0]
+    is('also when it is only a part of the line', [part.words[1].t, part.words[6].t, gaps(part).slice(1).every((x) => x > 250)], [400, 2400, true])
+    is('and quick words with no time to spare stay', buildSong([{ time: 0, text: 'one two three four five', at: [0, 80, 160, 240, 320] }, { time: 550, text: 'six' }])[0].words.map((w) => w.t), [0, 80, 160, 240, 320])
+    is('a line of one word has its moment, but the song no word times', [lrc[3].timed, lrc[3].words[0].t], [false, 12000])
+    const text = 'I remember all the beautiful things you said', inTime = (ms) => buildSong([{ time: 0, text }, { time: ms, text }, { time: 2 * ms, text }])[0]
+    is('a line with little time is sung faster, and is done before the next one', [1500, 2500].map((ms) => inTime(ms).words.at(-1).t), ([a, b]) => a > 900 && a < 1400 && b > a + 300 && b < 2400)
+    is('with a long pause after it the words don’t wait for the next line', inTime(20000).words.at(-1).t, (x) => x > 2000 && x < 5500)
+    is('a long word takes longer than a short one', gaps(inTime(4000)), (g) => g[4] > g[3] * 1.5 && g[1] > g[0])
+    // Some known: the others come between those.
+    const some = buildSong([{ time: 1000, text: 'one two three four five', bits: [0, null, 1500, null, null] }, { time: 5000, text: 'end' }])[0]
+    is('known words are on their moment and the others in between', [some.words[2].t, some.words[1].t > 1200 && some.words[1].t < 2300, some.words[3].t > 2600 && some.words[4].t < 4900, some.timed], [2500, true, true, false])
     const twin = buildSong([{ time: 1000, text: 'one two' }, { time: 4000, text: 'the same twice' }, { time: 4000, text: 'le même deux fois' }])
     is('of two lines at the same moment only the last one shows', [3700, 3800, 3999, 4000].map((t) => placeAt(twin, t, true).i), [0, 0, 0, 2])
     // What people sent in for one song: [id, seconds, how much later its lines come, word times?]
@@ -1249,10 +1268,10 @@ const CHECKS = {
     is('♪ and empty lines count as a break', lrc.map((l) => l.rest), [false, true, true, false])
     const long = buildSong([{ time: 0, text: Array.from({ length: 23 }, (_, k) => `w${k}`).join(' ') }, { time: 9000, text: 'end' }])
     const parts = splitLines(long, 9)
-    is('long lines are split without losing a word', [parts.map((l) => l.words.length), parts.flatMap((l) => l.words.map((w) => w.text)).length, parts.map((l) => l.from)], [[12, 11, 1], 24, [0, 12, 23]])
-    is('and the second half waits its turn', parts[1].time, (x) => x > 3000 && x < 6000)
+    is('long lines are split without losing a word', [parts.map((l) => l.words.length), parts.flatMap((l) => l.words.map((w) => w.text)).length, parts.map((l) => l.from)], [[8, 7, 8, 1], 24, [0, 8, 15, 23]])
+    is('and the other parts wait their turn', parts.slice(1, 3).map((l) => l.time), ([a, b]) => a > 1500 && a < 4000 && b > a + 1200 && b < 7000)
     const sung23 = buildSong([{ time: 0, end: 8000, at: Array.from({ length: 23 }, (_, k) => k * 340), text: long[0].text }, { time: 9000, text: 'end' }]), nines = splitLines(sung23, 9)
-    is('with word times shorter ones', [nines.map((l) => l.words.length), nines.map((l) => l.from)], [[8, 7, 8, 1], [0, 8, 15, 23]])
+    is('with word times as well', [nines.map((l) => l.words.length), nines.map((l) => l.from)], [[8, 7, 8, 1], [0, 8, 15, 23]])
     let wrong = 0
     for (let t = 0; t < 10000; t += 37) { const a = placeAt(sung23, t), b = placeAt(nines, t); if (sung23[a.i].from + a.k !== nines[b.i].from + b.k) wrong++ }
     is('and stay on time', wrong, 0)

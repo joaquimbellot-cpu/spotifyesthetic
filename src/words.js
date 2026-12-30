@@ -19,6 +19,37 @@ export const isRtl = (text) => RTL.test(text)
 // How many letters wide a text is: a Chinese or Japanese one counts for two.
 export const letters = (text) => { let n = 0; for (const c of text) n += WIDE.test(c) ? 2 : 1; return n }
 
+// How much there is to sing in a word, about: { syl, len, wide } its syllables and
+// letters, and apart from those the Chinese, Japanese and Korean ones (`wide`), of
+// which each is about a syllable by itself (a kana is a shorter one).
+const VOWELS = /[aeiouyàâäáãåæèéêëìíîïòóôöõøœùúûüýÿаеёиоуыэюяіїαεηιουω]+/g
+const KANA = /[\p{sc=Hiragana}\p{sc=Katakana}]/gu, SIGN = /[\p{sc=Han}\p{sc=Hangul}]/gu
+const count = (s, re) => s.match(re)?.length || 0
+export function syllables(text) {
+  const s = text.normalize('NFC').toLowerCase(), wide = count(s, SIGN) + count(s, KANA) * 0.6
+  const rest = s.replace(SIGN, '').replace(KANA, '').replace(/[^\p{L}\p{N}]/gu, '')
+  // (the e at the end of "time" and "times" is silent)
+  return { syl: rest ? Math.max(1, count(rest.replace(/([^aeiouy])e(s|d)?$/, '$1'), VOWELS)) : 0, len: rest.length, wide }
+}
+
+// The moments of a line's words (ms) without those that nobody can sing (null): in some
+// people's files a whole line, or four or more words of it, rattle by in no time, with
+// time to spare before what comes next (`next`: when the next line starts). Compared
+// with other files of the same songs, working those words out (sung.js) is closer for 3
+// lines in 4. Less extreme ones can just as well be right.
+export function singable(times, next) {
+  const out = [...times], n = times.length
+  for (let i = 0; i < n - 3; i++) {
+    for (let j = n - 1; j > i + 2; j--) {
+      const took = times[j] - times[i], least = j - i === n - 1 ? 100 : 70 // ms for a word
+      if (took <= 0 || took >= least * (j - i) || (times[j + 1] ?? next) - times[i] < took * 1.8) continue
+      out.fill(null, i + 1, j + 1)
+      i = j
+    }
+  }
+  return out
+}
+
 let cutter
 function cut(token) {
   if (!PACKED.test(token) || typeof Intl === 'undefined' || !Intl.Segmenter) return [token]

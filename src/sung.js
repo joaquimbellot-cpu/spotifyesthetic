@@ -2,69 +2,103 @@
 // lyrics, and a hook that says which word the singer is at.
 //
 // There is one rule for all of it: a word is there to read TOUCH before it is sung.
-// A song that only has times for its lines gets no made-up times for its words:
-// the whole line comes in when it starts, the way Spotify shows its lyrics. (On 143
-// songs guessed words were half a second off or more 43% of the time.)
+// Most songs come with the moment of every word (lyrics.js). Where a word has none, it
+// is worked out from the times around it: how long the words are, how much time the
+// line has, and how fast this song is sung. Measured on 115 songs whose word times are
+// reliable, half of those moments are within 0.2 s and 1 in 6 is more than half a
+// second off. (Showing the whole line when it starts was that for 7 words in 10.)
 import { useEffect, useState } from 'react'
+import { isSmall } from './strong.js'
 import { useWindowShown } from './util.js'
-import { isRtl, letters, sings, sungWords } from './words.js'
+import { isRtl, singable, sings, sungWords, syllables } from './words.js'
 
 // Just before it is sung. In a study of lyrics people stopped feeling them as in
 // time at 0.3 s early and 0.2 s late (Lizé Masclef e.a., ISMIR 2021).
 export const TOUCH = 100
 // Styles that show the line before its words light up do so this much earlier.
 const EARLY = 250
-// A whole line: its words come in one right after the other, all within a moment.
-const STEP = 55, RIPPLE = 420, QUICK = 260
-const ripple = (n) => Math.min(STEP, RIPPLE / n)
 
-// About how long a word takes to sing. Only used to share out time between
-// words that were timed together, and between the parts of a very long line.
-const weight = (w) => 170 + 48 * Math.min(letters(w.text), 12)
-const total = (words) => words.reduce((n, w) => n + weight(w), 0)
+// How long a word takes to sing, compared with others: longer with more syllables and
+// more letters, a little shorter for the small ones, and with a breath after a comma.
+const COMMA = /[,;:.!?…)]\W*$/
+const long = (w) => {
+  const { syl, len, wide } = syllables(w.text)
+  return (100 + 55 * Math.min(len, 12) + 120 * syl + 330 * wide) * (isSmall(w.text) ? 0.85 : 1)
+}
+const sum = (list) => list.reduce((n, x) => n + x, 0)
+// The time (ms) that words take which would fill `room` and are `size` long in all.
+// A line that is followed at once by the next one is sung until then; a line with a
+// pause after it at the pace of the song. (Near the point where the two meet it is a
+// bit less than either.)
+const FULL = 0.92, BEND = 4.5
+const lasts = (room, size) => ((FULL * room) ** -BEND + size ** -BEND) ** (-1 / BEND)
 
-// When each word starts. `at` has the known moments; words that have the same one
-// were timed together and get a part of that time each. `gone` is when the next
-// line takes over.
-function spread(words, at, start, end, gone) {
-  const times = []
-  for (let a = 0, b; a < words.length; a = b) {
-    const t = at[a]
-    for (b = a + 1; b < words.length && at[b] <= t; b++);
-    const some = words.slice(a, b), sum = total(some)
-    const till = b < words.length ? at[b] : end > t ? end : null
-    const use = till !== null ? till - t : Math.min(Math.max(300, gone - t) * 0.88, sum * 1.15)
+// How fast a song is sung: ms for each unit of long(). Best known from the words that
+// have a time. Otherwise from the lines that leave the least time for theirs, because
+// those have no pause after them. (Not the ones with next to none, such as a line with
+// its translation at the same moment.)
+function paceOf(lines) {
+  const known = [], tight = []
+  for (const { ws, size, at, room } of lines) {
+    if (ws.length < 3) continue
+    if (at?.[0] != null && at.at(-1) != null && at.at(-1) > at[0]) known.push((at.at(-1) - at[0]) / sum(size.slice(0, -1)))
+    if (room > 300) tight.push(room / sum(size))
+  }
+  const part = (list, p) => list.sort((a, b) => a - b)[Math.floor(list.length * p)]
+  if (known.length > 4) return part(known, 0.5)
+  return 1.04 * (tight.length > 5 ? Math.min(3, Math.max(0.2, part(tight, 0.2))) : 1) ** 0.4
+}
+
+// When each word starts. `at` has the known moments (null: not known); words that have
+// the same one were timed together. The others get their part of the time between the
+// known ones. `gone` is when the next line takes over.
+function spread(size, at, start, end, gone, pace) {
+  const times = [], n = size.length
+  for (let a = 0, b; a < n; a = b) {
+    const t = a || at[0] != null ? at[a] : start
+    for (b = a + 1; b < n && !(at[b] != null && at[b] > t); b++);
+    const some = size.slice(a, b), all = sum(some)
+    // The last ones have until the line ends, when that is known, or the next one starts.
+    const use = b < n ? lasts(at[b] - t, all * pace) : end > t ? end - t : lasts(Math.max(300, gone - t), all * pace)
     let x = t
-    for (const w of some) { times.push(x); x += (weight(w) / sum) * use }
+    for (const s of some) { times.push(x); x += (s / all) * use }
   }
   // The last words get their turn before the next line takes over, if they are
   // nearly on time then. (Two people singing at once can't both be followed.)
-  for (let k = words.length - 1, by = gone - 150; k >= 0 && times[k] > by; k--, by -= 70) times[k] = Math.max(start, by, times[k] - EARLY)
+  for (let k = n - 1, by = gone - 150; k >= 0 && times[k] > by; k--, by -= 70) times[k] = Math.max(start, by, times[k] - EARLY)
   return times
 }
 
-// [{ time, show, text, words: [{ text, t, d, glue }], from, rest, timed, whole, rtl }]
+// [{ time, show, text, words: [{ text, t, d, glue }], from, rest, timed, rtl }]
 //   t     when the word starts (ms into the song), d how long it lasts
 //   glue  written against the word before it, without a space
 //   show  when the line can be on screen, before its first word is sung
 //   from  how many words the song has before this line
 //   rest  nobody sings here
 //   timed the words' own moments are known
-//   whole only the line's own time is known, so it comes in as a whole
 export function buildSong(lines) {
   let from = 0
   let over = -Infinity // when the last word of the line before starts
-  return (lines || []).map((l, i, all) => {
-    const text = sings(l.text) ? l.text.trim() : ''
-    const next = all[i + 1]?.time ?? l.time + 5000
-    const ws = sungWords(text)
+  const all = (lines || []).map((l, i, all) => {
+    const text = sings(l.text) ? l.text.trim() : '', ws = sungWords(text), next = all[i + 1]?.time ?? l.time + 5000
     const at = l.bits?.length === ws.length ? l.bits : l.at && ws.map((w) => l.at[w.tok])
-    const own = Boolean(at?.length && at.every(Number.isFinite)), known = own ? at.map((x) => l.time + x) : ws.length === 1 ? [l.time] : null
-    const step = ripple(ws.length), times = known ? spread(ws, known, l.time, l.end, next) : ws.map((_, k) => l.time + k * step)
-    const words = ws.map((w, k) => ({ text: w.text, glue: w.glue, t: times[k], d: own ? Math.min(1400, Math.max(90, (times[k + 1] ?? Math.max(l.end || next, times[k] + 200)) - times[k])) : QUICK }))
+    return { l, text, ws, next, room: Math.max(300, next - l.time), size: ws.map((w, k) => long(w) + (k < ws.length - 1 && COMMA.test(w.text) ? 240 : 0)), at: at && at.map((x) => (Number.isFinite(x) ? l.time + x : null)) }
+  })
+  const pace = paceOf(all)
+  return all.map(({ l, text, ws, next, size, at }) => {
+    let known = at || ws.map(() => null), end = known.some((x) => x !== null) ? l.end : null
+    let t = spread(size, known, l.time, end, next, pace)
+    // (Words borrowed from lines that are broken off somewhere else can still be too fast.)
+    const ok = singable(t, next)
+    if (at && ok.includes(null)) {
+      known = known.map((x, k) => (ok[k] === null ? null : x))
+      if (ok.at(-1) === null) end = null
+      t = spread(size, known, l.time, end, next, pace)
+    }
+    const words = ws.map((w, k) => ({ text: w.text, glue: w.glue, t: t[k], d: Math.min(1400, Math.max(90, (t[k + 1] ?? (end > t[k] ? end : t[k] + size[k] * pace)) - t[k])) }))
     const show = ws.length && next > l.time ? Math.min(l.time, Math.max(l.time - EARLY, over + 200)) : l.time
     over = words.at(-1)?.t ?? l.time
-    const line = { time: l.time, show, text, words, from, rest: !words.length, timed: own && new Set(known).size >= ws.length * 0.6, whole: Boolean(ws.length && !known), rtl: isRtl(text) }
+    const line = { time: l.time, show, text, words, from, rest: !words.length, timed: ws.length > 0 && new Set(known.filter((x) => x !== null)).size >= ws.length * 0.6, rtl: isRtl(text) }
     from += words.length
     return line
   })
@@ -73,20 +107,15 @@ export function buildSong(lines) {
 const join = (words) => words.map((w, k) => (k && !w.glue ? ' ' : '') + w.text).join('')
 
 // For styles that show a whole line at once: lines with more words than `max`
-// become a few shorter ones, so the words can stay big. One that comes in as a
-// whole may have twice as many: nobody knows when its second half is sung.
+// become a few shorter ones, so the words can stay big.
 export function splitLines(song, max) {
-  const most = (l) => (l.whole ? max * 2 : max)
-  if (song.every((l) => l.words.length <= most(l))) return song
-  return song.flatMap((l, i) => {
+  if (song.every((l) => l.words.length <= max)) return song
+  return song.flatMap((l) => {
     const n = l.words.length
-    if (n <= most(l)) return [l]
-    const parts = Math.ceil(n / most(l))
-    const sung = l.whole && Math.min(((song[i + 1]?.time ?? Infinity) - l.time) * 0.9, total(l.words))
+    if (n <= max) return [l]
+    const parts = Math.ceil(n / max)
     return Array.from({ length: parts }, (_, c) => {
-      const a = Math.round((c * n) / parts)
-      let words = l.words.slice(a, Math.round(((c + 1) * n) / parts))
-      if (l.whole) { const t = l.time + (a / n) * sung, step = ripple(words.length); words = words.map((w, k) => ({ ...w, t: t + k * step })) }
+      const a = Math.round((c * n) / parts), words = l.words.slice(a, Math.round(((c + 1) * n) / parts))
       return { ...l, words, text: join(words), from: l.from + a, time: c ? words[0].t : l.time, show: c ? words[0].t : l.show }
     })
   }).sort((a, b) => a.time - b.time) // two voices can overlap
