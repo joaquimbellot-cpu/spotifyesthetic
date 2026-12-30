@@ -133,7 +133,7 @@ export function LyricStylePanel({ set, setSet, close, art, style, look, vibe, ti
         )}
         {tab === 'timing' && (
           <>
-            <p className="muted">{timed === null ? 'This song has no timed lyrics.' : timed ? 'This song has the exact moment of every word.' : 'This song only has a time for each line, so when each word comes is worked out from that. It can be a little off.'}</p>
+            <p className="muted">{timed === null ? 'This song has no timed lyrics.' : timed ? 'This song comes with the moment of every word.' : 'This song doesn’t come with the moment of every word. The others are worked out from when each line starts, so they can be a little off.'}</p>
             {onNudge && (
               <div className="opt"><span>This song’s words</span>
                 <span className="step">

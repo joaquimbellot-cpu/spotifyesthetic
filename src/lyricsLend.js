@@ -15,6 +15,7 @@ const ENOUGH = 0.95 // of the words have their moment: no need to look any furth
 // 10 is half a second off or more, below it 1 in 3, worse than working it out in sung.js.)
 const STEADY = 0.6
 const CARELESS = 180 // ms: when the same line sung again differs this much
+const MOST = 4e6 // words × words to compare: far more than any song, but it would hold up the app
 
 // All words of some lyrics in a row: { p, t, by, l, k }, word `k` of line `l`, which
 // starts at `by`. `t` is null when only the line's own time is known.
@@ -107,18 +108,21 @@ export function* lend(lines, others) {
   if (!wanted) return lines
   const offers = []
   for (const { lines: theirs, far } of others) {
-    const b = inRow(theirs), { times, steady } = borrow(a, b, far)
+    const b = inRow(theirs)
+    if (a.length * b.length > MOST) continue
+    const { times, steady } = borrow(a, b, far)
     const more = times.filter((t, i) => t !== null && a[i].k).length / wanted
-    if (steady >= STEADY) offers.push({ times, more, odd: uneven(b), rank: more * steady - (far ? 0.15 : 0) })
+    if (steady >= STEADY) offers.push({ times, more, steady, odd: uneven(b), rank: more * steady - (far ? 0.15 : 0) })
     yield
   }
   offers.sort((x, y) => y.rank - x.rank)
-  // Careless ones make way for much better ones, and only fill what those don't know.
-  const better = odd > CARELESS && offers.filter((x) => x.more > 0.8 && x.odd !== null && x.odd < odd * 0.6).sort((x, y) => x.odd - y.odd)[0]
+  // Careless ones make way for much better ones of nearly the same recording, and only
+  // fill what those don't know.
+  const better = odd > CARELESS && offers.filter((x) => x.more > 0.8 && x.steady > 0.75 && x.odd !== null && x.odd < odd * 0.6).sort((x, y) => x.odd - y.odd)[0]
   if (better) { have = a.map(() => null); offers.unshift(better, { times: own }) }
   for (const { times } of offers) {
     if (known() >= a.length * ENOUGH) break
-    fill(a, have, times)
+    fill(lines, a, have, times)
   }
   const out = lines.map((l) => ({ ...l }))
   a.forEach((w, i) => { if (have[i] !== null) (out[w.l].bits ||= [])[w.k] = have[i] - w.by })
@@ -127,14 +131,15 @@ export function* lend(lines, others) {
 }
 
 // Whole lines at a time: the words of one line come from the one that knows most of them,
-// and the next one only fills what is between them.
-function fill(a, have, times) {
+// and the next one only fills what is between them. Not what comes after the next line (or
+// pause) has begun: those words would never be seen. (sung.js can move one a bit forward.)
+function fill(lines, a, have, times) {
   for (let i = 0, j; i < a.length; i = j) {
     for (j = i; j < a.length && a[j].l === a[i].l; j++);
-    const by = a[i].by, next = a[j]?.by ?? Infinity
+    const by = a[i].by, next = lines[a[i].l + 1]?.time ?? Infinity
     for (let k = i; k < j; k++) {
       const t = times[k]
-      if (have[k] !== null || t === null || t < by - 300 || t > next + 500) continue
+      if (have[k] !== null || t === null || t < by - 300 || t > next + 100) continue
       let low = -Infinity, high = Infinity
       for (let x = i; x < j; x++) if (have[x] !== null) { if (x < k) low = Math.max(low, have[x]); else high = Math.min(high, have[x]) }
       if (t > low && t < high) have[k] = Math.max(by, t)

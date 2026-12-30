@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react'
 import { isSmall } from './strong.js'
 import { useWindowShown } from './util.js'
-import { isRtl, sings, sungWords, syllables } from './words.js'
+import { isRtl, rushed, sings, sungWords, syllables } from './words.js'
 
 // Just before it is sung. In a study of lyrics people stopped feeling them as in
 // time at 0.3 s early and 0.2 s late (Lizé Masclef e.a., ISMIR 2021).
@@ -35,13 +35,14 @@ const lasts = (room, size) => ((FULL * room) ** -BEND + size ** -BEND) ** (-1 / 
 
 // How fast a song is sung: ms for each unit of long(). Best known from the words that
 // have a time. Otherwise from the lines that leave the least time for theirs, because
-// those have no pause after them.
+// those have no pause after them. (Not the ones with next to none, such as a line with
+// its translation at the same moment.)
 function paceOf(lines) {
   const known = [], tight = []
   for (const { ws, size, at, room } of lines) {
     if (ws.length < 3) continue
     if (at?.[0] != null && at.at(-1) != null && at.at(-1) > at[0]) known.push((at.at(-1) - at[0]) / sum(size.slice(0, -1)))
-    tight.push(room / sum(size))
+    if (room > 300) tight.push(room / sum(size))
   }
   const part = (list, p) => list.sort((a, b) => a - b)[Math.floor(list.length * p)]
   if (known.length > 4) return part(known, 0.5)
@@ -85,9 +86,11 @@ export function buildSong(lines) {
   })
   const pace = paceOf(all)
   return all.map(({ l, text, ws, next, size, at }) => {
-    const none = !at || at.every((x) => x === null)
-    const times = spread(size, none ? ws.map(() => null) : at, l.time, none ? null : l.end, next, pace)
-    const words = ws.map((w, k) => ({ text: w.text, glue: w.glue, t: times[k], d: Math.min(1400, Math.max(90, (times[k + 1] ?? (l.end > times[k] ? l.end : times[k] + size[k] * pace)) - times[k])) }))
+    let none = !at || at.every((x) => x === null)
+    const times = () => spread(size, none ? ws.map(() => null) : at, l.time, none ? null : l.end, next, pace)
+    let t = times()
+    if (!none && rushed(t, next - l.time)) { none = true; t = times() }
+    const words = ws.map((w, k) => ({ text: w.text, glue: w.glue, t: t[k], d: Math.min(1400, Math.max(90, (t[k + 1] ?? (!none && l.end > t[k] ? l.end : t[k] + size[k] * pace)) - t[k])) }))
     const show = ws.length && next > l.time ? Math.min(l.time, Math.max(l.time - EARLY, over + 200)) : l.time
     over = words.at(-1)?.t ?? l.time
     const line = { time: l.time, show, text, words, from, rest: !words.length, timed: !none && new Set(at.filter((x) => x !== null)).size >= ws.length * 0.6, rtl: isRtl(text) }

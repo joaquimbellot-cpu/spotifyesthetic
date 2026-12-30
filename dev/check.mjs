@@ -1227,6 +1227,11 @@ const CHECKS = {
     const lrc = buildSong([{ time: 0, text: 'one two three' }, { time: 3000, text: '' }, { time: 9000, text: '♪' }, { time: 12000, text: 'four' }])
     const gaps = (l) => l.words.slice(1).map((w, k) => w.t - l.words[k].t)
     is('no word timing: the words come one after the other, at the pace of singing', [lrc[0].timed, lrc[0].words[0].t, gaps(lrc[0]).every((x) => x > 200 && x < 700)], [false, 0, true])
+    // Its translation at the same moment, in every line.
+    const verse = Array.from({ length: 8 }, (_, k) => ({ time: k * 3000, text: 'I remember all the beautiful things you said' })), doubled = buildSong(verse.flatMap((l) => [{ time: l.time, text: 'and the same words again in another language here' }, l]))
+    is('a second line at the same moment doesn’t make the words go faster', doubled.filter((_, k) => k % 2).map((l) => gaps(l).map(Math.round)), buildSong(verse).map((l) => gaps(l).map(Math.round)))
+    const fast = (at) => buildSong([{ time: 0, text: 'one two three four five', at, end: 200 }, { time: 3000, text: 'six' }])[0]
+    is('words that come impossibly fast are timed like ones without a time', [fast([0, 30, 60, 90, 120]), fast([0, 400, 700, 1100, 1300])].map((l) => [l.timed, l.words.at(-1).t > 1000, gaps(l).every((x) => x > 150)]), [[false, true, true], [true, true, true]])
     is('a line of one word has its moment, but the song no word times', [lrc[3].timed, lrc[3].words[0].t], [false, 12000])
     const text = 'I remember all the beautiful things you said', inTime = (ms) => buildSong([{ time: 0, text }, { time: ms, text }, { time: 2 * ms, text }])[0]
     is('a line with little time is sung faster, and is done before the next one', [1500, 2500].map((ms) => inTime(ms).words.at(-1).t), ([a, b]) => a > 900 && a < 1400 && b > a + 300 && b < 2400)

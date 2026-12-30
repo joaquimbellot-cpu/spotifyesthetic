@@ -32,6 +32,15 @@ export function syllables(text) {
   return { syl: rest ? Math.max(1, count(rest.replace(/([^aeiouy])e(s|d)?$/, '$1'), VOWELS)) : 0, len: rest.length, wide }
 }
 
+// Word times nobody can sing: under a tenth of a second for each word, with time to
+// spare before the next line (`room`, ms from the start of this one). In some people's
+// files a whole line rattles by like that. Another file of the same song, or working the
+// words out (sung.js), was closer for 9 in 10 of those lines.
+export function rushed(times, room) {
+  const n = times.length - 1, took = times[n] - times[0]
+  return n > 2 && took > 0 && took < n * 100 && room > took * 1.8
+}
+
 let cutter
 function cut(token) {
   if (!PACKED.test(token) || typeof Intl === 'undefined' || !Intl.Segmenter) return [token]
