@@ -303,9 +303,12 @@ export default ({ open, sleep, is, until, ready }) => ({
       window.fetch = async (...a) => { if (hold && String(a[0]).includes(hold)) await go; return f(...a) }
       if (change) new Function(change)()
       window.seen = []
+      // Is the playing song in sight? `inSight`: how many songs were drawn when it first was.
+      window.sees = () => { const [l, on] = ['.list', '.list .row.on'].map((x) => document.querySelector(x)?.getBoundingClientRect()); return Boolean(on) && on.top >= l.top && on.bottom <= l.bottom }
       new MutationObserver(() => {
         const l = document.querySelector('.list'), now = l && (l.innerText.includes('Loading') ? 'Loading' : l.querySelectorAll('.row').length)
         if (now !== null && now !== window.seen.at(-1)) window.seen.push(now)
+        if (!window.inSight && window.sees()) window.inSight = now
       }).observe(document, { childList: true, subtree: true })
     })
     const kept = () => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('kept-songs')); return [JSON.parse(localStorage.getItem('kept-playlists'))?.length, s?.id, s?.version, s?.songs.length] })
@@ -325,6 +328,17 @@ export default ({ open, sleep, is, until, ready }) => ({
     is('the next start shows them before Spotify has answered', [await rows(60), await page.locator('.pls button').count(), await page.locator('.pls button.on').innerText()], [true, 9, 'Morning coffee'])
     await page.evaluate(() => window.letGo()); await sleep(400)
     is('without “Loading songs…” or asking for the songs again', [(await seen()).includes('Loading'), await asked()], [false, 0])
+
+    // The playing song is far down the list, and the in-app player takes its time.
+    await again({ change: `(${() => {
+      const { start, Player } = window.fake, { connect } = Player.prototype
+      start(Array.from({ length: 60 }, (_, k) => `spotify:track:t${k + 7}`), 30, 'spotify:playlist:p1')
+      Player.prototype.connect = async function () { await new Promise((r) => { window.connectNow = r }); return connect.call(this) }
+    }})()` })
+    await until(page, () => window.connectNow && window.inSight)
+    is('a playing song far down the list is in sight before the rest is drawn', await page.evaluate(() => window.inSight), (n) => n > 30 && n < 60)
+    await page.evaluate(() => window.connectNow())
+    is('and is still there when the rest follows', [await rows(60), await page.evaluate(() => window.sees())], [true, true])
 
     await again({ hold: '/items', change: "Object.assign(window.fake.playlists[1], { snapshot_id: 'new', n: 80, first: 100 })" })
     await rows(60); await sleep(500)
@@ -373,7 +387,7 @@ export default ({ open, sleep, is, until, ready }) => ({
     await page.keyboard.press('f'); const back = await page.locator('#aes .list .row').count()
     is('nor do they load again when you change screens', [focus, back, await page.evaluate(() => window.loading)], [130, 130, 0])
     await page.keyboard.press('l'); await page.getByLabel('Open Liked Songs').click()
-    is('or open them in the library', await page.locator('.songs .song').count(), 130)
+    is('or open them in the library', await until(page, () => document.querySelectorAll('.songs .song').length === 130, null, 4000))
     is('no errors with kept Liked Songs', errors, [])
     await close()
   },

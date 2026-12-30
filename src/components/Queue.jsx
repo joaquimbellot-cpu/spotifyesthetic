@@ -88,7 +88,14 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
   const browse = <button className="chip browse" onClick={openLib}>Browse · L</button>
 
   const ref = useRef(null)
-  const drawn = useMemo(() => (tracks?.length > most ? (most ? tracks.slice(0, most) : null) : tracks), [tracks, most])
+  const drawn = useMemo(() => {
+    if (!tracks || tracks.length <= most) return tracks
+    if (!most) return null
+    // Down to the playing song and a window-full more, so that the list opens in the
+    // right place. (Very far down, that many songs would hold up the player.)
+    const at = tracks.findIndex((t) => t.uri === p.track?.uri)
+    return tracks.slice(0, most + (at < 200 ? at + 1 : 0))
+  }, [tracks, most, p.track?.uri])
   const songs = up.open && !compact ? up.list : drawn
   const none = songs && !(up.open && !compact ? songs.mine.length + songs.missing.length + songs.rest.length : songs.length)
   const { small, busy, handlers } = useShrink(ref, { on: Boolean(float?.shrink), hold: float?.hold || none, wait: !songs || float?.leaving })
