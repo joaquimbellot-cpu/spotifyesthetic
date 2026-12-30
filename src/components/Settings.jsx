@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { hasYoutubeKey } from '../youtube.js'
+import { hasYoutubeKey, quotaUsedUp } from '../youtube.js'
 import { getOwnYoutubeKey, setOwnYoutubeKey } from '../config.js'
 
 const CLK = ['#5b9bff', '#c6ff3a', '#ff6b9a', '#f2f2f2', '#b18cff', '#ffb84d']
@@ -51,6 +51,7 @@ export function Settings({ set, setSet, onClose, p, me, onLogout }) {
             </span>
           </div>
         )}
+        {set.video && quotaUsedUp() && <p className="muted">YouTube's daily limit is used up. New songs get videos again tomorrow.</p>}
         {set.video && hasYoutubeKey() && (
           <Step label="Video timing" k="videoOffset" by={0.5} set={set} setSet={setSet} earlier="Video earlier" later="Video later" />
         )}

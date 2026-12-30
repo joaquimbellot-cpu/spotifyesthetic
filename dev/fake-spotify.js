@@ -15,6 +15,7 @@
     album: { id: `al${i % 40}`, name: `${NAMES[(i * 5) % 12]} LP`, uri: `spotify:album:al${i % 40}`, images: opt.coverless?.includes(i) ? [] : img(i % 40), artists: [{ name: ARTISTS[i % 5] }] },
     // Spotify sends the list of countries with every song (~185 of them).
     available_markets: Array.from({ length: 185 }, (_, k) => String.fromCharCode(65 + (k % 26)) + String.fromCharCode(65 + (k >> 3))),
+    ...opt.tracks?.[i], // a check can give a song another name or artist
   })
   const PLAYLISTS = (opt.playlists || [12, 60, 500, 30, 0, 25, 40, 18]).map((n, i) => ({
     id: `p${i}`, uri: `spotify:playlist:p${i}`, type: 'playlist', snapshot_id: `s${i}`, images: img(i + 20),
