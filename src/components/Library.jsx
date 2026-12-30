@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getAlbumTracks, getLiked, getPlaylistTracks, knownSongs, search } from '../spotify/api.js'
 import { Icon } from './Icons.jsx'
+import { useNearCovers } from '../nearCovers.js'
 import { AddButton } from './UpNext.jsx'
 import { fmt, pickImage, playsFrom, songsAround } from '../util.js'
 
@@ -29,6 +30,8 @@ export function Library({ p, playlists, me, recents, addRecent, onClose, up }) {
   const [view, setView] = useState(null) // { kind: 'playlist' | 'album' | 'liked', item }
   const inputRef = useRef(null)
   const wish = useRef(null) // Enter pressed before its results were in: { term, add }
+  const bodyRef = useRef(null)
+  useNearCovers(bodyRef) // for the tiles
 
   useEffect(() => { inputRef.current?.focus() }, [view])
 
@@ -103,7 +106,7 @@ export function Library({ p, playlists, me, recents, addRecent, onClose, up }) {
           <button className="close" onClick={onClose} aria-label="Close library">✕</button>
         </div>
 
-        <div className="libbody">
+        <div className="libbody" ref={bodyRef}>
           {q.trim() ? (
             <Results res={res} searching={searching} playSong={playSong} playCtx={playCtx} open={open} current={p.track?.uri} up={up} />
           ) : view ? (
@@ -147,7 +150,7 @@ function Tile({ title, sub, image, onOpen, onPlay, round, liked, playing }) {
       <div className="cwrap">
         <button className="tileopen" onClick={onOpen} title={title} aria-label={`Open ${title}`}>
           <span className={`cover${round ? ' round' : ''}${liked ? ' liked' : ''}`}>
-            {liked ? <Icon name="heart" /> : image ? <img src={image} alt="" loading="lazy" /> : <span className="ph">♪</span>}
+            {liked ? <Icon name="heart" /> : image ? <img data-src={image} alt="" /> : <span className="ph">♪</span>}
           </span>
         </button>
         <button className="tileplay" onClick={onPlay} aria-label={`Play ${title}`}><Icon name="play" /></button>
