@@ -35,14 +35,15 @@ let nextId = 1
 // ---------- album covers: saved to a small cache so GNOME can show them ----------
 
 const artCache = new Map() // url -> file path or promise
-// (Only GNOME needs them; the Windows popup shows the covers from Spotify directly.)
+// (Only the GNOME button reads them; the Windows popup and other systems show the covers from Spotify directly.)
 function artFile(url) {
-  if (process.platform !== 'linux' || !url || !/^https:\/\//.test(url)) return Promise.resolve('')
+  if (!isGnome() || !url || !/^https:\/\//.test(url)) return Promise.resolve('')
   const hit = artCache.get(url)
   if (hit) return Promise.resolve(hit)
   const file = path.join(ART_DIR, crypto.createHash('sha1').update(url).digest('hex').slice(0, 20) + '.jpg')
   if (fs.existsSync(file)) { artCache.set(url, file); return Promise.resolve(file) }
-  const job = net.fetch(url)
+  // A download that stalls is given up, so that a later report tries again.
+  const job = net.fetch(url, { signal: AbortSignal.timeout(15000) })
     .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
     .then((buf) => {
       fs.mkdirSync(ART_DIR, { recursive: true })
@@ -83,12 +84,14 @@ function snapshot() {
   const out = { running: true, window: true, loggedIn: Boolean(s.loggedIn) }
   if (!s.loggedIn || !s.track) return out
   const position = s.paused ? s.position : s.position + (Date.now() - s.at)
+  // The cache holds a promise while a cover downloads; the top bar needs text.
+  const art = artCache.get(s.track.image)
   return {
     ...out,
     paused: s.paused,
     position: Math.max(0, Math.min(position || 0, s.track.duration || 0)),
     device: s.device || '',
-    track: { ...s.track, art: s.track.art || artCache.get(s.track.image) || '' },
+    track: { ...s.track, art: s.track.art || (typeof art === 'string' ? art : '') },
   }
 }
 
@@ -151,8 +154,10 @@ function handle(req, res, url) {
   if (!url.pathname.startsWith('/topbar/')) return false
   // Only the top-bar button knows the token. Web pages can't send this header
   // to us (it would need permission we never give), so they can't press play.
-  const given = String(req.headers['x-topbar-token'] || '')
-  if (given.length !== token.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(token))) {
+  // Compare bytes: a header with characters above ASCII has more bytes than characters.
+  const given = Buffer.from(String(req.headers['x-topbar-token'] || ''))
+  const want = Buffer.from(token)
+  if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
     send(res, 403, { error: 'forbidden' })
     return true
   }
@@ -169,8 +174,11 @@ function handle(req, res, url) {
 const run = (cmd, args) => new Promise((resolve) => {
   execFile(cmd, args, { timeout: 5000 }, (err, stdout) => resolve(err ? null : String(stdout).trim()))
 })
+// null when it could not be read (an empty list reads as '@as []'): writing over
+// a list we have not seen would switch off the person's other extensions.
 const parseList = (s) => {
-  try { return JSON.parse(String(s || '[]').replace(/^@as\s*/, '').replace(/'/g, '"')) } catch { return null }
+  if (!s) return null
+  try { return JSON.parse(s.replace(/^@as\s*/, '').replace(/'/g, '"')) } catch { return null }
 }
 const gvList = (list) => `[${list.map((x) => `'${x}'`).join(', ')}]`
 
@@ -191,6 +199,10 @@ async function installExtension() {
   const files = { 'metadata.json': Buffer.from(JSON.stringify(meta, null, 2) + '\n') }
   for (const f of fs.readdirSync(EXT_SRC)) if (f !== 'metadata.json') files[f] = fs.readFileSync(path.join(EXT_SRC, f))
   fs.mkdirSync(dest, { recursive: true })
+  // Marks an install still to be switched on. Made before the files, so that a
+  // launch cut short or a gsettings failure is made up for by a later one.
+  const pending = path.join(dest, '.not-switched-on')
+  if (firstTime) fs.writeFileSync(pending, '')
   for (const [f, data] of Object.entries(files)) {
     let cur = null
     try { cur = fs.readFileSync(path.join(dest, f)) } catch { /* new file */ }
@@ -199,19 +211,33 @@ async function installExtension() {
 
   // Switch it on, once (if the person switches it off later, it stays off).
   // It shows up the next time they log in.
-  if (firstTime) {
-    const enabled = parseList(await run('gsettings', ['get', 'org.gnome.shell', 'enabled-extensions']))
-    if (enabled && !enabled.includes(EXT_UUID)) await run('gsettings', ['set', 'org.gnome.shell', 'enabled-extensions', gvList([...enabled, EXT_UUID])])
-    const disabled = parseList(await run('gsettings', ['get', 'org.gnome.shell', 'disabled-extensions']))
-    if (disabled?.includes(EXT_UUID)) await run('gsettings', ['set', 'org.gnome.shell', 'disabled-extensions', gvList(disabled.filter((x) => x !== EXT_UUID))])
-  }
+  if (!fs.existsSync(pending)) return
+  const result = await switchOn(!firstTime)
+  if (!result) return
+  fs.rmSync(pending, { force: true })
 
-  if (firstTime && Notification.isSupported()) {
+  if (result === 'on' && Notification.isSupported()) {
     new Notification({
       title: 'Top-bar player added',
       body: 'Log out and back in once, then hover the ♪ at the top of your screen to control the music.',
     }).show()
   }
+}
+
+// Adds the button to GNOME's lists. 'on' or 'off' says how it ended up, null that
+// gsettings failed. On a retry, "switched off" is the person's choice and stays.
+async function switchOn(retry) {
+  const get = async (key) => parseList(await run('gsettings', ['get', 'org.gnome.shell', key]))
+  const set = async (key, list) => (await run('gsettings', ['set', 'org.gnome.shell', key, gvList(list)])) !== null
+  const disabled = await get('disabled-extensions')
+  const enabled = await get('enabled-extensions')
+  if (!disabled || !enabled) return null
+  if (disabled.includes(EXT_UUID)) {
+    if (retry) return 'off'
+    if (!await set('disabled-extensions', disabled.filter((x) => x !== EXT_UUID))) return null
+  }
+  if (!enabled.includes(EXT_UUID) && !await set('enabled-extensions', [...enabled, EXT_UUID])) return null
+  return 'on'
 }
 
 // ---------- start / stop ----------

@@ -85,8 +85,13 @@ exports.run = async function smoke(win, origin, outDir) {
       const tray = require('./tray.cjs')
       const before = BrowserWindow.getAllWindows().length
       tray.open?.()
-      await new Promise((r) => setTimeout(r, 400)) // it closes itself ~0.8 s after the pointer is away
-      const pop = BrowserWindow.getAllWindows().find((w) => w !== win && w.isVisible())
+      // The popup is made on this first open, so give its page time to load. Once
+      // shown it closes itself ~0.8 s after the pointer is away.
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+      const shown = () => BrowserWindow.getAllWindows().find((w) => w !== win && w.isVisible())
+      for (let i = 0; i < 200 && BrowserWindow.getAllWindows().length > before && !shown(); i++) await sleep(50)
+      await sleep(400)
+      const pop = shown()
       report.tray = { windows: before, popupVisible: !!pop, bounds: pop?.getBounds() }
       if (pop) {
         report.tray.text = (await pop.webContents.executeJavaScript('document.body.innerText')).slice(0, 200)

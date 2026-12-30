@@ -19,7 +19,7 @@ export function useTopbar(p) {
       paused: p.paused,
       position: p.positionNow(),
       device: p.device?.name || '',
-      track: t ? { uri: t.uri, name: t.name, artists: t.artists, album: t.album, image: t.image, duration: t.duration } : null,
+      track: t ? { uri: t.uri, name: t.name, artists: t.artists, album: t.album, image: t.mini, duration: t.duration } : null,
     })
   }, [p.track?.uri, p.paused, p.position, p.at, p.device?.name])
 
