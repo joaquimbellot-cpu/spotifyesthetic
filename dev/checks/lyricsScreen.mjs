@@ -55,4 +55,20 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     }
     await Promise.all(['wall', 'edit', 'stars'].map(back))
   },
+  // Left in the moment between asking for full screen and getting it.
+  async lyricsLeftEarly() {
+    const { page, errors, close } = await open({ settings: { mode: 'lyr', video: false } })
+    await page.waitForSelector('#lyr .ls .wd', { state: 'attached' })
+    await page.evaluate(() => {
+      window.changes = []
+      document.addEventListener('fullscreenchange', () => window.changes.push(Boolean(document.fullscreenElement)))
+      // (K in the same moment as the click, before the browser can have answered)
+      addEventListener('click', () => dispatchEvent(new KeyboardEvent('keydown', { key: 'k' })), { once: true })
+    })
+    await page.getByRole('button', { name: 'Full screen' }).click()
+    await until(page, () => window.changes.length > 1, null, 3000)
+    is('leaving before full screen is there still leaves it', await page.evaluate(() => [window.changes, Boolean(document.fullscreenElement), Boolean(document.querySelector('#aes'))]), [[true, false], false, true])
+    is('no errors leaving early', errors, [])
+    await close()
+  },
 })

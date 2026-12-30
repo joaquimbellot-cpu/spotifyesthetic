@@ -51,13 +51,13 @@ function useFullscreen() {
     document.addEventListener('fullscreenchange', f)
     return () => document.removeEventListener('fullscreenchange', f)
   }, [])
-  const ours = useRef(false)
+  const ours = useRef(null) // our own request for full screen, which may still be on its way
   const flip = () => {
-    ours.current = !document.fullscreenElement
-    ;(document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())?.catch?.(() => {})
+    if (document.fullscreenElement) { ours.current = null; document.exitFullscreen()?.catch?.(() => {}) }
+    else ours.current = Promise.resolve(document.documentElement.requestFullscreen()).catch(() => {})
   }
   // The other screens have no button to leave it, so it ends with this one.
-  useEffect(() => () => { if (ours.current && document.fullscreenElement) document.exitFullscreen().catch(() => {}) }, [])
+  useEffect(() => () => { ours.current?.then(() => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}) }) }, [])
   return [full, flip]
 }
 
