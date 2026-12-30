@@ -108,6 +108,64 @@ export default ({ open, sleep, is, until }) => ({
     is('a video that cannot be embedded is hidden', gone.shown, false)
   },
 
+  // A video that has faded out must not go on decoding: the next song may have none.
+  async videoRest() {
+    const { page, close } = await open()
+    // Only the songs named in ytNone have no video. The player notes when it is paused, and can be made slow to start.
+    await page.addInitScript(() => {
+      localStorage.setItem('own-youtube-key', 'k')
+      window.ytNone = new Set()
+      window.fake.respond = (u) => u.hostname === 'www.googleapis.com' && (window.ytSpent
+        ? new Response('{}', { status: 403 })
+        : new Response(JSON.stringify({ items: window.ytNone.has(window.fake.cur()) ? [] : [{ id: { videoId: u.searchParams.get('q') }, snippet: { title: '', channelTitle: '' } }] })))
+      window.YT = { Player: class {
+        constructor(el, o) { window.ytPlayer = this; this.events = o.events; this.state = -1; this.pauses = []; this.loads = 0; setTimeout(() => o.events.onReady({ target: this })) }
+        set(s) { this.state = s; this.events.onStateChange({ data: s, target: this }) }
+        start() { if (!window.ytSlow) setTimeout(() => this.set(1)) }
+        mute() {} seekTo() {} destroy() {} getPlayerState() { return this.state }
+        loadVideoById(v) { this.id = v.videoId; this.loads++; this.state = -1; this.start() }
+        playVideo() { this.start() }
+        pauseVideo() { this.pauses.push(performance.now()); this.set(2) }
+      } }
+    })
+    await page.reload()
+    const shown = () => until(page, () => window.ytPlayer?.state === 1 && document.querySelector('.ytbg.on'))
+    const player = () => page.evaluate(() => ({ state: window.ytPlayer.state, pauses: window.ytPlayer.pauses.length, loads: window.ytPlayer.loads }))
+    await shown()
+    await sleep(1600)
+    // The next song has no video.
+    const after = await page.evaluate(async () => {
+      window.fake.skip(1); window.ytNone.add(window.fake.cur())
+      const at = performance.now()
+      await new Promise((r) => setTimeout(r, 900))
+      return window.ytPlayer.pauses.map((t) => t - at)
+    })
+    is('a song without a video pauses the old one once it has faded out', after.length === 1 && after[0] >= 450, true)
+    await page.evaluate(() => window.fake.skip(-1))
+    await shown()
+    is('going back plays and shows it again, without loading it anew', await player(), { state: 1, pauses: 1, loads: 1 })
+    // There and back before it has faded out.
+    await sleep(1600)
+    await page.evaluate(() => { window.fake.skip(1); setTimeout(() => window.fake.skip(-1), 100) })
+    await sleep(1500)
+    is('a video that is wanted again in time is not paused', await player(), { state: 1, pauses: 1, loads: 1 })
+    // The search fails.
+    await sleep(100)
+    await page.evaluate(() => { window.ytSpent = true; window.fake.skip(3) })
+    await until(page, () => window.ytPlayer.state === 2)
+    is('a failed search pauses the old video too', await player(), { state: 2, pauses: 2, loads: 1 })
+    // A video still loading when its song is left, which starts afterwards.
+    await sleep(1600)
+    await page.evaluate(() => { window.ytSpent = false; window.ytSlow = true; window.fake.skip(1) })
+    await until(page, () => window.ytPlayer.loads === 2)
+    await sleep(1600)
+    await page.evaluate(() => { window.fake.skip(1); window.ytNone.add(window.fake.cur()) })
+    await sleep(800)
+    await page.evaluate(() => window.ytPlayer.set(1))
+    is('a video that only starts after its song is gone is paused', (await player()).state, 2)
+    await close()
+  },
+
   // Which search result is taken. YouTube sends its titles HTML-escaped.
   async videoChoice() {
     const by = (name) => [{ name }]

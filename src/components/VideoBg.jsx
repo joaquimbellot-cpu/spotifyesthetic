@@ -59,8 +59,10 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
     const wait = hiddenAt.current + FADE - Date.now()
     if (wait > 0) { later('apply', wait, apply); return }
     if (loaded.current === w.id) {
-      // Same video as before (for example the same song again): just show it.
+      // Same video as before (for example the same song again): just show it,
+      // starting it first if it was paused while nothing showed.
       if (v.getPlayerState?.() === 1) reveal(w)
+      else v.playVideo?.()
       return
     }
     loaded.current = w.id
@@ -92,7 +94,10 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
           onReady: (e) => { if (dead) return; e.target.mute(); yt.current = e.target; apply() },
           onStateChange: (e) => {
             const w = want.current
-            if (e.data === 1 && w && loaded.current === w.id) reveal(w)
+            if (e.data !== 1) return
+            if (w && loaded.current === w.id) reveal(w)
+            // An old video that only gets going after it has faded out.
+            else if (!w && Date.now() - hiddenAt.current >= FADE) e.target.pauseVideo?.()
           },
           // Hide the video. Only a video that can never play here (bad id, removed,
           // private, embedding blocked) is forgotten; other errors may pass next time.
@@ -127,6 +132,9 @@ export function VideoBg({ p, offsetSec = 0, onStatus, sharp = false }) {
     cancel('start'); cancel('show'); cancel('apply'); cancel('search')
     setShown(false)
     hiddenAt.current = Date.now()
+    // Once it has faded out, the old video stops playing unless this song has one:
+    // unseen, it would go on decoding and streaming.
+    later('rest', FADE, () => { if (!want.current) yt.current?.pauseVideo?.() })
     if (!t) { report.current?.('none'); return }
     report.current?.('searching')
     const prev = last.current
