@@ -361,4 +361,52 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors', errors, [])
     await close()
   },
+
+  // A long list at the side goes on the screen a piece at a time, so a change of screen doesn't wait for all of it.
+  async sideSongsInPieces() {
+    const { page, errors, close } = await open({ playlists: [700, 40], index: 400, songMs: 900000, settings: { mode: 'aes', playlist: 'p0', video: false } })
+    // How many songs there are each time some arrive, and whether the playing one can be seen then.
+    await page.addInitScript(() => {
+      window.pieces = []
+      let had = 0
+      new MutationObserver(() => {
+        const n = document.querySelectorAll('.queue .rowwrap').length
+        if (n === had) return
+        had = n
+        const l = document.querySelector('.queue .list'), on = l?.querySelector('.row.on')
+        const a = on?.getBoundingClientRect(), b = l?.getBoundingClientRect()
+        // (after the list has been scrolled to it, which happens in the same go)
+        if (n) window.pieces.push({ n, playing: Boolean(a && a.bottom > b.top && a.top < b.bottom) })
+      }).observe(document, { childList: true, subtree: true })
+    })
+    await page.reload(); await ready(page)
+    await page.mouse.move(720, 450)
+    const rows = (n) => until(page, (k) => document.querySelectorAll('.queue .rowwrap').length === k, n)
+    const pieces = () => page.evaluate(() => window.pieces)
+    const inView = () => page.evaluate(() => { const l = document.querySelector('.queue .list'), a = l.querySelector('.row.on').getBoundingClientRect(), b = l.getBoundingClientRect(); return a.bottom > b.top && a.top < b.bottom })
+    const again = async (go, n) => { await page.evaluate(() => { window.pieces = [] }); await go(); await rows(n); await sleep(300); return pieces() }
+    await rows(700); await sleep(500)
+
+    for (const [name, screen] of [['Focus mode', '#foc'], ['and back in Aesthetic mode', '#aes']]) {
+      const got = await again(async () => { await page.keyboard.press('f'); await page.waitForSelector(`${screen} .row`) }, 700)
+      is(`${name} shows the songs up to the playing one first`, got[0]?.n, (n) => n > 400 && n < 500)
+      is(`${name} then has them all`, got.at(-1)?.n, 700)
+      is(`${name} has the playing song in view`, await inView())
+    }
+    // The songs that came later are watched like the others.
+    await page.mouse.move(150, 500)
+    await page.evaluate(() => { const l = document.querySelector('.queue .list'); l.scrollTop = l.scrollHeight })
+    is('a song put there later moves when it comes on screen', await until(page, () => document.querySelector('.queue .list > .rowwrap:last-child').hasAttribute('data-near'), null, 3000))
+
+    // (an early song plays now, so only the usual first piece is needed)
+    await page.evaluate(() => window.fake.skip(-399)); await sleep(500)
+    await page.getByRole('tab', { name: /Up next/ }).click(); await page.waitForSelector('.upn')
+    const tab = await again(() => page.getByRole('tab', { name: 'Playlist' }).click(), 700)
+    is('coming back from Up next starts with the first ones too', tab[0]?.n, (n) => n > 0 && n < 100)
+    await page.getByRole('button', { name: 'Morning coffee' }).click(); await rows(40)
+    const other = await again(() => page.getByRole('button', { name: 'Late night drive' }).click(), 700)
+    is('and so does picking a long playlist again', other.find((x) => x.n > 40)?.n, (n) => n < 100)
+    is('no errors', errors, [])
+    await close()
+  },
 })

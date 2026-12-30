@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getLiked, getPlaylistTracks } from '../spotify/api.js'
 import { PlaylistBar } from './PlaylistBar.jsx'
 import { AddButton, UpNext } from './UpNext.jsx'
@@ -7,8 +7,9 @@ import { useFloat, useShrink } from '../sideList.js'
 
 // The songs of the playlist. Drawn again only when the songs or the current
 // song change, not every time the player reports its position.
-const Songs = memo(function Songs({ tracks, current, onPlay, compact, waiting, onAdd }) {
-  return tracks.map((t, i) => (
+const Songs = memo(function Songs({ tracks, rows, current, onPlay, compact, waiting, onAdd }) {
+  // (kept, so that putting more of them on the screen leaves the ones there alone)
+  const all = useMemo(() => tracks.map((t, i) => (
     <div key={t.uri + i} className="rowwrap">
       <button className={`row${current === t.uri ? ' on' : ''}`} onClick={() => onPlay(t.uri)}>
         {!compact && <img src={pickImage(t.album?.images, 36)} alt="" loading="lazy" />}
@@ -16,8 +17,28 @@ const Songs = memo(function Songs({ tracks, current, onPlay, compact, waiting, o
       </button>
       <AddButton t={t} on={waiting.has(t.uri)} onAdd={onAdd} />
     </div>
-  ))
+  )), [tracks, current, onPlay, compact, waiting, onAdd])
+  return all.slice(0, rows)
 })
+
+// A long list goes on the screen a piece at a time: all of it at once held up
+// every change of screen. The first piece always reaches well past the playing
+// song. `list` says which list it is: another one starts small again.
+const FIRST = 60, MORE = 200
+function useRows(tracks, current, list) {
+  const at = useMemo(() => (tracks ? tracks.findIndex((t) => t.uri === current) : -1), [tracks, current])
+  const [put, setPut] = useState({ list, n: 0 })
+  if (put.list !== list) setPut({ list, n: 0 })
+  const total = tracks?.length || 0
+  const rows = Math.min(total, Math.max(FIRST, at + 30, put.n))
+  useEffect(() => {
+    if (rows >= total) return
+    let id // the next piece only after this one has been painted
+    const frame = requestAnimationFrame(() => { id = setTimeout(() => setPut({ list, n: rows + MORE })) })
+    return () => { cancelAnimationFrame(frame); clearTimeout(id) }
+  }, [rows, total, list])
+  return rows
+}
 
 // `float` (Aesthetic mode only) lets the songs float: { shrink, hold, leaving, onHide }.
 export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, compact, covers, openLib, up, float, className = '' }) {
@@ -62,8 +83,9 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
   const ref = useRef(null)
   const songs = up.open && !compact ? up.list : tracks
   const none = songs && !(up.open && !compact ? songs.mine.length + songs.missing.length + songs.rest.length : songs.length)
+  const rows = useRows(up.open && !compact ? null : tracks, p.track?.uri, `${up.open} ${selected}`)
   const { small, busy, handlers } = useShrink(ref, { on: Boolean(float?.shrink), hold: float?.hold || none, wait: !songs || float?.leaving })
-  useFloat(ref, { on: Boolean(float), small, leaving: Boolean(float?.leaving), current: p.track?.uri, songs, shows: `${up.open} ${selected} ${Boolean(songs)}` })
+  useFloat(ref, { on: Boolean(float), small, leaving: Boolean(float?.leaving), current: p.track?.uri, songs, rows, shows: `${up.open} ${selected} ${Boolean(songs)}` })
 
   return (
     <section ref={ref} className={`${compact ? 'flist open' : 'queue'} ${className}${small ? ' small' : ''}${busy ? ' busy' : ''}${float?.leaving ? ' leaving' : ''}`} {...(float ? handlers : null)}>
@@ -90,7 +112,7 @@ export function Queue({ p, playlists, shown, selected, onSelect, onEditBar, comp
               )}
               {tracks === null && <p className="muted">Loading songs…</p>}
               {tracks?.length === 0 && !blocked && <p className="muted">{pl.liked ? 'No liked songs yet. Press the heart on a song you like.' : 'No songs in this playlist yet.'}</p>}
-              {tracks?.length > 0 && <Songs tracks={tracks} current={p.track?.uri} onPlay={play} compact={compact} waiting={up.waiting} onAdd={up.add} />}
+              {tracks?.length > 0 && <Songs tracks={tracks} rows={rows} current={p.track?.uri} onPlay={play} compact={compact} waiting={up.waiting} onAdd={up.add} />}
             </div>
           )}
         </>

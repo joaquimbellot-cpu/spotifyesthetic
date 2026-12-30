@@ -90,8 +90,9 @@ export function useShrink(ref, { on, hold, wait }) {
 }
 
 // Everything that depends on where the songs are. `songs` changes with every
-// change to the list, `shows` when it's another list (another playlist or tab).
-export function useFloat(ref, { on, small, leaving, current, songs, shows }) {
+// change to the list, `rows` as more of it is put on the screen, `shows` when
+// it's another list (another playlist or tab).
+export function useFloat(ref, { on, small, leaving, current, songs, rows, shows }) {
   const was = useRef({})
   useLayoutEffect(() => {
     const list = listOf(ref.current)
@@ -99,7 +100,7 @@ export function useFloat(ref, { on, small, leaving, current, songs, shows }) {
     const before = was.current
     was.current = { small, current, songs, shows }
     const same = before.current === current && before.songs === songs
-    const all = songsOf(list)
+    let all = songsOf(list)
     const next = list.classList.contains('upn') // Up next: the song that comes first counts, not the one playing
     const playing = next ? null : playingIn(list)
     const top = (x) => x.offsetTop - list.offsetTop
@@ -140,6 +141,7 @@ export function useFloat(ref, { on, small, leaving, current, songs, shows }) {
       const old = h
       h = list.clientHeight
       if (h === old || !h || (old && !small)) return
+      all = songsOf(list) // (more of them may be there by now)
       show(false); mark()
     })
     ro.observe(list)
@@ -182,7 +184,7 @@ export function useFloat(ref, { on, small, leaving, current, songs, shows }) {
     const ro = new ResizeObserver(look)
     ro.observe(list)
     return () => { list.removeEventListener('scroll', look); ro.disconnect(); io.disconnect() }
-  }, [on, songs])
+  }, [on, songs, rows])
 
   // They float in one after the other, and out again when you hide the list.
   useLayoutEffect(() => {
