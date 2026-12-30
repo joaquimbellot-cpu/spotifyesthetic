@@ -13,6 +13,13 @@ export function ColourBg({ src, tint, onTone }) {
   const repaint = useRef(null) // set while the cover takes its colour from the picked one
   // (above the other one, so a new cover is never painted with the colour before)
   useEffect(() => { picked.current = tint; repaint.current?.() }, [tint])
+  // A restarted graphics process (a driver reset, waking from sleep) hands the canvas back empty.
+  useEffect(() => {
+    const cv = ref.current
+    const again = () => shown.current && cv.getContext('2d').putImageData(new ImageData(shown.current, W, H), 0, 0)
+    cv.addEventListener('contextrestored', again)
+    return () => cv.removeEventListener('contextrestored', again)
+  }, [])
   useEffect(() => {
     let live = true, raf = 0, again = 0
     const cx = ref.current.getContext('2d')

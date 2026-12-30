@@ -37,10 +37,17 @@ export const EdgeLight = memo(function EdgeLight({ still, beat, one, two, light 
   const ref = useRef(null)
   useLayoutEffect(() => {
     const a = hexToRgb(one), b = hexToRgb(two), pale = b.map((x) => Math.round(255 - (255 - x) / 4))
-    ref.current.querySelectorAll('canvas').forEach((cv) => {
+    const el = ref.current
+    const draw = (cv) => {
       if (light) paint(cv, [255, 255, 255], pale, 1) // on a bright wall the light is white
       else paint(cv, a, b, 1)
-    })
+    }
+    el.querySelectorAll('canvas').forEach(draw)
+    // A restarted graphics process hands the canvases back empty. (The event
+    // doesn't bubble, so it is caught on its way down.)
+    const again = (e) => draw(e.target)
+    el.addEventListener('contextrestored', again, true)
+    return () => el.removeEventListener('contextrestored', again, true)
   }, [one, two, light])
   useEffect(() => {
     if (!beat || still || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
