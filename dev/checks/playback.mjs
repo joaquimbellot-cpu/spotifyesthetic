@@ -1077,6 +1077,7 @@ export default ({ open, sleep, is, until, ready, few }) => {
           await page.evaluate(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms === 10000 ? 300 : ms, ...a) })
           await press('epeat', 2)
           await until(page, () => window.got.length, null, 3000)
+          await sleep(300)
           is('a press that is never answered does not block the button', [await mode(page), await got()], [2, ['track']])
           await close()
         },
