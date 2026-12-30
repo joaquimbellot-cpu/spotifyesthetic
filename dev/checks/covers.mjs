@@ -1,4 +1,6 @@
 // Checks for one part of the app: see the end of dev/check.mjs.
+import { createHash } from 'node:crypto'
+import { N, backdrop } from '../../src/backdrop.js'
 import { isFiller } from '../../src/strong.js'
 
 export default ({ open, sleep, is, until, ready, apiCalls }) => ({
@@ -304,5 +306,16 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
         await h.close()
       })(),
     ])
+  },
+  // Aesthetic mode's background is worked out with arrays that are used again and
+  // again, and in sums that are easy to get wrong: these are its exact dots.
+  async backdropdots() {
+    const paint = (colour) => Uint8ClampedArray.from({ length: N * N * 4 }, (_, i) => (i % 4 === 3 ? 255 : colour((i >> 2) % N, Math.floor((i >> 2) / N))[i % 4]))
+    const covers = [null, paint((x, y) => [x * 20, x * 20, y * 20]), paint((x, y) => (x < 5 ? [220, 40 + y * 9, 40] : y < 6 ? [30, 90 + x * 8, 210] : [240, 200, 30 + x * 6]))]
+    const print = (d) => { const x = backdrop(d, '#5b9bff'); return createHash('sha1').update(x.data).update(x.glow + x.clock).digest('hex').slice(0, 12) }
+    // (to change only when the background is meant to look different)
+    const dots = ['104d57165d30', '9e0694df47e6', '85f8993d7a5b']
+    is('the background comes out dot for dot as designed', covers.map(print), dots)
+    is('whatever cover came before', [2, 0, 1, 1].map((i) => print(covers[i])), [2, 0, 1, 1].map((i) => dots[i]))
   },
 })
