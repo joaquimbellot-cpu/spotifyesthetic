@@ -466,4 +466,51 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('no errors', errors, [])
     await close()
   },
+  // Covers in the playlist bar and on the Library's tiles are asked for as they come
+  // near, so hundreds of them aren't watched by the browser on every frame.
+  async nearCovers() {
+    const { page, errors, close } = await open({ playlists: Array(300).fill(3), settings: { mode: 'aes', video: false } })
+    await ready(page)
+    // Is there a picture in every cover you can see in this box?
+    const seen = (sel) => until(page, (sel) => {
+      const box = document.querySelector(sel).getBoundingClientRect()
+      const inView = [...document.querySelectorAll(`${sel} img`)].filter((i) => { const r = i.getBoundingClientRect(); return r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom })
+      return inView.length > 0 && inView.every((i) => i.complete && i.naturalWidth > 0)
+    }, sel)
+    const asked = (sel) => page.evaluate((sel) => document.querySelectorAll(`${sel} img[src]`).length, sel)
+    const scroll = (sel, to) => page.evaluate(([sel, to]) => { const el = document.querySelector(sel); el.scrollLeft = el.scrollWidth * to; el.scrollTop = el.scrollHeight * to }, [sel, to])
+    await until(page, () => document.querySelectorAll('.pls button').length === 301)
+    is('the playlist bar shows its covers', await seen('.pls'))
+    is('and not yet the ones far along it', await asked('.pls'), (n) => n < 40)
+    is('none is left to the browser to watch', await page.evaluate(() => document.querySelectorAll('.pls img[loading]').length), 0)
+    await scroll('.pls', 0.5)
+    is('scrolling the bar brings the covers there', await seen('.pls'))
+    await scroll('.pls', 1)
+    is('also at its end', await seen('.pls'))
+    // (a minimised window stops drawing the screen: nothing has a place then)
+    const had = await asked('.pls')
+    await page.evaluate(() => { document.querySelector('.view').hidden = true }); await sleep(200)
+    is('a screen that is not drawn asks for no more', await asked('.pls'), had)
+    await page.evaluate(() => { document.querySelector('.view').hidden = false })
+    await page.keyboard.press('l'); await page.waitForSelector('.lib')
+    is('the Library shows its covers', await seen('.libbody'))
+    is('and not yet the ones far down', await asked('.libbody'), (n) => n < 150)
+    for (const [to, where] of [[0.5, 'in the middle'], [1, 'at the end']]) {
+      await scroll('.libbody', to)
+      is(`and after scrolling there are covers ${where}`, await seen('.libbody'))
+    }
+    await page.locator('#libq').fill('a')
+    await page.waitForSelector('.libbody .tiles.row')
+    await scroll('.libbody', 1)
+    is('search results have their covers', await seen('.libbody'))
+    await page.evaluate(() => { const row = [...document.querySelectorAll('.libbody .tiles.row')].at(-1); row.scrollLeft = row.scrollWidth })
+    is('and so does the end of a row of them', await seen('.libbody'))
+    await page.locator('#libq').fill('')
+    await scroll('.libbody', 0)
+    is('back home the covers are there again', await seen('.libbody'))
+    await page.setViewportSize({ width: 2400, height: 4000 })
+    is('a much bigger window gets them all', await seen('.libbody'))
+    is('no errors', errors, [])
+    await close()
+  },
 })

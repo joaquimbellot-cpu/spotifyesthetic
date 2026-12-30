@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useNearCovers } from '../nearCovers.js'
 import { pickImage } from '../util.js'
 import { Icon } from './Icons.jsx'
 
@@ -20,7 +21,7 @@ export function barPlaylists(playlists, order, hidden) {
 
 // draggable is off so that dragging a cover scrolls the bar.
 const Heart = () => <i className="lk" aria-hidden="true"><Icon name="heart" /></i>
-const Cover = ({ src }) => (src ? <img src={src} alt="" loading="lazy" draggable={false} /> : <i aria-hidden="true" />)
+const Cover = ({ src }) => (src ? <img data-src={src} alt="" draggable={false} /> : <i aria-hidden="true" />)
 
 // The row of playlist pills. Scrolls with the mouse wheel, a trackpad, by
 // dragging, or with the arrows at its ends; the pencil opens the editor.
@@ -29,6 +30,7 @@ export function PlaylistBar({ shown, selected, onSelect, onEdit, covers }) {
   const ref = useRef(null)
   const [ends, setEnds] = useState({ l: false, r: false })
   const drag = useRef(null)
+  useNearCovers(ref)
 
   const measure = () => {
     const el = ref.current
