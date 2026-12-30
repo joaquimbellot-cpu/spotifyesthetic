@@ -60,18 +60,32 @@ function saveToken(t) {
   return token
 }
 
+// fetch by itself waits minutes for an answer that never comes (after sleep or a
+// change of network), and everything that waits for it freezes too. So give up
+// after a while: like being offline, that is an error without a status, which
+// keeps you logged in. Not too soon, because a login renewal whose answer is
+// thrown away can cost the login.
+export function timeLimit() {
+  const signal = AbortSignal.timeout(30000)
+  const say = () => Object.assign(new Error('Could not reach Spotify. Check your internet connection and try again.'), { name: 'TimeoutError' })
+  const gaveUp = (e) => { throw signal.aborted ? say() : e }
+  return { signal, gaveUp }
+}
+
 async function tokenRequest(body) {
+  const { signal, gaveUp } = timeLimit()
   const res = await fetch('https://accounts.spotify.com/api/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: getClientId(), ...body }),
-  })
+    signal,
+  }).catch(gaveUp)
   if (!res.ok) {
     const e = new Error(`Spotify login failed (${res.status})`)
     e.status = res.status
     throw e
   }
-  return res.json()
+  return res.json().catch(gaveUp)
 }
 
 // Called once when Spotify sends the browser back to /callback?code=...

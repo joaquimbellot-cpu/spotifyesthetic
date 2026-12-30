@@ -1,5 +1,5 @@
 // Small wrapper around the Spotify Web API (2026 endpoint names).
-import { getToken } from './auth.js'
+import { getToken, timeLimit } from './auth.js'
 
 const BASE = 'https://api.spotify.com/v1'
 
@@ -32,11 +32,13 @@ export async function api(path, { method = 'GET', query, body, sent, patience = 
   if (query) Object.entries(query).forEach(([k, v]) => v !== undefined && url.searchParams.set(k, v))
   sent?.()
   const asked = seconds()
+  const { signal, gaveUp } = timeLimit()
   const res = await fetch(url, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-  })
+    signal,
+  }).catch(gaveUp)
   if (res.status === 429) {
     // Too many requests: wait as long as Spotify asks, if that's short. A long
     // wait would leave buttons doing nothing for minutes, so say so instead.
@@ -53,7 +55,7 @@ export async function api(path, { method = 'GET', query, body, sent, patience = 
   // The token was turned down (for example the computer slept past its expiry):
   // get a fresh one and try once more.
   if (res.status === 401 && !retried) return api(path, { method, query, body, sent, patience }, true, waited)
-  const text = await res.text()
+  const text = await res.text().catch(gaveUp)
   // Some Spotify endpoints answer with plain text (an id) or nothing instead of JSON.
   let data = null
   if (text) { try { data = JSON.parse(text) } catch { data = text } }
