@@ -541,4 +541,10 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     is('desktop app: a clean exit of the page keeps the state', topbar.exports.snapshot().loggedIn, true)
     fs.rmSync(home, { recursive: true, force: true })
   },
+  // The window keeps its icon decoded for as long as the app runs.
+  desktopWindowIcon: async () => {
+    const png = readFileSync(new URL('../../desktop/electron/icon.png', import.meta.url))
+    // (A PNG's width and height are at bytes 16 and 20.)
+    is('desktop app: the window icon is 256 by 256', [png.readUInt32BE(16), png.readUInt32BE(20)], [256, 256])
+  },
 })
