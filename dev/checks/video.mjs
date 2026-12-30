@@ -59,4 +59,36 @@ export default ({ open, sleep, is, until }) => ({
     is('a video that cannot be embedded is forgotten', gone.cache[gone.uri], null)
     is('a video that cannot be embedded is hidden', gone.shown, false)
   },
+
+  // Which search result is taken. YouTube sends its titles HTML-escaped.
+  async videoChoice() {
+    const by = (name) => [{ name }]
+    // Each song with its results as [id, title, channel]; the id to take is 'right'.
+    const songs = [
+      ['an apostrophe in the name', "Don't Go", 'Ivory Drive', ['right', 'Ivory Drive - Don&#39;t Go (Music Video)'], ['other', 'Ivory Drive - Other Song (Official Video)']],
+      ['a curly apostrophe in the name', 'Don’t Stay', 'Ivory Drive', ['other', 'Ivory Drive - Other Song (Official Video)'], ['right', 'Ivory Drive - Don&#39;t Stay (Official Video)']],
+      ['an & in the artist', 'Salt & Smoke', 'Coast & Co', ['other', 'Salt &amp; Smoke (Official Video)', 'Some Fan'], ['right', 'Salt &amp; Smoke (Official Video)', 'Coast &amp; Co']],
+      ['"live" inside a word of the name', 'Alive', 'Ivory Drive', ['other', 'Ivory Drive - Other Song (Official Video)'], ['right', 'Ivory Drive - Alive (Official Video)']],
+      ['live and lyric videos still lose', 'Low Tide', 'Ivory Drive', ['live', 'Ivory Drive - Low Tide (Official Video) (Live)'], ['lyrics', 'Ivory Drive - Low Tide (Official Lyrics Video)'], ['right', 'Ivory Drive - Low Tide']],
+    ]
+    const { page, close } = await open({ tracks: songs.map(([, name, artist]) => ({ name, artists: by(artist) })) })
+    await page.addInitScript((songs) => {
+      localStorage.setItem('own-youtube-key', 'k')
+      window.fake.respond = (u) => {
+        if (u.hostname !== 'www.googleapis.com') return
+        const [, , artist, ...found] = songs.find(([, name, artist]) => u.searchParams.get('q').startsWith(`${artist} ${name} `))
+        const channel = artist.replace('&', '&amp;')
+        return new Response(JSON.stringify({ items: found.map(([videoId, title, channelTitle = channel]) => ({ id: { videoId }, snippet: { title, channelTitle } })) }))
+      }
+      window.YT = { Player: class { constructor(el, o) { setTimeout(() => o.events.onReady({ target: this })) } mute() {} loadVideoById() {} destroy() {} } }
+    }, songs)
+    await page.reload()
+    for (const [i, [what]] of songs.entries()) {
+      if (i) await page.evaluate(() => window.fake.skip(1))
+      const uri = `spotify:track:t${i}`
+      await until(page, (uri) => uri in JSON.parse(localStorage.getItem('yt-cache-v1') || '{}'), uri)
+      is(`the right video: ${what}`, await page.evaluate((uri) => JSON.parse(localStorage.getItem('yt-cache-v1') || '{}')[uri], uri), 'right')
+    }
+    await close()
+  },
 })

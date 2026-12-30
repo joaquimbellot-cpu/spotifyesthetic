@@ -19,6 +19,11 @@ function remember(uri, id) {
   try { localStorage.setItem(STORE, JSON.stringify(cache)) } catch { /* storage full */ }
 }
 
+// YouTube sends titles HTML-escaped, and either side may use curly quotes.
+const ENTITY = { amp: '&', quot: '"', lt: '<', gt: '>', '#39': "'" }
+const plain = (s) => (s || '').replace(/&(amp|quot|lt|gt|#39);/g, (_, e) => ENTITY[e])
+  .replace(/[‘’]/g, "'").replace(/[“”]/g, '"').toLowerCase()
+
 export async function findVideo(track) {
   const KEY = getYoutubeKey()
   if (!KEY || !track) return null
@@ -34,13 +39,14 @@ export async function findVideo(track) {
   const data = await res.json()
   const items = data.items || []
   const score = (it) => {
-    const t = (it.snippet.title || '').toLowerCase()
-    const ch = (it.snippet.channelTitle || '').toLowerCase()
+    const t = plain(it.snippet.title)
+    const ch = plain(it.snippet.channelTitle)
     let n = 0
-    if (t.includes(track.name.toLowerCase())) n += 3
+    if (t.includes(plain(track.name))) n += 3
     if (/official (music )?video/.test(t)) n += 3
-    if (ch.includes('vevo') || ch.includes(track.artist.toLowerCase())) n += 2
-    if (/lyric|audio|visuali[sz]er|live|cover|reaction/.test(t)) n -= 4
+    if (ch.includes('vevo') || ch.includes(plain(track.artist))) n += 2
+    // Whole words only: "Alive" is not a live recording.
+    if (/\b(lyrics?|audio|visuali[sz]ers?|live|cover(s|ed)?|reactions?)\b/.test(t)) n -= 4
     return n
   }
   const best = items.sort((a, b) => score(b) - score(a))[0]
