@@ -26,6 +26,18 @@ const DEFAULTS = {
   ...LYRIC_DEFAULTS,
 }
 
+// On Linux the app can always play by itself. But one hiccup used to be enough to offer
+// "Play through the Spotify app instead", and whoever took that has had to open Spotify
+// ever since. So that choice is taken back there, once: made again, it stays.
+const HERE_AGAIN = 'sound-here-again'
+try {
+  if (window.desktop?.platform === 'linux' && !localStorage.getItem(HERE_AGAIN)) {
+    localStorage.setItem(HERE_AGAIN, '1')
+    const kept = JSON.parse(localStorage.getItem('player-settings'))
+    if (kept?.output === 'spotify') localStorage.setItem('player-settings', JSON.stringify({ ...kept, output: 'app' }))
+  }
+} catch { /* ignore */ }
+
 // Timing is for right now: headphones differ, and so do videos. So it starts at zero.
 const TIMING = ['lyricsDelay', 'videoOffset']
 

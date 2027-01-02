@@ -215,22 +215,29 @@ export default ({ open, sleep, is, until, ready }) => ({
   async inAppNote() {
     const { page, close } = await open({ settings: { output: 'spotify' } })
     await ready(page)
-    await page.evaluate(() => window.fake.fire('initialization_error', { message: 'no Widevine' }))
+    const cannot = () => { for (let i = 0; i < 3; i++) window.fake.fire('initialization_error', { message: 'no Widevine' }) } // (it tries again twice)
+    await page.evaluate(cannot)
     await sleep(500)
     is('no note about the in-app player when the Spotify app is the output', await page.locator('.toast').count(), 0)
     await close()
     const app = await open({ settings: { output: 'app' }, paused: true })
     await ready(app.page)
     // (with no song in the in-app player, as where it can't play)
-    await app.page.evaluate(() => { window.fake.st.active = false; window.fake.emit(); window.fake.fire('initialization_error', { message: 'no Widevine' }) })
+    await app.page.evaluate(() => { window.fake.st.active = false; window.fake.emit() })
+    await app.page.evaluate(cannot)
     await until(app.page, () => document.querySelector('.toast')?.textContent.includes("Music can't play inside the app here"))
     is('the note stays when the app is the output, with a way out', await app.page.locator('.toast button.link').count(), 1)
-    // Play pressed with no device to play on: that note takes the first one's place.
+    // Play pressed: it tries once more, which goes wrong again, and there is no other
+    // device to play on. That note takes the first one's place.
     await app.page.clock.install()
-    await app.page.evaluate(() => { window.fake.respond = (u) => (u.pathname === '/v1/me/player/devices' ? new Response('{"devices":[]}') : undefined) })
+    await app.page.evaluate(() => {
+      window.fake.respond = (u) => (u.pathname === '/v1/me/player/devices' ? new Response('{"devices":[]}') : undefined)
+      const { connect } = window.fake.Player.prototype
+      window.fake.Player.prototype.connect = function () { setTimeout(() => this.fire('initialization_error', { message: 'no Widevine' }), 50); return connect.call(this) }
+    })
     await app.page.keyboard.press(' ')
-    await app.page.clock.runFor(1000)
-    const later = () => document.querySelector('.toast')?.textContent.includes('Open the Spotify app')
+    await app.page.clock.runFor(1500)
+    const later = () => document.querySelector('.toast')?.textContent.includes('or open the Spotify app')
     is('play with no device to play on says so', await until(app.page, later, null, 4000))
     await app.page.clock.fastForward(10000); await sleep(150)
     is('and that note stays too, with the way out', [await app.page.evaluate(later), await app.page.locator('.toast button.link').count()], [true, 1])

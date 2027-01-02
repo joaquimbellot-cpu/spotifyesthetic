@@ -82,6 +82,7 @@ export function Settings({ set, setSet, onClose, p, me, onLogout }) {
             <button className={set.output === 'spotify' ? 'on' : ''} onClick={() => setSet((s) => ({ ...s, output: 'spotify' }))}>Spotify app</button>
           </span>
         </div>
+        {set.output === 'spotify' && <p className="muted">When the Spotify app isn't open, the music plays in this app.</p>}
         {set.output === 'app' && p.deviceId && p.device && p.device.id !== p.deviceId && (
           <p className="muted">Music is playing on {p.device.name}. <button className="link" onClick={p.moveHere}>Move it here</button></p>
         )}
