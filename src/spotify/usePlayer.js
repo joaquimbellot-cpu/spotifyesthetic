@@ -167,6 +167,8 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const [inAppFailed, setInAppFailed] = useState(false)
   const failedRef = useRef(false) // the same, for what is still going on when it changes
   const setFailed = (v) => { failedRef.current = v; setInAppFailed(v) }
+  const retriedRef = useRef(false) // it was tried again since, and nothing was heard yet
+  const deadRef = useRef(false) // the song that is loaded here went wrong before you asked for it
   // True while the in-app player has a song loaded (playing or paused), so
   // commands go straight to it instead of through the Web API.
   const [sdkActive, setSdkActive] = useState(false)
@@ -232,9 +234,10 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // since then (from Spotify on your phone, say) and it does work, or it came here
   // because the Spotify app isn't open.
   const movedHereRef = useRef(false)
+  const byDefaultRef = useRef(false) // that last reason
   const notHere = () => outputRef.current !== 'app' && (failedRef.current || !movedHereRef.current)
   const letGo = () => { wantPlayRef.current = resumeRef.current = false } // no more help for the player here
-  useEffect(() => { movedHereRef.current = false }, [output])
+  useEffect(() => { movedHereRef.current = byDefaultRef.current = false }, [output])
   useEffect(() => {
     if (!inAppFailed) return
     movedHereRef.current = false
@@ -280,6 +283,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const sendTo = async (id, fn) => {
     const note = () => { hereAtRef.current = id === deviceRef.current ? Date.now() : 0 }
     note()
+    if (hereAtRef.current) deadRef.current = false
     try { const r = await fn(id); note(); return r } catch (e) { hereAtRef.current = 0; throw e }
   }
 
@@ -301,7 +305,9 @@ export function usePlayer(output, { fallbackContext } = {}) {
     let playErrors = []
     let gaveUp = false // it was found not to work here, and nothing was heard since
     let badStarts = 0
-    let againTimer = 0
+    let againTimer = 0 // not 0: a new try is about to be made
+    const notAgain = () => { clearTimeout(againTimer); againTimer = 0 }
+    const againIn = (ms, fn) => { notAgain(); againTimer = setTimeout(() => { againTimer = 0; fn() }, ms) }
     let lastPlayingUri = null
     let lastLocalAt = 0
     const setDevice = (id) => {
@@ -386,8 +392,9 @@ export function usePlayer(output, { fallbackContext } = {}) {
     const startOver = ({ resume = false } = {}) => {
       if (cancelled) return
       clearTimeout(watchdog)
-      clearTimeout(againTimer)
+      notAgain()
       resumeRef.current = resume
+      deadRef.current = false
       attempts = authRetries = 0
       setConnection('connecting')
       if (player) {
@@ -411,13 +418,13 @@ export function usePlayer(output, { fallbackContext } = {}) {
       everPlayed = true
       playErrors = []
       badStarts = 0
-      gaveUp = false
+      gaveUp = retriedRef.current = deadRef.current = false
       if (!failedRef.current) return
       setFailed(false)
       setSdkError((e) => (e?.startsWith(IN_APP_FAILED) || e === NOWHERE ? null : e))
     }
     const failed = (message) => {
-      clearTimeout(againTimer)
+      notAgain()
       playErrors = []
       const asked = wantPlayRef.current || askedRef.current
       gaveUp = true
@@ -519,8 +526,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
         setDevice(null) // (it can be connected all the same, and would take songs without a sound)
         if (!gaveUp && ++badStarts < 3) {
           setConnection('connecting')
-          clearTimeout(againTimer)
-          againTimer = setTimeout(() => startOver({ resume: toPlay() }), 2000 * badStarts)
+          againIn(2000 * badStarts, () => startOver({ resume: toPlay() }))
           return
         }
         setConnection('failed')
@@ -548,18 +554,21 @@ export function usePlayer(output, { fallbackContext } = {}) {
       // times it is connected anew and told to play on.
       player.addListener('playback_error', ({ message }) => {
         if (/no list was loaded/i.test(message)) return // a button pressed with no song here
+        // The song from last time, which nobody asked to hear yet.
+        if (!everPlayed && !toPlay() && !askedRef.current) { deadRef.current = true; return }
+        // The player goes on to the next song by itself, and the cause is often the same
+        // for that one: all of it is one try.
+        if (!everPlayed && !gaveUp && (againTimer || !deviceRef.current)) return
         const now = Date.now()
-        if (!everPlayed && !toPlay() && !askedRef.current) return // the song from last time, which nobody asked to hear yet
         playErrors = playErrors.filter((t) => now - t < 60000).concat(now)
         if (playErrors.length >= (everPlayed ? 4 : gaveUp ? 1 : 3)) return failed(message)
         if (everPlayed) return
         const again = () => {
           if (everPlayed || !deviceRef.current) return // it got going, or is connecting already
           if (toPlay()) (playErrors.length > 1 ? startOver : reconnect)({ resume: true })
-          else if (askedRef.current) againTimer = setTimeout(again, 1500)
+          else if (askedRef.current) againIn(1500, again)
         }
-        clearTimeout(againTimer)
-        againTimer = setTimeout(again, 1500)
+        againIn(1500, again)
       })
       player.addListener('player_state_changed', onState)
       let lastPos = 0
@@ -621,7 +630,9 @@ export function usePlayer(output, { fallbackContext } = {}) {
         // 15 s further into the song: it got over the last stall, so the next one
         // starts at the first step again. (A repeated song never changes its uri.)
         if (st.loading || st.position < stuck.from) stuck.from = st.position
-        else if (st.position - stuck.from > 15000) { stuck.tries = 0; heard() }
+        // (It counts as heard then, for a player that sends no "progress". But one that
+        // has no sound counts on just the same after an error.)
+        else if (st.position - stuck.from > 15000) { stuck.tries = 0; if (!failedRef.current && !playErrors.length) heard() }
         return
       }
       stuck.from = Infinity
@@ -661,7 +672,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       cancelled = true
       clearTimeout(retryTimer)
       clearTimeout(watchdog)
-      clearTimeout(againTimer)
+      notAgain()
       clearInterval(health)
       clearInterval(watch)
       window.removeEventListener('online', online)
@@ -834,11 +845,17 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const playHere = async () => {
     movedHereRef.current = true
     if (failedRef.current) {
+      retriedRef.current = true
       setFailed(false)
       setSdkError(null)
       startOverRef.current()
     }
     return await waitForDevice(15000)
+  }
+  // The same, for want of the Spotify app.
+  const playHereInstead = () => {
+    if (outputRef.current !== 'app') byDefaultRef.current = true
+    return playHere()
   }
 
   // Which device should "play this" commands go to?
@@ -851,17 +868,25 @@ export function usePlayer(output, { fallbackContext } = {}) {
       if (id || !isLast(press)) return id
     }
     const cur = sRef.current.device?.id
-    const ours = (d) => d.id === deviceRef.current || pastIdsRef.current.has(d.id)
-    let devices = await sp.getDevices()
-    if (failedRef.current || notHere()) devices = devices.filter((d) => !ours(d))
-    if (cur && devices.some((d) => d.id === cur)) return cur
-    const other = devices.find((d) => d.is_active) || devices.find((d) => d.type === 'Computer' && !ours(d))
+    // Of this app's players only the one it has now can play, and that one only if it
+    // is to. (Spotify goes on listing the earlier ones for a while.)
+    const here = (d) => d.id === deviceRef.current
+    const others = (await sp.getDevices()).filter((d) => !here(d) && !pastIdsRef.current.has(d.id))
+    const computer = others.find((d) => d.type === 'Computer')
+    // The Spotify app was opened since the music came here for want of it.
+    if (outputRef.current !== 'app' && byDefaultRef.current && computer) return computer.id
+    if (cur && cur === deviceRef.current && !failedRef.current && !notHere()) return cur
+    const other = others.find((d) => d.id === cur) || others.find((d) => d.is_active) || computer
     if (other || !isLast(press)) return other?.id
     // No Spotify app is open on this computer. That must not keep the music from
-    // playing: then it is played here, whatever was chosen.
-    const id = !working && await playHere()
-    if (id || !isLast(press)) return id
-    const asleep = devices.find((d) => !ours(d)) // a phone, say
+    // playing: then it is played here, whatever was chosen. Only where that has gone
+    // wrong twice does it go to a device that isn't in use (a phone, say).
+    const asleep = others[0]
+    if (asleep && failedRef.current && retriedRef.current) return asleep.id
+    if (!working) {
+      const id = await playHereInstead()
+      if (id || !isLast(press)) return id
+    }
     if (asleep) return asleep.id
     if (!working || failedRef.current) throw new Error(NOWHERE)
     reconnectRef.current({ resume: false })
@@ -875,7 +900,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const send = useCallback(async (press, fn) => {
     const go = async () => {
       const r = await sendTo(id, fn)
-      press.here = id === deviceRef.current
+      press.here = id === deviceRef.current || pastIdsRef.current.has(id) // (it may be connecting again by now)
       // Pause was pressed while this was on its way: so it isn't to play after all.
       if (pickRef.current === null && pauseAtRef.current) {
         pauseAtRef.current = Date.now()
@@ -893,9 +918,16 @@ export function usePlayer(output, { fallbackContext } = {}) {
     await sleep(800)
     if (!isLast(press)) return
     try { return await go() } catch (e) {
-      if (!isDeviceMissing(e) || id !== deviceRef.current) throw e
+      if (!isDeviceMissing(e)) throw e
+      if (!isLast(press)) return
+      if (id !== deviceRef.current) {
+        // It is gone, such as a Spotify app that was just closed: play here then.
+        id = await playHereInstead()
+        if (!isLast(press)) return
+        if (!id) throw new Error(NOWHERE)
+        return go()
+      }
     }
-    if (!isLast(press)) return
     reconnectRef.current({ resume: false })
     await sleep(1000)
     id = await waitForDevice(15000)
@@ -985,8 +1017,10 @@ export function usePlayer(output, { fallbackContext } = {}) {
     toggle: () => run(async () => {
       const pl = playerRef.current
       const cur = sRef.current
-      const away = notHere(), here = local && !away
-      if (!cur.paused) {
+      // Found not to work here: nothing sounds then, whatever it says, so this is Play.
+      const failed = local && failedRef.current
+      const away = notHere(), here = local && !away && !failed
+      if (!cur.paused && !failed) {
         wantPlayRef.current = askedRef.current = resumeRef.current = false
         lateRef.current = Date.now() - pickRef.current?.at < 15000 ? cur.track?.uri : null
         pickRef.current = null
@@ -1000,6 +1034,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       if (!here && askedRef.current) return
       if (away) letGo()
       else wantPlay()
+      if (here && deadRef.current) return startOverRef.current({ resume: true })
       if (here) return pl.resume()
       const press = pickRef.current = {}
       await send(press, async (id) => {
@@ -1014,7 +1049,9 @@ export function usePlayer(output, { fallbackContext } = {}) {
           if (isLast(press)) return sp.play({ deviceId: id, ...from })
         }
       }).catch((e) => { if (isLast(press)) throw e })
-      if (away && press.here && isLast(press)) wantPlay() // the Spotify app isn't open
+      if (!isLast(press)) return
+      if (press.here === false) letGo()
+      else if (away && press.here) wantPlay() // the Spotify app isn't open
     }),
     next: () => run(() => { pauseAtRef.current = 0; if (!notHere()) wantPlay(); return local ? playerRef.current.nextTrack() : onActive((id) => sp.next(id)) }),
     prev: () => run(() => { pauseAtRef.current = 0; return local ? playerRef.current.previousTrack() : onActive((id) => sp.previous(id)) }),
@@ -1071,6 +1108,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       wake()
       const play = !sRef.current.paused
       if (play) wantPlay()
+      byDefaultRef.current = false
       const id = await playHere()
       if (id) await sendTo(id, (to) => sp.transfer(to, play))
     }),

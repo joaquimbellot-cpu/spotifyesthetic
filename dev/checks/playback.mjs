@@ -1059,7 +1059,9 @@ export default ({ open, sleep, is, until, ready, few }) => {
             if (!plays) return null
             if (left <= 0) return body.play && !f.st.uris.length ? new Response('{"error":{"status":404,"message":"Device not found"}}', { status: 404 }) : null // (nothing to carry on with)
             left--
-            setTimeout(() => f.fire('playback_error', { message: 'Playback error' }), 30)
+            // (the real one goes on to the next songs, and each of them fails as well)
+            const p = [...f.players].at(-1)
+            for (const ms of [30, 200, 500, 900]) setTimeout(() => p?.fire('playback_error', { message: 'Playback error' }), ms)
             return new Response(null, { status: 204 })
           }
         })
@@ -1138,13 +1140,69 @@ export default ({ open, sleep, is, until, ready, few }) => {
           const { page, click, here, says, close } = await alone({ playing: false })
           await page.evaluate(() => window.broken(99))
           await click(3)
-          is('a player that never plays says so in the end', await says('inside the app here', 25000))
+          is('a player that never plays says so in the end, after three tries', [await says('inside the app here', 25000), await page.evaluate(() => window.sent.length)], [true, 3])
           is('with a way out', await page.locator('.toast button.link').count(), 1)
           const before = await page.evaluate(() => window.players)
           await page.evaluate(() => window.broken(0))
           await click(4)
           is('and the next song gets a new one, which plays', [await here(12000), await page.evaluate((n) => window.players > n, before)], [[true, true], true])
           is('so the note is gone', await until(page, () => !document.querySelector('.toast'), null, 3000))
+          await close()
+        },
+        async () => {
+          // The song stays loaded, without a sound: that is no reason to believe it plays.
+          const { page, click, press, here, says, close } = await alone({ playing: false, progress: false })
+          await page.evaluate(() => window.broken(99))
+          await click(3)
+          await says('inside the app here', 25000)
+          await page.evaluate(() => window.fake.start(['spotify:track:t3', 'spotify:track:t4'], 0, 'spotify:playlist:p0'))
+          await page.evaluate(() => { window.fake.st.active = true; window.fake.emit() })
+          await sleep(18000)
+          is('the note stays while it only says that it plays', await page.locator('.toast button.link').count(), 1)
+          const before = await page.evaluate(() => { window.broken(0); window.fake.sdk.length = 0; return window.players })
+          await press('Pause')
+          is('and the button then tries again, with a new player', [await until(page, (n) => window.players > n, before, 5000), await here(12000), await page.locator('.toast').count()], [true, [true, true], 0])
+          await close()
+        },
+        async () => {
+          const { page, press, here, notes, close } = await alone({ paused: true })
+          const before = await page.evaluate(() => { window.fake.fire('playback_error', { message: 'Playback error' }); return window.players })
+          await press('Play')
+          is('Play on a song that went wrong while the app opened loads it anew', [await here(12000), await page.evaluate((n) => window.players > n, before), await notes()], [[true, true], true, []])
+          await close()
+        },
+        async () => {
+          // A song picked at the moment the player drops out: Spotify takes it all the same.
+          const { page, click, here, close } = await alone({ paused: true })
+          await page.evaluate(() => {
+            const before = window.fake.respond
+            window.fake.respond = (u, ...rest) => {
+              if (u.pathname === '/v1/me/player/play') { window.fake.respond = before; setTimeout(() => { window.fake.st.paused = true; window.fake.st.active = false; [...window.fake.players].at(-1).fire('not_ready', {}) }); return new Promise((r) => setTimeout(() => { window.fake.start(['spotify:track:t3'], 0, 'spotify:playlist:p0'); window.fake.st.paused = true; r(new Response(null, { status: 204 })) }, 300)) }
+              return before(u, ...rest)
+            }
+          })
+          await click(3)
+          is('a song picked while the player drops out plays once it is back', await here(12000), [true, true])
+          await close()
+        },
+        async () => {
+          const { page, click, close } = await alone({ ...viaSpotify, paused: true, active: false })
+          const list = (on) => page.evaluate((on) => {
+            window.pc ??= window.fake.respond
+            window.fake.respond = (u, method, init) => {
+              const at = u.pathname.slice(3), to = u.searchParams.get('device_id') || (init.body && JSON.parse(init.body).device_ids?.[0])
+              if (at === '/me/player/devices') return new Response(JSON.stringify({ devices: [{ id: 'pc', name: 'DESKTOP', type: 'Computer', is_active: false }, { id: 'dev-app', name: 'Aesthetic Player', type: 'Computer', is_active: false }] }))
+              if (to === 'pc' && on) { if (at === '/me/player/play') window.sent.push(['play', 'pc']); return new Response(null, { status: 204 }) }
+              if (to === 'pc') return new Response('{"error":{"status":404,"message":"Device not found"}}', { status: 404 })
+              return window.pc(u, method, init)
+            }
+          }, on)
+          await list(false)
+          await click(2)
+          is('a Spotify app that was just closed, but is still listed, does not get in the way', [await until(page, () => window.fake.cur() === 'spotify:track:t2' && window.fake.st.active && !window.fake.st.paused, null, 6000), await page.evaluate(() => window.notes)], [true, []])
+          await list(true)
+          await click(5)
+          is('opened again, it gets the next song you click', await until(page, () => window.sent.at(-1)[1] === 'pc', null, 4000))
           await close()
         },
         async () => {
