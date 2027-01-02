@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-const still = () => matchMedia('(prefers-reduced-motion:reduce)').matches
-const EASE = 'cubic-bezier(.3,.9,.25,1)'
+export const still = () => matchMedia('(prefers-reduced-motion:reduce)').matches
+export const EASE = 'cubic-bezier(.3,.9,.25,1)'
 
 // The album cover in a wide window with black around it. The cover itself is whole
 // and sharp in the middle; to the sides it goes on as its own soft mirror image.
