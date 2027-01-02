@@ -38,13 +38,14 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .clock b{font:200 clamp(64px,11vw,150px)/.85 "Big Shoulders Display",sans-serif;font-variant-numeric:tabular-nums}
 .tools{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
 #aes .tools{max-width:calc(50% - clamp(64px,11vw,150px)*.65 - 8px)} /* never over the clock */
-/* the buttons at the top go away until the mouse comes to the top of the screen */
+/* the buttons at the top go away until the mouse comes to the top of the screen
+   (on the lyrics screen too: there LyricsMode.jsx knows where the mouse is) */
 @media(hover:hover){
 #aes .top{pointer-events:none}
 #aes .top::before{content:"";position:absolute;inset:-18px calc(-1*max(3vw,16px)) auto;height:96px;pointer-events:auto}
 #aes .tools{position:relative;pointer-events:auto}
-#aes .toolbar{opacity:0;transition:opacity .4s .5s;animation:showfirst 4s}
-#aes .top:hover .toolbar,#aes .tools:has(:focus-visible) .toolbar{opacity:1!important;transition:opacity .15s} /* (without !important the first few seconds would play again each time) */
+#aes .toolbar,#lyr .toolbar{opacity:0;transition:opacity .4s .5s;animation:showfirst 4s}
+#aes .top:hover .toolbar,#aes .tools:has(:focus-visible) .toolbar,#lyr .attop .toolbar,#lyr .toolbar:has(:focus-visible){opacity:1!important;transition:opacity .15s} /* (without !important the first few seconds would play again each time) */
 }
 @keyframes showfirst{0%,88%{opacity:1}}
 /* those buttons: one piece of glass, like the song bubbles */
@@ -55,6 +56,7 @@ code{background:#1a1d26;padding:1px 6px;border-radius:5px}
 .tool:hover{background:rgba(255,255,255,.92);color:#08090d}
 .tool:hover svg{opacity:1}
 .tool:active{background:#fff}
+.tool.x{width:40px;padding:0;justify-content:center}
 @media(max-width:1000px){.tool{padding:0;width:40px;justify-content:center}.tool span{display:none}}
 .chip{background:rgba(20,22,30,.45);border:1px solid var(--edge);padding:8px 14px;border-radius:999px;font-weight:600;font-size:14px;white-space:nowrap}
 .chip:hover{background:rgba(255,255,255,.18)}
@@ -647,8 +649,10 @@ kbd{font:600 12px Manrope,sans-serif;background:rgba(255,255,255,.1);border:1px 
 .lyplain .muted{margin:0 0 28px;color:inherit;opacity:.6}
 .lyui{transition:opacity .35s}
 .idle .lyui,.idle .lybar{opacity:0;pointer-events:none}
-.lytop{position:absolute;inset:0 0 auto;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:18px max(2vw,16px);pointer-events:none}
-.lytop nav{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.lytop{position:absolute;inset:0 0 auto;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:18px max(3vw,16px);pointer-events:none}
+.lytop nav{margin-left:auto;min-width:min-content}
+/* (thicker glass than in Aesthetic mode: words can pass behind it) */
+#lyr .toolbar{flex:none;background:linear-gradient(rgba(255,255,255,.2),rgba(255,255,255,.09)),rgba(16,18,26,.78)}
 .lytop button,.lybar{pointer-events:auto}
 .idle .lytop button,.waking .lytop button,.waking .lybar{pointer-events:none}
 #lyr .chip,.lybar{background:rgba(14,15,20,.82);color:#eef1f7}

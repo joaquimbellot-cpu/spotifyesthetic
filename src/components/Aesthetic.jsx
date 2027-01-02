@@ -6,13 +6,11 @@ import { Buttons, ConnBadge, Progress } from './Controls.jsx'
 import { Icon } from './Icons.jsx'
 import { Lyrics } from './Lyrics.jsx'
 import { Queue } from './Queue.jsx'
+import { Tool } from './Tool.jsx'
 import { VideoBg } from './VideoBg.jsx'
 import { hasYoutubeKey } from '../youtube.js'
 import { useStays } from '../sideList.js'
 import { RINGS } from './Settings.jsx'
-
-// One of the buttons at the top. Its key is in the tooltip.
-const Tool = ({ icon, name, hint, onClick }) => <button className="tool" onClick={onClick} title={hint} aria-label={name}><Icon name={icon} /><span>{name}</span></button>
 
 // The last song's colours, to start from when you come back from another screen.
 let lastTone = null

@@ -5,6 +5,7 @@ import { Icon } from './Icons.jsx'
 import { LyricStage } from './LyricStage.jsx'
 import { LyricStylePanel } from './LyricStylePanel.jsx'
 import { Night } from './Night.jsx'
+import { Tool } from './Tool.jsx'
 import { VideoBg } from './VideoBg.jsx'
 import { loadCover } from '../cover.js'
 import { AUTO, FONTS, lookFor, styleOf } from '../lyricStyles.js'
@@ -27,6 +28,20 @@ function useIdle(ms) {
     return () => { clearTimeout(id); for (const e of on) window.removeEventListener(e, wake) }
   }, [ms])
   return idle
+}
+
+// True with the mouse at the top of the screen, as high as in Aesthetic mode. Not
+// with :hover, as there: a strip that feels the mouse would lie over words you can click.
+function useAtTop() {
+  const [top, setTop] = useState(false)
+  useEffect(() => {
+    const at = (e) => setTop(e.clientY < 96)
+    const out = (e) => { if (e.pointerType === 'mouse') setTop(false) } // (a finger leaves after every tap)
+    const page = document.documentElement
+    window.addEventListener('pointermove', at); window.addEventListener('pointerdown', at); page.addEventListener('pointerleave', out)
+    return () => { window.removeEventListener('pointermove', at); window.removeEventListener('pointerdown', at); page.removeEventListener('pointerleave', out) }
+  }, [])
+  return top
 }
 
 // Keeps the computer from turning the screen off while you're reading along.
@@ -107,9 +122,12 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
   const title = useMemo(() => (t ? { name: t.name, artists: t.artists } : null), [t?.uri])
 
   const idle = useIdle(2600) && !panel && Boolean(t) && !p.paused
-  const onPress = () => {
-    asleep.current = idle
-    if (!idle) return
+  const atTop = useAtTop()
+  const onPress = (e) => {
+    // (the mouse always brings the buttons at the top out before it can press one, a finger doesn't)
+    const bar = e.pointerType !== 'mouse' && e.target.closest('.toolbar')
+    asleep.current = idle || Boolean(bar && getComputedStyle(bar).opacity < 0.5)
+    if (!asleep.current) return
     setWaking(true)
     const over = () => {
       window.removeEventListener('pointerup', over); window.removeEventListener('pointercancel', over)
@@ -145,15 +163,18 @@ export function LyricsMode({ p, set, setSet, panel, setPanel, leave, toFocus, to
         {note && <p className="lynote" style={{ color: look.text }}>{note}</p>}
       </div>
 
-      <div className="lytop">
+      <div className={`lytop${atTop ? ' attop' : ''}`}>
         {(set.lyTitle || !idle) && t && <span className="lysong" style={idle ? { color: look.text } : undefined}><b>{t.name}</b> {t.artists}</span>}
-        <nav className="lyui">
+        {/* As in Aesthetic mode: there for a moment, then only with the mouse at the top. */}
+        <nav className="tools lyui">
           <ConnBadge p={p} output={set.output} />
-          <button className="chip" onClick={() => setPanel(!panel)} aria-expanded={panel}>Lyric style · S</button>
-          <button className="chip" onClick={flipFull}>{full ? 'Leave full screen' : 'Full screen'}</button>
-          <button className="chip" onClick={toAes}>Aesthetic</button>
-          <button className="chip" onClick={toFocus}>Focus · F</button>
-          <button className="chip x" onClick={leave} aria-label="Close the lyrics screen" title="Close (Esc)">✕</button>
+          <div className="toolbar">
+            <Tool icon="picture" name="Aesthetic" hint="Aesthetic mode" onClick={toAes} />
+            <Tool icon="focus" name="Focus" hint="Focus mode (F)" onClick={toFocus} />
+            <Tool icon="tune" name="Style" hint="How the words look (S)" aria-label="Lyric style" aria-expanded={panel} onClick={() => setPanel(!panel)} />
+            <Tool icon={full ? 'unfull' : 'full'} name={full ? 'Leave full screen' : 'Full screen'} onClick={flipFull} />
+            <button className="tool x" onClick={leave} aria-label="Close the lyrics screen" title="Close (Esc)"><Icon name="x" /></button>
+          </div>
         </nav>
       </div>
 
