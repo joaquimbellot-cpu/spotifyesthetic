@@ -3,6 +3,7 @@ import { BigArt } from './BigArt.jsx'
 import { Clock } from './Clock.jsx'
 import { ColourBg } from './ColourBg.jsx'
 import { Buttons, ConnBadge, Progress } from './Controls.jsx'
+import { Glide } from './Glide.jsx'
 import { Icon } from './Icons.jsx'
 import { Lyrics } from './Lyrics.jsx'
 import { Queue } from './Queue.jsx'
@@ -117,7 +118,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
           {big && <button className="unbig" onClick={() => setBig(false)} aria-label="Make the cover small again" title="Make the cover small again (Esc)" />}
         </section>
         {words ? <Lyrics p={p} edit={mv || set.editStyle} vibeOn={set.vibe} offsetMs={-set.lyricsDelay * 1000} /> : <section className="lyrics" />}
-        <div className="bar">
+        <Glide big={big}>
           <Buttons p={p} modes />
           <div className="mid">
             {t?.image ? <img src={t.small || t.image} alt="" /> : <i />}
@@ -130,7 +131,7 @@ export function Aesthetic({ p, set, setSet, liked, toggleLike, openSettings, toF
             <Icon name="vol" />
             <input type="range" min="0" max="100" value={p.volume} style={{ '--p': `${p.volume}%` }} aria-label="Volume" onChange={(e) => p.setVol(+e.target.value)} />
           </div>
-        </div>
+        </Glide>
       </main>
       {set.ring !== 'off' && <div className={`ringlight ${set.ring}`} style={glow} aria-hidden="true" />}
     </>

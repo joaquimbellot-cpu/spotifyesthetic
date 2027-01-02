@@ -205,6 +205,43 @@ export default ({ open, sleep, is, until, ready, apiCalls }) => ({
     await close()
   },
 
+  // The buttons and the play bar glide to their new place as the cover gets big or small, they don't jump.
+  async bigcoverglide() {
+    const { page, errors, close } = await open({ settings: { mode: 'aes', video: false }, songMs: 60000 })
+    await ready(page); await sleep(600)
+    const parts = ['.pp', '.prog input', '.like', '.bar [aria-label=Volume]']
+    const at = () => page.evaluate((parts) => parts.map((x) => { const r = document.querySelector(x).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width].map(Math.round) }), parts)
+    // Every frame of a change: the furthest anything moved at once, as a part of its whole way.
+    const film = (act) => page.evaluate(async ([parts, act]) => {
+      const look = () => parts.map((x) => { const r = document.querySelector(x).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })
+      const all = [look()], frame = () => new Promise(requestAnimationFrame)
+      act === 'big' ? document.querySelector('.card').click() : document.querySelector('.unbig').click()
+      for (const end = performance.now() + 800; performance.now() < end;) { await frame(); all.push(look()) }
+      const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
+      return parts.map((_, i) => { const way = far(all[0][i], all.at(-1)[i]), between = new Set(all.map((f) => f[i]).filter((a) => far(a, all[0][i]) > 2 && far(a, all.at(-1)[i]) > 2).map(String)); return [way > 50, between.size > 4] })
+    }, [parts, act])
+    const small = await at()
+    is('the buttons and the play bar glide to the big cover', await film('big'), parts.map(() => [true, true]))
+    const big = await at()
+    is('and back', await film('small'), parts.map(() => [true, true]))
+    is('ending where they were', await at(), small)
+    // Turned around halfway: on from where they are, not from either end.
+    const jump = await page.evaluate(async () => {
+      const y = () => document.querySelector('.pp').getBoundingClientRect().y, wait = (ms) => new Promise((r) => setTimeout(r, ms))
+      document.querySelector('.card').click(); await wait(90)
+      const before = y(); document.querySelector('.unbig').click()
+      await new Promise((r) => queueMicrotask(r)); const after = y()
+      return [document.querySelector('#aes.big') === null, Math.abs(after - before)]
+    })
+    is('a click halfway turns them around without a jump', jump, ([turned, px]) => turned && px < 40)
+    await sleep(700)
+    is('also ending where they were, with nothing left moving', [await at(), await page.evaluate(() => document.querySelector('.bar').getAnimations({ subtree: true }).length)], [small, 0])
+    await page.emulateMedia({ reducedMotion: 'reduce' }); await page.locator('.card').click()
+    is('and with less motion asked for, they are there at once', await at(), big)
+    is('no errors while they glide', errors, [])
+    await close()
+  },
+
   // With the cover as the background, the last one stays up until the next has loaded and faded in.
   async bigcoverchange() {
     const { page, ctx, errors, close } = await open({ settings: { mode: 'aes', bigArt: true, video: false }, songMs: 60000 })

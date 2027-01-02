@@ -324,8 +324,8 @@ body.libopen #aes [data-near],body.libopen .curwrap{animation-play-state:paused}
 .unbig{position:fixed;left:calc(50% - var(--pw)/2);top:calc(50% - var(--ph)/2);width:var(--pw);height:var(--ph);border-radius:22px;cursor:zoom-out}
 #aes.big .clock b{font-size:clamp(44px,9vh,84px)}
 #aes.big .clock small{font-size:13px;opacity:.75}
-#aes.big .bar{position:fixed;left:50%;right:auto;bottom:calc(50% - var(--ph)/2 + 16px);width:min(440px,var(--pw) - 40px);transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;padding:0;border:0;border-radius:0;background:none;animation:overart .5s .22s ease both}
-@keyframes overart{from{opacity:0}}
+#aes.big .bar{position:fixed;left:50%;right:auto;bottom:calc(50% - var(--ph)/2 + 16px);width:min(440px,var(--pw) - 40px);transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;padding:0;border:0;border-radius:0;background:none}
+#aes.big .bar::before{content:"";position:absolute;z-index:-1;opacity:0;pointer-events:none} /* the small bar's pill, while it fades away (Glide.jsx) */
 #aes.big .mid{order:-1;display:block;width:100%;text-align:center}
 #aes.big .mid img{display:none}
 #aes.big .mid b{font-size:20px;line-height:1.25;text-shadow:0 1px 12px rgba(0,0,0,.5)}
@@ -347,7 +347,7 @@ body.libopen #aes [data-near],body.libopen .curwrap{animation-play-state:paused}
 #aes.big .lyrics .curwrap{margin:0;align-items:end}
 #aes.big .lyrics .cur.ghost{opacity:.42}
 #aes.big .lyrics .cur{font-size:calc(clamp(20px,2.3vw,36px)*var(--ly-fs,1));text-shadow:0 2px 18px rgba(0,0,0,.65)}
-@media(prefers-reduced-motion:reduce){.bigart .cover1.in,#aes.big .bar{animation:none}}
+@media(prefers-reduced-motion:reduce){.bigart .cover1.in{animation:none}}
 /* lyrics that match the song's vibe (src/vibe.js picks one per song).
    Only opacity and transform animate, so each line stays cheap to draw. */
 /* On the album's own colours a red word on a red cover would be lost: there the
