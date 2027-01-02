@@ -44,6 +44,15 @@ function loadSdk() {
   })
 }
 
+// Takes Spotify's player out of the page, so that loadSdk() gets a new one. Its sound
+// part lives in a hidden frame that is made once: if that could not start, no new
+// connection or player made from it ever plays.
+function dropSdk() {
+  document.querySelectorAll('iframe[src^="https://sdk.scdn.co/"]').forEach((f) => f.remove())
+  delete window.Spotify
+}
+const SDK_EVENTS = ['ready', 'not_ready', 'initialization_error', 'authentication_error', 'account_error', 'playback_error', 'player_state_changed', 'progress']
+
 // The volume you chose last time (the player itself always starts at its own default).
 const VOLUME = 'player-volume'
 const savedVolume = () => {
@@ -142,6 +151,8 @@ async function tokenForSdk(last, over) {
 
 // The note when the in-app player can't play here; the app hides it when the Spotify app is the output.
 export const IN_APP_FAILED = "Music can't play inside the app here"
+// And when something else was to play instead, but there is nothing else.
+const NOWHERE = "Music can't play inside the app right now. Press play to try again, or open the Spotify app on your computer."
 
 export function usePlayer(output, { fallbackContext } = {}) {
   const [deviceId, setDeviceId] = useState(null)
@@ -152,7 +163,10 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // True when the in-app player itself can't play (not just a Spotify command
   // or one song failing), so the app can offer to play through the Spotify app
   // instead. Most often on Windows builds without Widevine's VMP signature.
+  // It is over once music is heard here, or when it is tried again (playHere).
   const [inAppFailed, setInAppFailed] = useState(false)
+  const failedRef = useRef(false) // the same, for what is still going on when it changes
+  const setFailed = (v) => { failedRef.current = v; setInAppFailed(v) }
   // True while the in-app player has a song loaded (playing or paused), so
   // commands go straight to it instead of through the Web API.
   const [sdkActive, setSdkActive] = useState(false)
@@ -198,6 +212,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
   // report music "playing" on them for a while).
   const pastIdsRef = useRef(new Set(left?.ids))
   const reconnectRef = useRef(() => {})
+  const startOverRef = useRef(() => {})
   // When you last moved the volume slider: Spotify's own idea of the volume runs
   // a moment behind, and would make the slider jump back.
   const volAtRef = useRef(0)
@@ -214,13 +229,16 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const local = Boolean(deviceId && sdkActive)
   // You chose the Spotify app, so what you play next doesn't go to the player here,
   // also while that is still the one in use. Unless you moved the music here yourself
-  // since then (from Spotify on your phone, say) and it does work.
+  // since then (from Spotify on your phone, say) and it does work, or it came here
+  // because the Spotify app isn't open.
   const movedHereRef = useRef(false)
-  const notHere = () => output !== 'app' && (inAppFailed || !movedHereRef.current)
+  const notHere = () => outputRef.current !== 'app' && (failedRef.current || !movedHereRef.current)
   const letGo = () => { wantPlayRef.current = resumeRef.current = false } // no more help for the player here
+  useEffect(() => { movedHereRef.current = false }, [output])
   useEffect(() => {
+    if (!inAppFailed) return
     movedHereRef.current = false
-    if (output !== 'app' && inAppFailed) letGo()
+    if (output !== 'app') letGo()
   }, [output, inAppFailed])
   // Where the sound of the in-app player is: more exact than its state (clock.js).
   const clockRef = useRef(null)
@@ -279,8 +297,11 @@ export function usePlayer(output, { fallbackContext } = {}) {
     let lastToken = null
     let asks = [] // the SDK's questions for a token that have no answer yet
     let tries = 0
-    let everPlayed = false
+    let everPlayed = false // heard, that is
     let playErrors = []
+    let gaveUp = false // it was found not to work here, and nothing was heard since
+    let badStarts = 0
+    let againTimer = 0
     let lastPlayingUri = null
     let lastLocalAt = 0
     const setDevice = (id) => {
@@ -360,6 +381,50 @@ export function usePlayer(output, { fallbackContext } = {}) {
     }
     reconnectRef.current = reconnect
 
+    // Starts all over with a new copy of Spotify's player, as opening the app again would.
+    // `resume`: play on once it is connected.
+    const startOver = ({ resume = false } = {}) => {
+      if (cancelled) return
+      clearTimeout(watchdog)
+      clearTimeout(againTimer)
+      resumeRef.current = resume
+      attempts = authRetries = 0
+      setConnection('connecting')
+      if (player) {
+        // (Otherwise this one goes on answering for the new one.)
+        for (const ev of SDK_EVENTS) { try { player.removeListener(ev) } catch { /* not in this version */ } }
+        try { player.disconnect() } catch { /* it never got going */ }
+        player = playerRef.current = null
+        onState(null)
+        dropSdk()
+      }
+      setDevice(null)
+      boot()
+    }
+    startOverRef.current = startOver
+
+    // Is music to play here? (A press that hasn't got to Spotify yet sees to that itself.)
+    const toPlay = () => Boolean(wantPlayRef.current || resumeRef.current)
+
+    // There is sound here, so it does work.
+    const heard = () => {
+      everPlayed = true
+      playErrors = []
+      badStarts = 0
+      gaveUp = false
+      if (!failedRef.current) return
+      setFailed(false)
+      setSdkError((e) => (e?.startsWith(IN_APP_FAILED) || e === NOWHERE ? null : e))
+    }
+    const failed = (message) => {
+      clearTimeout(againTimer)
+      playErrors = []
+      const asked = wantPlayRef.current || askedRef.current
+      gaveUp = true
+      setFailed(true)
+      setSdkError(outputRef.current !== 'app' && asked ? NOWHERE : `${IN_APP_FAILED} (${message}). Press play to try again.`)
+    }
+
     // What the in-app player says it is doing.
     const onState = (st) => {
       const prev = sdkStateRef.current
@@ -390,8 +455,6 @@ export function usePlayer(output, { fallbackContext } = {}) {
         wantPlayRef.current = true
         askedRef.current = null
         if (resumeRef.current === 'tried') resumeRef.current = false
-        everPlayed = true
-        playErrors = []
         lastPlayingUri = sdkUri(st)
       } else if (Date.now() - pauseAtRef.current < 3000) {
         // The pause just pressed in the app: on purpose, wherever in the song it is.
@@ -449,8 +512,20 @@ export function usePlayer(output, { fallbackContext } = {}) {
         // Spotify lost this player: connect again, and carry on if it was playing.
         reconnect({ delay: 2000 })
       })
-      const failed = (message) => { setInAppFailed(true); setSdkError(`${IN_APP_FAILED} (${message}).`) }
-      player.addListener('initialization_error', ({ message }) => { clearTimeout(watchdog); setConnection('failed'); failed(message) })
+      // It could not start. Often that is only for a moment (the copy protection that
+      // the system is still getting ready, say): try again with a new one first.
+      player.addListener('initialization_error', ({ message }) => {
+        clearTimeout(watchdog)
+        setDevice(null) // (it can be connected all the same, and would take songs without a sound)
+        if (!gaveUp && ++badStarts < 3) {
+          setConnection('connecting')
+          clearTimeout(againTimer)
+          againTimer = setTimeout(() => startOver({ resume: toPlay() }), 2000 * badStarts)
+          return
+        }
+        setConnection('failed')
+        failed(message)
+      })
       player.addListener('authentication_error', async ({ message }) => {
         // Usually a token that expired while the computer slept: get a new one and retry.
         clearTimeout(watchdog)
@@ -468,15 +543,33 @@ export function usePlayer(output, { fallbackContext } = {}) {
       })
       player.addListener('account_error', () => { clearTimeout(watchdog); setConnection('failed'); setSdkError('Playing inside the app needs Spotify Premium.') })
       // One song failing to load is not the player failing: the watchdog below
-      // skips past it. Only if nothing has ever played here, or songs keep
-      // failing one after another, is the in-app player itself the problem.
+      // skips past it. Only if songs keep failing one after another is the in-app
+      // player itself the problem. Nothing heard here yet, it takes fewer: the first
+      // times it is connected anew and told to play on.
       player.addListener('playback_error', ({ message }) => {
+        if (/no list was loaded/i.test(message)) return // a button pressed with no song here
         const now = Date.now()
+        if (!everPlayed && !toPlay() && !askedRef.current) return // the song from last time, which nobody asked to hear yet
         playErrors = playErrors.filter((t) => now - t < 60000).concat(now)
-        if (!everPlayed || playErrors.length >= 4) failed(message)
+        if (playErrors.length >= (everPlayed ? 4 : gaveUp ? 1 : 3)) return failed(message)
+        if (everPlayed) return
+        const again = () => {
+          if (everPlayed || !deviceRef.current) return // it got going, or is connecting already
+          if (toPlay()) (playErrors.length > 1 ? startOver : reconnect)({ resume: true })
+          else if (askedRef.current) againTimer = setTimeout(again, 1500)
+        }
+        clearTimeout(againTimer)
+        againTimer = setTimeout(again, 1500)
       })
       player.addListener('player_state_changed', onState)
-      try { player.addListener('progress', ({ position }) => sound.heard(position)) } catch { /* not in this version */ }
+      let lastPos = 0
+      try {
+        player.addListener('progress', ({ position }) => {
+          sound.heard(position)
+          if (lastPos && position > lastPos) heard()
+          lastPos = position
+        })
+      } catch { /* not in this version */ }
       playerRef.current = player
       connect()
     }
@@ -528,7 +621,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
         // 15 s further into the song: it got over the last stall, so the next one
         // starts at the first step again. (A repeated song never changes its uri.)
         if (st.loading || st.position < stuck.from) stuck.from = st.position
-        else if (st.position - stuck.from > 15000) stuck.tries = 0
+        else if (st.position - stuck.from > 15000) { stuck.tries = 0; heard() }
         return
       }
       stuck.from = Infinity
@@ -568,6 +661,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       cancelled = true
       clearTimeout(retryTimer)
       clearTimeout(watchdog)
+      clearTimeout(againTimer)
       clearInterval(health)
       clearInterval(watch)
       window.removeEventListener('online', online)
@@ -629,11 +723,13 @@ export function usePlayer(output, { fallbackContext } = {}) {
   }, [deviceId])
 
   // Waits (at most `ms`) for the in-app player to be connected and known to Spotify.
+  // (Not once it turns out that it can't play.)
   const waitForDevice = useCallback(async (ms = 12000) => {
     const end = Date.now() + ms
     while (Date.now() < end) {
       if (usableRef.current && usableRef.current === deviceRef.current) return usableRef.current
       await sleep(200)
+      if (failedRef.current) return null
     }
     return deviceRef.current
   }, [])
@@ -733,29 +829,44 @@ export function usePlayer(output, { fallbackContext } = {}) {
     return () => clearTimeout(id)
   }, [local, s.paused, s.track, s.position, s.at])
 
+  // Plays in this app after all, also when that went wrong before: whatever it was
+  // may be over, so it gets a new player then.
+  const playHere = async () => {
+    movedHereRef.current = true
+    if (failedRef.current) {
+      setFailed(false)
+      setSdkError(null)
+      startOverRef.current()
+    }
+    return await waitForDevice(15000)
+  }
+
   // Which device should "play this" commands go to?
   const target = useCallback(async (press) => {
-    if (output === 'app' && !inAppFailed) {
+    const working = outputRef.current === 'app' && !failedRef.current
+    if (working) {
       // Just opened: give the in-app player a moment to connect rather than
       // failing with "no device found".
       const id = deviceRef.current && usableRef.current === deviceRef.current ? deviceRef.current : await waitForDevice()
       if (id || !isLast(press)) return id
     }
     const cur = sRef.current.device?.id
+    const ours = (d) => d.id === deviceRef.current || pastIdsRef.current.has(d.id)
     let devices = await sp.getDevices()
-    if (notHere()) devices = devices.filter((d) => d.id !== deviceRef.current && !pastIdsRef.current.has(d.id))
+    if (failedRef.current || notHere()) devices = devices.filter((d) => !ours(d))
     if (cur && devices.some((d) => d.id === cur)) return cur
-    const mine = deviceRef.current
-    const other = devices.find((d) => d.is_active) || devices.find((d) => d.type === 'Computer' && d.id !== mine) || devices.find((d) => d.id !== mine)
-    if (!other) {
-      if (output === 'app' && !inAppFailed) {
-        reconnectRef.current({ resume: false })
-        throw new Error('Still connecting to Spotify. Try again in a few seconds.')
-      }
-      throw new Error('Open the Spotify app on your computer so this player can control it.')
-    }
-    return other.id
-  }, [output, inAppFailed, waitForDevice])
+    const other = devices.find((d) => d.is_active) || devices.find((d) => d.type === 'Computer' && !ours(d))
+    if (other || !isLast(press)) return other?.id
+    // No Spotify app is open on this computer. That must not keep the music from
+    // playing: then it is played here, whatever was chosen.
+    const id = !working && await playHere()
+    if (id || !isLast(press)) return id
+    const asleep = devices.find((d) => !ours(d)) // a phone, say
+    if (asleep) return asleep.id
+    if (!working || failedRef.current) throw new Error(NOWHERE)
+    reconnectRef.current({ resume: false })
+    throw new Error('Still connecting to Spotify. Try again in a few seconds.')
+  }, [waitForDevice])
 
   // Sends a command to the target device. If Spotify says it doesn't know the
   // device, make it the active one and try again; if that fails too, reconnect
@@ -764,6 +875,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
   const send = useCallback(async (press, fn) => {
     const go = async () => {
       const r = await sendTo(id, fn)
+      press.here = id === deviceRef.current
       // Pause was pressed while this was on its way: so it isn't to play after all.
       if (pickRef.current === null && pauseAtRef.current) {
         pauseAtRef.current = Date.now()
@@ -834,7 +946,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
 
   // "Play this": `what` was chosen, `fn` asks Spotify for it. Gives this press back.
   const playNew = async (what, fn) => {
-    const mine = askedRef.current = pickRef.current = { at: Date.now() }, away = notHere()
+    const mine = askedRef.current = pickRef.current = { at: Date.now() }
     wake(); playAtRef.current = Date.now(); pauseAtRef.current = 0; setChosen(what)
     try { await fn(mine) } catch (e) {
       if (!isLast(mine)) return mine
@@ -842,7 +954,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       if (askedRef.current === mine) { askedRef.current = null; if (!wantPlayRef.current) resumeRef.current = false }
       throw e
     }
-    if (away && isLast(mine)) { askedRef.current = null; letGo() }
+    if (mine.here === false && isLast(mine)) { askedRef.current = null; letGo() }
     // Not if it has played and was paused again since.
     if (askedRef.current === mine) { askedRef.current = null; wantPlay() }
     return mine
@@ -873,7 +985,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
     toggle: () => run(async () => {
       const pl = playerRef.current
       const cur = sRef.current
-      const here = local && !notHere()
+      const away = notHere(), here = local && !away
       if (!cur.paused) {
         wantPlayRef.current = askedRef.current = resumeRef.current = false
         lateRef.current = Date.now() - pickRef.current?.at < 15000 ? cur.track?.uri : null
@@ -886,7 +998,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       wake()
       // A song you just picked is on its way: that is what will play.
       if (!here && askedRef.current) return
-      if (notHere()) letGo()
+      if (away) letGo()
       else wantPlay()
       if (here) return pl.resume()
       const press = pickRef.current = {}
@@ -902,6 +1014,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
           if (isLast(press)) return sp.play({ deviceId: id, ...from })
         }
       }).catch((e) => { if (isLast(press)) throw e })
+      if (away && press.here && isLast(press)) wantPlay() // the Spotify app isn't open
     }),
     next: () => run(() => { pauseAtRef.current = 0; if (!notHere()) wantPlay(); return local ? playerRef.current.nextTrack() : onActive((id) => sp.next(id)) }),
     prev: () => run(() => { pauseAtRef.current = 0; return local ? playerRef.current.previousTrack() : onActive((id) => sp.previous(id)) }),
@@ -958,7 +1071,7 @@ export function usePlayer(output, { fallbackContext } = {}) {
       wake()
       const play = !sRef.current.paused
       if (play) wantPlay()
-      const id = await waitForDevice()
+      const id = await playHere()
       if (id) await sendTo(id, (to) => sp.transfer(to, play))
     }),
     reconnect: () => { setSdkError(null); reconnectRef.current() },

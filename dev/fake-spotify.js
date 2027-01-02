@@ -123,7 +123,7 @@
       const cmd = p.slice(11)
       if (!st.listed && !st.remote) return noDevice()
       if (!st.uris.length && cmd !== 'play') return noDevice()
-      if (cmd === 'play' && q.get('device_id') === DEV) st.remote = null
+      if (cmd === 'play' && q.get('device_id') === DEV) { st.remote = null; st.active = true }
       if (cmd === 'play') {
         if (body?.context_uri || body?.uris) {
           const uris = body.uris || urisOf(body.context_uri)
