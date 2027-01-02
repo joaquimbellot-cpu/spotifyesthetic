@@ -8,7 +8,7 @@ A Spotify music player for your computer (Linux, Windows or Mac) with three scre
 
 Press **L** (or **/**) to open your library: search songs, artists, albums and playlists, see what you played recently, and browse your playlists by cover. Press **F** to switch between Aesthetic and Focus. **Space** plays or pauses, and the **arrow keys** skip. Your keyboard's media keys work too.
 
-In Aesthetic mode the buttons at the top (**Lyrics**, **Focus**, **Style**) disappear after a few seconds. Move the mouse to the top of the screen to see them; their keys always work.
+In Aesthetic mode and on the lyrics screen the buttons at the top (**Lyrics**, **Focus**, **Style**…) disappear after a few seconds. Move the mouse to the top of the screen to see them; their keys always work.
 
 Without a music video, the background takes the album cover's colours: strongest at the edges of the screen, and fading into the middle. A black and white cover has no colours to give, so it gets a soft blue, or the clock colour you last picked under **Style**.
 
@@ -24,7 +24,7 @@ The songs at the side of Aesthetic mode float. Leave them alone and they shrink 
 
 ### The lyrics screen
 
-Press **S** there (or **Lyric style**) to choose how the words are shown, with the song still playing next to it. Point at a style to see it move.
+Press **S** there (or **Style** at the top) to choose how the words are shown, with the song still playing next to it. Point at a style to see it move.
 
 - **Style**: Edit, Poster, Karaoke, Wall, Messages, Typewriter, Neon, Constellation and Tunnel. **Match each song** picks the one that suits the song's mood.
   - In **Messages** each line arrives as a text message and its words light up as they're sung. Now and then a word gets a small reaction, and about once a minute something drifts by: a few dollars when they sing about money, petals for flowers. It knows words in English, Spanish, French, Portuguese, Italian and German.

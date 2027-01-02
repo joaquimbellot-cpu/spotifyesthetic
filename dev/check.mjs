@@ -340,6 +340,42 @@ const CHECKS = {
     is('no errors at the top', errors, [])
     await close()
   },
+  // The lyrics screen has the same buttons at the top, and they hide the same way.
+  async lyricsTopButtons() {
+    const { page, errors, close } = await open({ position: 33300, settings: { mode: 'lyr', video: false } })
+    await page.waitForSelector('#lyr .ls .wd', { state: 'attached' })
+    const bar = () => page.evaluate(() => +getComputedStyle(document.querySelector('#lyr .toolbar')).opacity)
+    // (a mouse that keeps moving: once it rests, everything fades)
+    const stir = async (ms, x = 720, y = 400) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) await page.mouse.move(x + (Date.now() % 9), y) }
+    await stir(600)
+    is('the buttons at the top of the lyrics screen show when it opens', await bar(), 1)
+    await stir(4600)
+    is('and are gone a few seconds later, also while the mouse moves', [await bar(), await page.locator('#lyr:not(.idle)').count()], [0, 1])
+    await stir(500, 500, 40)
+    is('they come back with the mouse at the top', await bar(), 1)
+    is('nothing lies over the words up there', await page.evaluate(() => Boolean(document.elementFromPoint(560, 60).closest('.lytop'))), false)
+    await stir(1200)
+    is('and go when it leaves', await bar(), 0)
+    await page.getByRole('button', { name: 'Lyric style' }).focus(); await page.keyboard.press('Tab'); await sleep(300)
+    is('the Tab key finds them', await bar(), 1)
+    await page.evaluate(() => document.activeElement.blur()); await stir(1200)
+    // A finger far from a mouse: the first tap on a hidden button only shows them, the second presses it.
+    const cdp = await page.context().newCDPSession(page), b = await page.getByRole('button', { name: 'Lyric style' }).boundingBox()
+    const tap = async () => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] }); await sleep(60); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(600) }
+    const jumps = () => page.evaluate(() => window.fake.sdk.filter((x) => x === 'seek').length), n = await jumps()
+    const hidden = await bar(); await tap()
+    is('a tap on a hidden one only shows them', [hidden, await bar(), await page.locator('.lypanel').count(), await jumps() - n], [0, 1, 0, 0])
+    await tap()
+    is('the next tap presses it', await page.locator('.lypanel').count(), 1)
+    await page.keyboard.press('s'); await stir(5000)
+    const a = await page.getByRole('button', { name: 'Aesthetic' }).boundingBox(), was = await bar()
+    await page.mouse.move(a.x + 20, a.y + 20); await page.mouse.down(); await page.mouse.up()
+    is('with the mouse they work at the first click', [was, await until(page, () => document.querySelector('#aes'), null, 2000)], [0, true])
+    await page.keyboard.press('k'); await page.setViewportSize({ width: 390, height: 800 }); await sleep(400)
+    is('they fit in a phone-size window', await page.evaluate(() => { const t = document.querySelector('#lyr .toolbar').getBoundingClientRect(), x = document.querySelector('.lytop .x').getBoundingClientRect(); return x.right < t.right && t.right <= innerWidth && t.left > 0 }))
+    is('no errors at the top of the lyrics screen', errors, [])
+    await close()
+  },
   // The little style tag above the lyrics is only there while you use it.
   async lyricsTag() {
     const { page, errors, close } = await open()
